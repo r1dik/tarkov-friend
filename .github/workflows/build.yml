@@ -114,7 +114,7 @@ jobs:
           $env:TF_DATA_DIR = "$env:RUNNER_TEMP\tf-upd"
           $env:PORT = "7396"
           $env:TF_UPDATE_API = "http://localhost:7397/latest"
-          $p = Start-Process -FilePath "$app\TarkovFriend.exe" -ArgumentList "--no-open" -PassThru
+          $p = Start-Process -FilePath "$app\TarkovFriend.exe" -ArgumentList "--no-open" -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\upd-out.txt" -RedirectStandardError "$env:RUNNER_TEMP\upd-err.txt" 
           Start-Sleep -Seconds 6
           $u = Invoke-RestMethod -Method Post -Uri "http://localhost:7396/api/update/check" -Body "{}"
           Write-Host "Check: current $($u.current), latest $($u.latest), available $($u.available), can install $($u.canInstall) $($u.error)"
@@ -128,7 +128,12 @@ jobs:
               try { $v = Invoke-RestMethod -Uri "http://localhost:7396/api/version"; $ok = $true; break } catch {}
             }
           }
-          if (-not $ok) { throw "the app did not come back after updating" }
+          if (-not $ok) {
+            Write-Host "Old app output:"; Get-Content "$env:RUNNER_TEMP\upd-out.txt", "$env:RUNNER_TEMP\upd-err.txt" -ErrorAction SilentlyContinue
+            Write-Host "Files: $((Get-ChildItem $app).Name -join ', ')"
+            Get-Process TarkovFriend -ErrorAction SilentlyContinue | Format-Table Id, Path
+            throw "the app did not come back after updating"
+          }
           Write-Host "Old process closed, new process answers as version $($v.version)"
           Start-Sleep -Seconds 8
           Write-Host "Files in the app folder: $((Get-ChildItem $app).Name -join ', ')"

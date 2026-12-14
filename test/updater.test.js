@@ -80,6 +80,7 @@ test('install: downloads, checks the checksum, swaps the exe and restarts it', a
   assert.strictEqual(env.spawned[0].cmd, env.exePath);
   assert.deepStrictEqual(env.spawned[0].args, ['--updated', '--no-open']);
   assert.strictEqual(env.spawned[0].opts.detached, true);
+  assert.strictEqual(env.spawned[0].opts.env.PKG_EXECPATH, ''); // starts as the app, not as plain Node
   await new Promise(r => setTimeout(r, 400));
   assert.strictEqual(env.exited(), 0);
   // The new version removes the old file on start.
