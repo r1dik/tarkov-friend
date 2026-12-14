@@ -10,6 +10,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: node test/lab-map-data.js
+        continue-on-error: true
       - run: npm test
       - name: Read made-up stash pictures in Chrome
         run: |

@@ -575,6 +575,9 @@ async function identify(a, f, worker, picture) {
   const iconMargin = byIcon[1] ? byIcon[1].d - byIcon[0].d : 1;
   let sure = !!best && f.filled && f.framed >= 0.6 && ((best.sim >= 0.85 && iconRank <= 4) || (iconRank === 0 && iconMargin > 0.006 && best.d < 0.05));
   let why = !best ? 'No item of this size matched.' : !f.filled || f.framed < 0.6 ? "The item's outline wasn't clear." : sure ? '' : 'Picture and name only partly match.';
+  // Some items look the same and carry the same name (different versions of one thing).
+  const twin = best && scored.find(s => s !== best && Math.abs(s.d - best.d) < 0.003 && Math.abs(s.sim - best.sim) < 0.1);
+  if (twin) { sure = false; why = `Looks just like ${twin.it.name}.`; }
   // How many, for stacks of ammo and money: the number in the bottom right corner.
   let count = 1;
   if (best?.it.stack) {
@@ -582,7 +585,7 @@ async function identify(a, f, worker, picture) {
       await worker.setParameters({ tessedit_char_whitelist: '0123456789' });
       const strip = textStrip(canvas, f.x + f.pw * 0.25, f.y + f.ph - L * 0.3, f.pw * 0.75 - 2, L * 0.28);
       const digits = strip.ink > 10 ? (await worker.recognize(strip)).data.text.replace(/\D/g, '') : '';
-      if (digits) count = Number(digits);
+      if (digits && Number(digits) > 0) count = Number(digits);
       else { sure = false; why = why || "Couldn't read how many are in the stack."; }
     } catch { /* keep 1 */ } finally { await worker.setParameters({ tessedit_char_whitelist: '' }); }
   }
@@ -593,7 +596,7 @@ async function identify(a, f, worker, picture) {
   return {
     key: stashUi.nextKey++, picture, rect: f, read: text, id: best?.it.id || null, count, sure, why,
     alternatives: scored.slice(0, 5).map(s => s.it.id), crop: crop.toDataURL('image/png'),
-    debug: best ? { d: +best.d.toFixed(3), sim: +best.sim.toFixed(2), margin: +margin.toFixed(3), iconRank, iconMargin: +iconMargin.toFixed(4), ranks: Object.fromEntries(byIcon.slice(0, 400).map((x, k) => [x.it.id, [k, +x.d.toFixed(4)]])) } : null,
+    debug: best ? { d: +best.d.toFixed(3), sim: +best.sim.toFixed(2), margin: +margin.toFixed(3), iconRank, iconMargin: +iconMargin.toFixed(4), ...(window.__stashDebug ? { ranks: Object.fromEntries(byIcon.slice(0, 400).map((x, k) => [x.it.id, [k, +x.d.toFixed(4)]])) } : {}) } : null,
   };
 }
 
