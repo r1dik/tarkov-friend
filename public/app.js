@@ -369,6 +369,7 @@ $('#quest-list').addEventListener('click', async e => {
 function onModeChanged() {
   if ($('#flea-search').value.trim().length >= 2) runFleaSearch();
   if (typeof renderOcrResults === 'function') renderOcrResults();
+  if (typeof onStashModeChanged === 'function') onStashModeChanged();
 }
 
 // ---------------------------------------------------------------- flea tab
@@ -503,6 +504,7 @@ function connectEvents() {
     renderHeader();
     renderTrackerStatus();
     if (typeof renderCaptureHint === 'function') renderCaptureHint();
+    if (typeof renderStashHint === 'function') renderStashHint();
     if (app.settings.followRaidMap && app.state.currentMap && app.state.currentMap !== prev.currentMap && app.state.currentMap !== app.viewMap) showMap(app.state.currentMap);
     const p = app.state.position;
     if (p && JSON.stringify(p) !== JSON.stringify(prev.position)) {

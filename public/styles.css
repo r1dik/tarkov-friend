@@ -123,3 +123,16 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 #mode-select.badge { color: inherit; font: inherit; font-size: 12px; cursor: pointer; padding: 2px 6px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .settings .subhead { margin: 10px 0 4px; }
+/* Stash value */
+.toolbar #stash-toggle { margin-left: auto; }
+.stash-panel { margin: 0 0 12px; }
+.stash-total { font-size: 28px; font-weight: 600; color: var(--good); margin-top: 8px; }
+#stash-preview { display: block; max-width: 100%; margin: 10px 0; border: 1px solid var(--line); border-radius: 6px; }
+#stash-preview[hidden] { display: none; }
+.stash-table .stash-crop { max-width: 72px; max-height: 72px; display: block; }
+.stash-table input.stash-name { width: 100%; min-width: 220px; }
+.stash-table input.stash-count { width: 90px; }
+.stash-table tr.unsure td { background: rgba(240, 160, 48, .08); }
+.stash-table .check-note { color: #f0a030; font-size: 12px; margin-top: 3px; }
+.stash-table .small { font-size: 12px; }
+.stash-remove { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; }

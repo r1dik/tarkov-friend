@@ -84,7 +84,7 @@ dz.addEventListener('drop', async e => {
   if (files.length) readPictures(await Promise.all(files.map(fileToImage)));
 });
 document.addEventListener('paste', async e => {
-  if ($('#import-panel').hidden) return;
+  if ($('#import-panel').hidden || (typeof stashWants === 'function' && stashWants())) return;
   const files = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean);
   if (files.length) readPictures(await Promise.all(files.map(fileToImage)));
 });
@@ -273,7 +273,9 @@ $('#capture-now').addEventListener('click', async () => {
 
 // Called for the button, the hotkey (through the live event stream) and on reopen.
 async function onCapture(item) {
-  if (!item?.id || importUi.captures.has(item.id)) return;
+  if (!item?.id || importUi.captures.has(item.id) || (typeof stashUi !== 'undefined' && stashUi.captures.has(item.id))) return;
+  // Stash pictures: asked for by the stash panel, or taken with the hotkey while it's open.
+  if (item.purpose === 'stash' || (!item.purpose && typeof stashWants === 'function' && stashWants())) return stashOnCapture(item);
   const url = `/api/captures/file?id=${encodeURIComponent(item.id)}`;
   importUi.captures.set(item.id, { id: item.id, url });
   if ($('#import-panel').hidden) { showTab('quests'); $('#import-panel').hidden = false; loadRecentShots(); }
@@ -290,15 +292,17 @@ async function syncCaptures() {
   } catch { /* server busy */ }
 }
 
-function onCapturesCleared() {
-  importUi.captures.clear();
+function onCapturesCleared(d) {
+  if (Array.isArray(d?.ids)) for (const id of d.ids) { importUi.captures.delete(id); stashUi.captures.delete(id); }
+  else { importUi.captures.clear(); stashUi.captures.clear(); }
   renderCaptureHint();
 }
 
 function deleteCaptures() {
+  const ids = [...importUi.captures.keys()];
   importUi.captures.clear();
   renderCaptureHint();
-  api('/api/captures/clear', { method: 'POST', body: '{}' }).catch(() => {});
+  if (ids.length) api('/api/captures/clear', { method: 'POST', body: JSON.stringify({ ids }) }).catch(() => {});
 }
 
 // The hotkey box records the keys you press, like Ctrl+Shift+F9.

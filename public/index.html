@@ -106,6 +106,26 @@
       <div class="toolbar">
         <input id="flea-search" type="search" placeholder="Search an item, e.g. LEDX, Bitcoin, M995" autocomplete="off">
         <span id="flea-meta" class="muted"></span>
+        <button type="button" id="stash-toggle">Value my stash from a picture</button>
+      </div>
+      <div id="stash-panel" class="import-panel stash-panel" hidden>
+        <p class="muted">Open your stash in the game and take a screenshot. The picture is read here on this PC: each item is matched by its picture and the short name on it, then priced at the better of the flea (after the fee) and the best trader for the character you're on. Take a new picture for each part of the stash you scroll to, without overlap.</p>
+        <div class="capture-row">
+          <button type="button" id="stash-capture" class="primary">Take a screenshot</button>
+          <select id="stash-delay" aria-label="When to take it">
+            <option value="0">now</option>
+            <option value="3">in 3 seconds</option>
+            <option value="5" selected>in 5 seconds</option>
+          </select>
+          <div id="stash-capture-hint" class="muted"></div>
+        </div>
+        <label id="stash-drop" class="drop-zone">Drop or paste a stash picture here, or choose one <input type="file" id="stash-file" accept="image/*" multiple></label>
+        <div id="stash-status" class="muted"></div>
+        <div id="stash-summary"></div>
+        <canvas id="stash-preview" hidden></canvas>
+        <table id="stash-table" class="flea-table stash-table"></table>
+        <div class="ocr-actions"><button type="button" id="stash-clear">Clear the list and delete its screenshots</button></div>
+        <datalist id="stash-names"></datalist>
       </div>
       <div id="flea-banner" class="banner" hidden></div>
       <table class="flea-table">
@@ -187,5 +207,6 @@
   <script src="vendor/tesseract/tesseract.min.js"></script>
   <script src="app.js"></script>
   <script src="import.js"></script>
+  <script src="stash.js"></script>
 </body>
 </html>

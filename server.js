@@ -5,6 +5,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { Settings, VALID_MODES } = require('./lib/settings');
+const stash = require('./lib/stash');
 const { Progress } = require('./lib/progress');
 const { TarkovDev, apiMode } = require('./lib/tarkovdev');
 const { analyzeItem, searchItems } = require('./lib/flea');
@@ -41,6 +42,8 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     capture: { supported: capturer.supported, hotkey: capturer.hotkey, screen: settings.get('captureScreen') },
   };
   const clients = new Set();
+  const icons = new stash.IconCache(path.join(settings.dir, 'cache', 'icons'), (...a) => td.fetch(...a));
+  const signatures = new stash.Signatures(path.join(settings.dir, 'cache', 'stash-signatures.json'));
 
   const effectiveMode = () => state.modeOverride
     || ((settings.get('followGameMode') && state.detectedMode) ? state.detectedMode : settings.get('gameMode'));
@@ -350,12 +353,14 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     if (p === '/api/capture' && req.method === 'POST') {
       if (!capturer.supported) return json(res, { error: 'Screen capture works on Windows only. Drop or paste a picture instead.' }, 400);
       try {
-        return json(res, await capturer.capture({ which: settings.get('captureScreen'), source: 'button' }));
+        const body = await readBody(req).catch(() => ({}));
+        const purpose = ['stash', 'quests'].includes(body.purpose) ? body.purpose : null;
+        return json(res, await capturer.capture({ which: settings.get('captureScreen'), source: 'button', purpose }));
       } catch (err) {
         return json(res, { error: `Couldn't take the screenshot: ${err.message}` }, 500);
       }
     }
-    if (p === '/api/captures') return json(res, { supported: capturer.supported, hotkey: capturer.hotkey, items: capturer.store.list() });
+    if (p === '/api/captures') return json(res, { supported: capturer.supported, hotkey: capturer.hotkey, items: capturer.store.list().map(it => ({ ...it, purpose: capturer.purposes?.get(it.id) || null })) });
     if (p === '/api/captures/file') {
       const file = capturer.store.file(url.searchParams.get('id'));
       if (!file) return json(res, { error: 'bad id' }, 400);
@@ -385,6 +390,37 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       const results = searchItems(data.data.items, url.searchParams.get('q'), 40)
         .map(item => ({ item, analysis: analyzeItem(item, data.data.flea, settings.profile(modeParam)) }));
       return json(res, { mode: data.mode, requestedMode: modeParam, results, flea: data.data.flea, source: data.data.source, error: data.error || null, stale: data.stale, fetchedAt: data.fetchedAt });
+    }
+    // ---- stash value from a picture
+    if (p === '/api/stash/items') {
+      const data = await td.getItems(modeParam);
+      return json(res, { mode: data.mode, items: stash.catalog(data.data.items), fetchedAt: data.fetchedAt });
+    }
+    if (p === '/api/stash/icon') {
+      const id = url.searchParams.get('id') || '';
+      const data = await td.getItems(modeParam);
+      const it = data.data.items.find(x => x.id === id);
+      if (!it?.grid) return json(res, { error: 'unknown item' }, 404);
+      const buf = await icons.get(id, it.grid);
+      res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'max-age=604800' });
+      return res.end(buf);
+    }
+    if (p === '/api/stash/signatures') {
+      if (req.method === 'POST') {
+        const body = await readBody(req, 8e6);
+        return json(res, { added: signatures.add(String(body.version || ''), body.sigs) });
+      }
+      const all = signatures.load();
+      const version = url.searchParams.get('version') || '';
+      return json(res, all.version === version ? { version, sigs: Object.fromEntries(Object.entries(all).filter(([k]) => k !== 'version')) } : { version, sigs: {} });
+    }
+    if (p === '/api/stash/value' && req.method === 'POST') {
+      const body = await readBody(req);
+      const mode = VALID_MODES.includes(body.mode) ? body.mode : effectiveMode();
+      const data = await td.getItems(mode);
+      const picks = (Array.isArray(body.items) ? body.items : []).slice(0, 2000).filter(x => x && typeof x.id === 'string');
+      const results = stash.value(data.data.items, data.data.flea, settings.profile(mode), picks);
+      return json(res, { mode, pricesFrom: data.mode, results, total: results.reduce((a, r) => a + r.total, 0), flea: data.data.flea, error: data.error || null, fetchedAt: data.fetchedAt });
     }
     if (p === '/api/settings') {
       if (req.method === 'POST') {
@@ -439,10 +475,10 @@ function json(res, data, code = 200) {
   res.end(body);
 }
 
-function readBody(req) {
+function readBody(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
     let raw = '';
-    req.on('data', c => { raw += c; if (raw.length > 1e6) { reject(new Error('body too large')); req.destroy(); } });
+    req.on('data', c => { raw += c; if (raw.length > limit) { reject(new Error('body too large')); req.destroy(); } });
     req.on('end', () => { try { resolve(raw ? JSON.parse(raw) : {}); } catch { reject(new Error('bad JSON')); } });
     req.on('error', reject);
   });
