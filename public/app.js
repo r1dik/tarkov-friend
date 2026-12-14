@@ -241,7 +241,7 @@ function measureSvgParts(meta, inner) {
         const pts = [[bb.x, bb.y], [bb.x + bb.width, bb.y], [bb.x, bb.y + bb.height], [bb.x + bb.width, bb.y + bb.height]]
           .map(([x, y]) => toGame(m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f));
         const box = { x0: Math.min(...pts.map(q => q.x)), x1: Math.max(...pts.map(q => q.x)), z0: Math.min(...pts.map(q => q.z)), z1: Math.max(...pts.map(q => q.z)) };
-        if (box.x1 - box.x0 > maxW || box.z1 - box.z0 > maxH) { els.push({ el, floor: i, part: -1 }); continue; }
+        if (box.x1 - box.x0 > maxW || box.z1 - box.z0 > maxH) { els.push({ el, floor: i, part: -1, big: box }); continue; }
         els.push({ el, floor: i, part: parts.length });
         parts.push({ floor: i, box });
       }
@@ -271,7 +271,15 @@ function measureFloors() {
     return mapView.buildings.filter(b => !b.whole && b.floors.includes(floor)).sort((a, b) => dist(a) - dist(b))[0]?.key;
   };
   got.parts.forEach((p, i) => { if (!partBld.has(i)) { const k = near(p, p.floor); if (k) partBld.set(i, k); } });
-  mapView.svgEls = got.els.map(e => ({ ...e, key: partBld.get(e.part) ?? null }));
+  // A floor's big backdrop (Factory's tunnel floor) belongs to the building with that floor that covers
+  // most of it; backdrops that no one building mostly covers stay hidden.
+  const area = b => Math.max(0, b.x1 - b.x0) * Math.max(0, b.z1 - b.z0);
+  const overlap = (a, b) => area({ x0: Math.max(a.x0, b.x0), x1: Math.min(a.x1, b.x1), z0: Math.max(a.z0, b.z0), z1: Math.min(a.z1, b.z1) });
+  const backdropOf = e => {
+    const best = mapView.buildings.filter(b => !b.whole && b.floors.includes(e.floor)).map(b => [b, overlap(e.big, b.box)]).sort((x, y) => y[1] - x[1])[0];
+    return best && best[1] >= area(e.big) * 0.5 ? best[0].key : null;
+  };
+  mapView.svgEls = got.els.map(e => ({ ...e, key: e.big ? backdropOf(e) : partBld.get(e.part) ?? null }));
   // In the picture style the drawing stays, showing only floors that have no pictures of their own.
   mapView.ghost?.getElement()?.classList.remove('tf-ghost');
   applyFloorDrawing();
@@ -310,7 +318,7 @@ function applyFloorDrawing() {
     if (!layer?.tilePath || (inner && drawnFloors.has(sel))) return;
     const pane = `tf-floor-${n}`;
     if (!map.getPane(pane)) map.createPane(pane).style.zIndex = 450;
-    const bounds = b.whole ? toBounds(meta.bounds) : L.latLngBounds([b.box.z0 - 4, b.box.x0 - 4], [b.box.z1 + 4, b.box.x1 + 4]);
+    const bounds = b.whole || coversMap(b) ? toBounds(meta.bounds) : L.latLngBounds([b.box.z0 - 4, b.box.x0 - 4], [b.box.z1 + 4, b.box.x1 + 4]);
     mapView.floorTiles.push(L.tileLayer(layer.tilePath, { pane, tileSize: meta.tileSize || 256, bounds, maxNativeZoom: meta.maxZoom, maxZoom: map.getMaxZoom() }).addTo(map));
   });
   // In the picture style, the ground pictures under a building fade while one of its floors is shown.
@@ -320,18 +328,23 @@ function applyFloorDrawing() {
     if (!map.getPane('tf-veil')) map.createPane('tf-veil').style.zIndex = 420;
     for (const b of mapView.buildings) {
       if (mapView.floorSel.get(b.key) === -1) continue;
-      const bounds = b.whole ? toBounds(meta.bounds) : L.latLngBounds([b.box.z0 - 4, b.box.x0 - 4], [b.box.z1 + 4, b.box.x1 + 4]);
+      const bounds = b.whole || coversMap(b) ? toBounds(meta.bounds) : L.latLngBounds([b.box.z0 - 4, b.box.x0 - 4], [b.box.z1 + 4, b.box.x1 + 4]);
       mapView.veils.push(L.rectangle(bounds, { pane: 'tf-veil', stroke: false, fillColor: '#0b0c0d', fillOpacity: VEIL, interactive: false }).addTo(map));
     }
   }
   clipFloorTiles();
+}
+// A building that fills most of the map (Factory) fades the whole map, not just its own box.
+function coversMap(b) {
+  const meta = metaFor(app.viewMap), m = rectOf(meta.svgBounds || meta.bounds);
+  return (b.box.x1 - b.box.x0) * (b.box.z1 - b.box.z0) >= 0.4 * (m.x1 - m.x0) * (m.z1 - m.z0);
 }
 // How much the ground level fades under a building while one of its other floors is picked.
 const VEIL = 0.75;
 // A building's outline in the drawing's own coordinates (needs the map on screen once).
 function svgBoxOf(inner, b) {
   if (b.svgBox) return b.svgBox;
-  if (b.whole) { const v = inner.viewBox?.baseVal; return v?.width ? (b.svgBox = { x: v.x, y: v.y, w: v.width, h: v.height }) : null; }
+  if (b.whole || coversMap(b)) { const v = inner.viewBox?.baseVal; return v?.width ? (b.svgBox = { x: v.x, y: v.y, w: v.width, h: v.height }) : null; }
   const map = mapView.map, rect = map.getContainer().getBoundingClientRect(), ctm = inner.getScreenCTM();
   if (!rect.width || !ctm) return null;
   const inv = ctm.inverse();
@@ -366,7 +379,7 @@ function clipFloorTiles() {
   mapView.buildings.forEach((b, n) => {
     const pane = map.getPane(`tf-floor-${n}`);
     if (!pane) return;
-    if (b.whole) { pane.style.clipPath = ''; return; }
+    if (b.whole || coversMap(b)) { pane.style.clipPath = ''; return; }
     const pts = [[b.box.z0, b.box.x0], [b.box.z0, b.box.x1], [b.box.z1, b.box.x1], [b.box.z1, b.box.x0]].map(c => map.latLngToLayerPoint(c));
     pane.style.clipPath = `polygon(${pts.map(p => `${p.x}px ${p.y}px`).join(',')})`;
   });
