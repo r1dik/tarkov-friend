@@ -53,15 +53,11 @@ const { analyzeItem, searchItems } = require('../lib/flea');
         + `untranslated boss names: ${raw.length ? raw.map(b => b.name).slice(0, 5) : 'none'}; locks with no key name: ${noKeyName.length}; loot kinds: ${loot.join(', ')}`;
     });
   }
-  await check('loose loot data (probe)', async () => {
-    const raw = await td.getJson('https://json.tarkov.dev/regular/maps');
-    const list = raw?.data?.maps || raw?.maps || raw?.data || raw;
-    const arr = Array.isArray(list) ? list : Object.values(list || {});
-    const sh = arr.find(m => m?.normalizedName === 'shoreline') || arr[0] || {};
-    const ll = sh.lootLoose || sh.looseLoot || null;
-    let gql = 'not tried';
-    try { const d = await td.graphql('query { maps(lang: en) { normalizedName lootLoose { items { id name shortName } position { x y z } } } }'); const s2 = d.maps.find(m => m.normalizedName === 'shoreline'); gql = `${s2?.lootLoose?.length} spots, e.g. ${JSON.stringify(s2?.lootLoose?.[0]).slice(0, 300)}`; } catch (e) { gql = `error ${e.message.slice(0, 200)}`; }
-    return `prebuilt map keys: ${Object.keys(sh).join(',')}; prebuilt loose loot: ${ll ? `${ll.length} spots, e.g. ${JSON.stringify(ll[0]).slice(0, 300)}` : 'none'}; GraphQL lootLoose: ${gql}`;
+  await check('loose loot spots', async () => {
+    const { data } = await td.getMaps('regular');
+    const sh = data.find(m => m.normalizedName === 'shoreline');
+    if (!sh?.looseLoot?.length) throw new Error('no loose loot spots on Shoreline');
+    return data.filter(m => m.looseLoot?.length).map(m => `${m.normalizedName} ${m.looseLoot.length}`).join(', ');
   });
   await check('maps (PvP)', async () => {
     const { data } = await td.getMaps('regular');

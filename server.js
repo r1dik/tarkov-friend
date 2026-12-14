@@ -291,7 +291,22 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     }
     if (p === '/api/maps') {
       const [maps, meta] = await Promise.all([td.getMaps(modeParam), td.getMapsMeta()]);
-      return json(res, { maps: maps.data, meta: meta.data, stale: maps.stale || meta.stale, fetchedAt: maps.fetchedAt });
+      return json(res, { maps: maps.data.map(({ looseLoot, ...m }) => ({ ...m, looseLootCount: looseLoot?.length || 0 })), meta: meta.data, stale: maps.stale || meta.stale, fetchedAt: maps.fetchedAt });
+    }
+    // Valuable loose loot on one map: spots whose items are worth at least `min` roubles each.
+    if (p === '/api/maps/valuables') {
+      const [maps, items] = await Promise.all([td.getMaps(modeParam), td.getItems(modeParam)]);
+      const m = maps.data.find(x => x.normalizedName === url.searchParams.get('map'));
+      const min = Math.max(0, Number(url.searchParams.get('min')) || 50000);
+      const spots = m?.looseLoot || [];
+      const ids = [...new Set(spots.flatMap(s => s.items))];
+      const vals = new Map(stash.value(items.data.items, items.data.flea, settings.profile(modeParam), ids.map(id => ({ id, count: 1 }))).map(v => [v.id, v]));
+      const out = [];
+      for (const s of spots) {
+        const worth = s.items.map(id => vals.get(id)).filter(v => v && v.each >= min).sort((a, b) => b.each - a.each);
+        if (worth.length) out.push({ position: s.position, items: worth.map(v => ({ id: v.id, name: v.name, shortName: v.shortName, each: v.each, sellTo: v.sellTo, trader: v.trader })), others: s.items.length - worth.length });
+      }
+      return json(res, { mode: modeParam, map: m?.normalizedName || null, min, allSpots: spots.length, spots: out, fetchedAt: items.fetchedAt });
     }
     if (p === '/api/tasks') {
       const tasks = await td.getTasks(modeParam);

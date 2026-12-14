@@ -95,10 +95,12 @@ function fillMapSelect() {
 }
 $('#map-select').addEventListener('change', e => showMap(e.target.value));
 $('#map-style').addEventListener('change', () => showMap(app.viewMap, true));
-const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'spawns', 'me'];
+const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'valuables', 'spawns', 'me'];
 $('#follow-raid').addEventListener('change', e => saveSetting({ followRaidMap: e.target.checked }));
 LAYER_KEYS.forEach(k => $(`#layer-${k}`).addEventListener('change', () => { localStorage.setItem(`tf-layer-${k}`, $(`#layer-${k}`).checked); drawOverlays(); }));
 LAYER_KEYS.forEach(k => { const v = localStorage.getItem(`tf-layer-${k}`); if (v != null) $(`#layer-${k}`).checked = v === 'true'; });
+if (localStorage.getItem('tf-valuables-min')) $('#valuables-min').value = localStorage.getItem('tf-valuables-min');
+$('#valuables-min').addEventListener('change', () => { localStorage.setItem('tf-valuables-min', $('#valuables-min').value); drawOverlays(); });
 
 // Same coordinate system tarkov.dev uses: game (x, z) -> [lat=z, lng=x], scaled and rotated.
 function makeCRS(meta) {
@@ -162,7 +164,9 @@ function floorOrder(meta, floors) {
 // Floors with no outline and no drawing cover the whole map, with one picker in the map's corner.
 function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   const ls = floorsOf(meta);
-  const parts = svgParts.map((s, i) => ({ ...s, part: i }));
+  // Shapes of floors with no outline make buildings; shapes of outlined floors only join them later.
+  const free = freeSvgFloorsOf(meta);
+  const parts = svgParts.map((s, i) => ({ ...s, part: i })).filter(p => free.has(p.floor));
   const wide = new Set();
   const drawnFloors = new Set(svgParts.map(s => s.floor));
   ls.forEach((l, i) => {
@@ -223,7 +227,7 @@ function measureSvgParts(meta, inner) {
   const parts = [], els = [];
   const groups = [...inner.children].filter(c => c.nodeName === 'g' && c.id);
   ls.forEach((l, i) => {
-    if (!l.svgLayer || (l.extents || []).every(e => e.bounds?.length)) return;
+    if (!l.svgLayer) return;
     for (const g of groups.filter(g => g.id === l.svgLayer || g.dataset.keepWithGroup === l.svgLayer)) {
       for (const el of g.querySelectorAll('path,rect,polygon,polyline,circle,ellipse,line,use,image,text')) {
         let bb, m;
@@ -240,8 +244,9 @@ function measureSvgParts(meta, inner) {
   });
   return { parts, els };
 }
-// Floor drawings with no outline from tarkov.dev, waiting on the drawing to be measured.
-const svgFloorsOf = meta => new Set(meta?.svgPath ? floorsOf(meta).map((l, i) => (l.svgLayer && (l.extents || []).some(e => !e.bounds?.length) ? i : -1)).filter(i => i >= 0) : []);
+// Floors with a drawing of their own; those with no outline from tarkov.dev wait for it to be measured.
+const svgFloorsOf = meta => new Set(meta?.svgPath ? floorsOf(meta).map((l, i) => (l.svgLayer ? i : -1)).filter(i => i >= 0) : []);
+const freeSvgFloorsOf = meta => new Set([...svgFloorsOf(meta)].filter(i => (floorsOf(meta)[i].extents || []).some(e => !e.bounds?.length)));
 function measureFloors() {
   const meta = metaFor(app.viewMap);
   const inner = mapView.svgInner || mapView.ghostSvg;
@@ -253,8 +258,15 @@ function measureFloors() {
   const partBld = new Map();
   mapView.buildings = buildBuildings(meta, got.parts);
   mapView.buildings.forEach(b => b.parts.forEach(i => partBld.set(i, b.key)));
+  // Shapes of outlined floors belong to the building around them that has that floor.
+  const near = (p, floor) => {
+    const c = { x: (p.box.x0 + p.box.x1) / 2, z: (p.box.z0 + p.box.z1) / 2 };
+    return mapView.buildings.find(b => !b.whole && b.floors.includes(floor) && inBox(c, b.box, 3))?.key;
+  };
+  got.parts.forEach((p, i) => { if (!partBld.has(i)) { const k = near(p, p.floor); if (k) partBld.set(i, k); } });
   mapView.svgEls = got.els.map(e => ({ ...e, key: partBld.get(e.part) ?? null }));
-  if (mapView.ghost) { mapView.ghost.remove(); mapView.ghost = null; mapView.ghostSvg = null; }
+  // In the picture style the drawing stays, showing only floors that have no pictures of their own.
+  mapView.ghost?.getElement()?.classList.remove('tf-ghost');
   applyFloorDrawing();
   applyFloorDim();
   drawFloorPickers();
@@ -265,20 +277,21 @@ function applyFloorDrawing() {
   const ls = floorsOf(meta);
   const map = mapView.map;
   const inner = mapView.svgInner;
+  const drawing = inner || mapView.ghostSvg;
   const drawnFloors = new Set();
-  if (inner) {
-    for (const g of [...inner.children].filter(c => c.nodeName === 'g' && c.id)) {
+  if (drawing) {
+    for (const g of [...drawing.children].filter(c => c.nodeName === 'g' && c.id)) {
       const keep = g.dataset.keepWithGroup;
       const fi = ls.findIndex(l => l.svgLayer && (g.id === l.svgLayer || keep === l.svgLayer));
-      if (fi < 0) { g.classList.toggle('tf-hidden-layer', !(g.id === meta.svgLayer || keep === meta.svgLayer)); continue; }
+      if (fi < 0) { g.classList.toggle('tf-hidden-layer', !inner || !(g.id === meta.svgLayer || keep === meta.svgLayer)); continue; }
       const measured = mapView.svgEls && svgFloorsOf(meta).has(fi);
       // Measured drawings show shape by shape; outlined floors show when any of their buildings picks them.
       const on = measured || mapView.buildings.some(b => b.floors.includes(fi) && mapView.floorSel.get(b.key) === fi);
       g.classList.toggle('tf-hidden-layer', !on);
       if (on) drawnFloors.add(fi);
     }
-    for (const e of mapView.svgEls || []) e.el.classList.toggle('tf-hidden-layer', e.key == null || mapView.floorSel.get(e.key) !== e.floor);
-    drawSvgVeils(meta, inner);
+    for (const e of mapView.svgEls || []) e.el.classList.toggle('tf-hidden-layer', e.key == null || mapView.floorSel.get(e.key) !== e.floor || (!inner && !!ls[e.floor].tilePath));
+    if (inner) drawSvgVeils(meta, inner);
   }
   // Floor pictures (tiles) for floors with no drawing, cut to the building's outline.
   for (const l of mapView.floorTiles || []) l.remove();
@@ -448,7 +461,7 @@ async function showMap(normalizedName, force = false) {
   mapView.svgInner = null; mapView.floorTiles = []; mapView.veils = []; mapView.svgEls = null; mapView.ghost = null; mapView.ghostSvg = null;
   mapView.pickers = null; mapView.wholePicker = null;
   // Floors drawn with no outline wait for the drawing to be measured; the rest are ready now.
-  const pending = svgFloorsOf(meta);
+  const pending = freeSvgFloorsOf(meta);
   mapView.buildings = buildBuildings(meta, [], pending);
   const bounds = toBounds(meta.bounds);
   const maxZoom = Math.max(7, meta.maxZoom || 5);
@@ -462,11 +475,13 @@ async function showMap(normalizedName, force = false) {
   map.on('zoomend viewreset', () => { clipFloorTiles(); placeFloorPickers(); });
 
   if (style === 'tile') L.tileLayer(meta.tilePath, { tileSize: meta.tileSize || 256, bounds, maxNativeZoom: meta.maxZoom, maxZoom }).addTo(map);
-  // The drawing: shown in the drawing style; in the picture style it is only measured, invisibly.
-  if (style !== 'tile' || pending.size) {
+  // The drawing: shown in the drawing style. In the picture style it is measured invisibly, then
+  // shows only the floors that have no pictures of their own (above the faded ground, below floor pictures).
+  if (style !== 'tile' || svgFloorsOf(meta).size) {
+    if (style === 'tile' && !map.getPane('tf-floorsvg')) map.createPane('tf-floorsvg').style.zIndex = 440;
     const svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svgEl.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    const overlay = L.svgOverlay(svgEl, toBounds(meta.svgBounds) || bounds, { interactive: false, className: style === 'tile' ? 'tf-ghost' : '' }).addTo(map);
+    const overlay = L.svgOverlay(svgEl, toBounds(meta.svgBounds) || bounds, { interactive: false, ...(style === 'tile' ? { className: 'tf-ghost', pane: 'tf-floorsvg' } : {}) }).addTo(map);
     if (style === 'tile') mapView.ghost = overlay;
     fetch(meta.svgPath).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(text => {
       if (map !== mapView.map) return;
@@ -480,7 +495,7 @@ async function showMap(normalizedName, force = false) {
       if (map !== mapView.map) return;
       if (style !== 'tile') toast("Couldn't load the map drawing.", 'warn');
       // Without the drawing, those floors cover the whole map.
-      if (mapView.ghost) { mapView.ghost.remove(); mapView.ghost = null; }
+      if (mapView.ghost) { mapView.ghost.remove(); mapView.ghost = null; mapView.ghostSvg = null; }
       mapView.buildings = buildBuildings(meta, []);
       applyFloorDrawing(); applyFloorDim(); drawFloorPickers();
     });
@@ -712,6 +727,34 @@ function drawMapExtras(map, apiMap, tasks) {
     }
     g.addTo(map); mapView.layers.spawns = g;
   }
+  if ($('#layer-valuables').checked) drawValuables(map);
+}
+
+// Valuable loose loot: spots where an item worth more than the picked amount can lie (LEDX, GPU, ...).
+// Prices come from the server (flea after the fee, or the best trader); fetched once per map and amount.
+const valuablesCache = new Map();
+function drawValuables(map) {
+  const key = `${app.mode}:${app.viewMap}:${$('#valuables-min').value}`;
+  const got = valuablesCache.get(key);
+  if (!got) {
+    valuablesCache.set(key, 'loading');
+    api(`/api/maps/valuables?mode=${encodeURIComponent(app.mode)}&map=${encodeURIComponent(app.viewMap)}&min=${encodeURIComponent($('#valuables-min').value)}`)
+      .then(r => { valuablesCache.set(key, r); if (map === mapView.map) drawOverlays(); })
+      .catch(() => { valuablesCache.delete(key); toast("Couldn't load the loose loot spots.", 'warn'); });
+    return;
+  }
+  if (got === 'loading' || !got.spots) return;
+  const g = L.layerGroup();
+  for (const s of got.spots) {
+    const top = s.items[0];
+    const tier = top.each >= 300000 ? 'hi' : top.each >= 100000 ? 'mid' : 'lo';
+    const list = s.items.slice(0, 8).map(v => `<li>${esc(v.name)} <b>${rub(v.each)}</b> <span class="muted">${v.sellTo === 'flea' ? 'flea' : esc(v.trader || v.sellTo)}</span></li>`).join('');
+    const more = (s.items.length > 8 ? s.items.length - 8 : 0) + (s.others || 0);
+    const m = place(g, s.position, L.divIcon({ className: '', html: `<div class="val ${tier}">₽</div>`, iconSize: [0, 0] }),
+      `<h4>Loose loot</h4><p class="muted">Can spawn here (not every raid):</p><ul class="val-list">${list}</ul>${more ? `<p class="muted">and ${more} cheaper item${more > 1 ? 's' : ''}</p>` : ''}`, { zIndexOffset: 150 });
+    m.bindTooltip(s.items.slice(0, 3).map(v => `${esc(v.shortName || v.name)} ${rub(v.each)}`).join('<br>') + (s.items.length > 3 ? `<br>+${s.items.length - 3} more` : ''), { direction: 'top', offset: [0, -8] });
+  }
+  g.addTo(map); mapView.layers.valuables = g;
 }
 
 function renderMapQuestList(tasks, pts) {

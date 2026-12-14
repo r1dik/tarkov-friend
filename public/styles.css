@@ -92,6 +92,10 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .sw { width: 12px; height: 12px; transform: translate(-50%, -50%) rotate(45deg); background: #e6e06a; border: 2px solid #111; }
 .loot { width: 16px; height: 16px; transform: translate(-50%, -50%); border-radius: 3px; border: 1px solid #111; color: #111; font: 700 10px/14px sans-serif; text-align: center; }
 .loot.safe { background: #c9ccd0; } .loot.cache { background: #8ee67a; } .loot.jacket { background: #c28ee6; }
+.val { width: 14px; height: 14px; transform: translate(-50%, -50%) rotate(45deg); border: 1px solid #111; border-radius: 2px; color: #111; font: 700 9px/12px sans-serif; text-align: center; }
+.val.lo { background: #d9c37a; } .val.mid { background: #f0a73a; } .val.hi { background: #ff5c8a; box-shadow: 0 0 6px #ff5c8a; }
+.val-list { margin: 4px 0; padding-left: 16px; } .val-list li { margin: 1px 0; }
+#valuables-min { font-size: 12px; padding: 1px 2px; margin-left: 4px; }
 .spawn { width: 9px; height: 9px; transform: translate(-50%, -50%); border-radius: 50%; background: #6ac2e6; border: 1px solid #111; }
 .popup-floor { margin-top: 4px; }
 .tf-ghost { opacity: 0; pointer-events: none; }

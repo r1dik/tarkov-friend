@@ -119,21 +119,43 @@ const puppeteer = require('puppeteer-core');
           for (const f of b.order.filter(i => i >= 0)) {
             setBuildingFloor(b.key, f);
             const l = floorsOf(meta)[f];
-            const svgShapes = (mapView.svgEls || []).filter(e => e.key === b.key && e.floor === f && !e.el.classList.contains('tf-hidden-layer')).length;
-            const group = mapView.svgInner && [...mapView.svgInner.children].some(g => l.svgLayer && (g.id === l.svgLayer || g.dataset.keepWithGroup === l.svgLayer) && !g.classList.contains('tf-hidden-layer') && g.querySelector('path,rect,polygon,polyline'));
-            out.push({ b: b.key, f: l.name, img: svgShapes ? `drawing (${svgShapes})` : group ? 'drawing' : mapView.floorTiles.length ? 'tiles' : '' });
+            const svgShapes = (mapView.svgEls || []).filter(e => e.key === b.key && e.floor === f && e.el.isConnected && !e.el.classList.contains('tf-hidden-layer') && !e.el.closest('.tf-ghost')).length;
+            const otherShapes = (mapView.svgEls || []).filter(e => e.key !== b.key && e.el.isConnected && !e.el.classList.contains('tf-hidden-layer')).length;
+            const group = !mapView.svgEls && mapView.svgInner && [...mapView.svgInner.children].some(g => l.svgLayer && (g.id === l.svgLayer || g.dataset.keepWithGroup === l.svgLayer) && !g.classList.contains('tf-hidden-layer') && g.querySelector('path,rect,polygon,polyline'));
+            out.push({ b: b.key, f: l.name, other: otherShapes, img: svgShapes ? `drawing (${svgShapes})` : group ? 'drawing' : mapView.floorTiles.length ? 'tiles' : '' });
           }
           setBuildingFloor(b.key, -1);
         }
         return { style: mapView.svgInner ? 'drawing' : 'pictures', out };
       });
       const missing = res.out.filter(x => !x.img);
+      for (const x of res.out.filter(x => x.other)) errors.push(`${name} ${res.style}: picking ${x.f} in ${x.b} also showed ${x.other} shapes of other buildings`);
       summary.push(`${name} (${res.style}): ${res.out.length} floor picks, ${missing.length} with no picture`);
       for (const x of missing) noImage.push(`${name} ${res.style} ${x.b}: ${x.f}`);
     }
   }
   console.log(`Floor pictures: ${summary.join(' | ')}`);
   console.log(`Floors with no picture of their own: ${noImage.join(' | ') || 'none'}`);
+  // Valuable loose loot on Shoreline: markers with item names on hover.
+  await page.select('#map-select', 'shoreline');
+  if (!(await page.$eval('#layer-valuables', e => e.checked))) await page.click('#layer-valuables');
+  await page.waitForFunction(() => document.querySelectorAll('#map .val').length > 0, { timeout: 60000 }).catch(() => {});
+  const vals = await page.evaluate(() => {
+    const got = [...valuablesCache.values()].find(v => v && v.spots && v.map === 'shoreline');
+    const m = []; mapView.layers.valuables?.eachLayer(x => m.push(x));
+    return { markers: document.querySelectorAll('#map .val').length, allSpots: got?.allSpots, spots: got?.spots.length, hover: m[0]?.getTooltip()?.getContent(), hi: document.querySelectorAll('#map .val.hi').length };
+  });
+  console.log(`Valuable loot on Shoreline: ${JSON.stringify(vals)}`);
+  if (!vals.markers || !vals.hover) errors.push('no valuable loot markers on Shoreline');
+  for (const min of ['250000', '25000']) {
+    await page.select('#valuables-min', min);
+    await new Promise(r => setTimeout(r, 2500));
+    console.log(`Valuable loot over ${min}: ${await page.$$eval('#map .val', e => e.length)} markers`);
+  }
+  await page.select('#valuables-min', '50000');
+  await new Promise(r => setTimeout(r, 2000));
+  console.log('MAP_VALUABLES_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  await page.click('#layer-valuables');
   // Factory's tunnels, as Bryan saw them.
   await page.select('#map-select', 'factory');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
