@@ -36,7 +36,7 @@ document.querySelectorAll('.tabs button').forEach(btn => btn.addEventListener('c
 function showTab(name) {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === `tab-${name}`));
-  if (name === 'map') setTimeout(() => mapView.map?.invalidateSize(), 50);
+  if (name === 'map') setTimeout(() => { mapView.map?.invalidateSize(); measureFloors(); }, 50);
   if (name === 'flea') $('#flea-search').focus();
   localStorage.setItem('tf-tab', name);
 }
@@ -75,7 +75,7 @@ function renderHeader() {
 }
 
 // ---------------------------------------------------------------- map
-const mapView = { map: null, layers: {}, metaKey: null, markersByTask: {}, floor: -1, placed: [], svgInner: null, floorTiles: null };
+const mapView = { map: null, layers: {}, metaKey: null, markersByTask: {}, placed: [], svgInner: null, floorTiles: [], floorSel: new Map(), buildings: [], svgEls: null, pickers: null, wholePicker: null, ghost: null, ghostSvg: null };
 
 function metaFor(normalizedName) {
   const groups = app.meta || [];
@@ -95,8 +95,7 @@ function fillMapSelect() {
 }
 $('#map-select').addEventListener('change', e => showMap(e.target.value));
 $('#map-style').addEventListener('change', () => showMap(app.viewMap, true));
-const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'doors', 'switches', 'loot', 'spawns', 'me'];
-$('#floor-select').addEventListener('change', e => setFloor(Number(e.target.value)));
+const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'spawns', 'me'];
 $('#follow-raid').addEventListener('change', e => saveSetting({ followRaidMap: e.target.checked }));
 LAYER_KEYS.forEach(k => $(`#layer-${k}`).addEventListener('change', () => { localStorage.setItem(`tf-layer-${k}`, $(`#layer-${k}`).checked); drawOverlays(); }));
 LAYER_KEYS.forEach(k => { const v = localStorage.getItem(`tf-layer-${k}`); if (v != null) $(`#layer-${k}`).checked = v === 'true'; });
@@ -123,88 +122,264 @@ const pos = p => L.latLng(p.z, p.x);
 
 // ---------------------------------------------------------------- floors
 // tarkov.dev's map drawings come with floors (layers). Each floor covers a height range, sometimes only
-// inside given building outlines. A spot belongs to the first floor whose range holds its height.
+// inside named building outlines. Where a floor has no outlines (Shoreline's Resort, Streets), the
+// outlines come from where that floor is drawn. Every building gets its own floor picker on the map,
+// next to it, so picking the Resort's 2nd floor leaves the rest of the map alone.
 const floorsOf = meta => meta?.layers || [];
-const inRect = (p, b) => p.x >= Math.min(b[0][0], b[1][0]) && p.x <= Math.max(b[0][0], b[1][0]) && p.z >= Math.min(b[0][1], b[1][1]) && p.z <= Math.max(b[0][1], b[1][1]);
-const inArea = (p, e) => !e.bounds?.length || e.bounds.some(b => inRect(p, b));
-function floorOf(meta, p) {
+const rectOf = b => ({ x0: Math.min(b[0][0], b[1][0]), x1: Math.max(b[0][0], b[1][0]), z0: Math.min(b[0][1], b[1][1]), z1: Math.max(b[0][1], b[1][1]) });
+const inBox = (p, r, pad = 0) => p.x >= r.x0 - pad && p.x <= r.x1 + pad && p.z >= r.z0 - pad && p.z <= r.z1 + pad;
+const boxesNear = (a, b, gap) => a.x0 - gap <= b.x1 && b.x0 - gap <= a.x1 && a.z0 - gap <= b.z1 && b.z0 - gap <= a.z1;
+const joinBox = (a, b) => ({ x0: Math.min(a.x0, b.x0), x1: Math.max(a.x1, b.x1), z0: Math.min(a.z0, b.z0), z1: Math.max(a.z1, b.z1) });
+const inArea = (p, e) => !e.bounds?.length || e.bounds.some(b => inBox(p, rectOf(b)));
+const BELOW = /under|basement|tunnel|garage|technical|bunker|sewer/i;
+// The floor a spot is on, among the given floors: the first whose height range holds it, or -1 (ground).
+function floorOf(meta, p, among) {
   if (!p || !Number.isFinite(p.y)) return -1;
   const ls = floorsOf(meta);
-  for (let i = 0; i < ls.length; i++) {
-    if ((ls[i].extents || []).some(e => { const h = e.height || [-Infinity, Infinity]; return p.y >= h[0] && p.y < h[1] && inArea(p, e); })) return i;
+  for (const i of among ?? ls.keys()) {
+    if ((ls[i]?.extents || []).some(e => { const h = e.height || [-Infinity, Infinity]; return p.y >= h[0] && p.y < h[1] && inArea(p, e); })) return i;
   }
   return -1;
 }
-const floorName = (meta, i) => (i < 0 ? 'Ground level' : floorsOf(meta)[i]?.name || 'Ground level');
-// Dimmed: spots on another floor. Ground spots stay bright while an upper floor is shown, unless they
-// sit inside that floor's building.
-function offFloor(meta, p, sel) {
-  const f = floorOf(meta, p);
-  if (f === sel) return false;
-  if (f === -1 && sel >= 0) return (floorsOf(meta)[sel]?.extents || []).some(e => inArea(p, e) && e.bounds?.length) || !(floorsOf(meta)[sel]?.extents || []).some(e => e.bounds?.length);
-  return true;
+const floorName = (meta, i) => (i < 0 ? groundName(meta) : floorsOf(meta)[i]?.name || 'Ground level');
+const groundName = meta => (floorsOf(meta).some(l => /^2nd/i.test(l.name)) ? '1st Floor' : 'Ground level');
+function floorShort(meta, i) {
+  if (i < 0) return floorsOf(meta).some(l => /^2nd/i.test(l.name)) ? '1F' : 'G';
+  const n = floorsOf(meta)[i]?.name || '';
+  const d = n.match(/^(\d+)/);
+  return d ? `${d[1]}F` : BELOW.test(n) && /under/i.test(n) ? 'UG' : n.slice(0, 3);
 }
-function fillFloorSelect(meta) {
+// Top floor first, ground, then floors below ground.
+function floorOrder(meta, floors) {
   const ls = floorsOf(meta);
-  $('#floor-field').hidden = !ls.length;
-  $('#floor-select').innerHTML = `<option value="-1">Ground level</option>` + ls.map((l, i) => `<option value="${i}">${esc(l.name)}</option>`).join('');
-  $('#floor-select').value = String(mapView.floor);
+  const low = i => Math.min(...(ls[i].extents || []).map(e => (e.height || [0])[0]));
+  const up = floors.filter(i => !BELOW.test(ls[i].name)).sort((a, b) => low(b) - low(a));
+  const down = floors.filter(i => BELOW.test(ls[i].name)).sort((a, b) => low(b) - low(a));
+  return [...up, -1, ...down];
 }
-function setFloor(i) {
-  mapView.floor = i;
-  $('#floor-select').value = String(i);
+
+// Buildings from outlines tarkov.dev names, plus parts of floor drawings (svgParts: { floor, box }).
+// Floors with no outline and no drawing cover the whole map, with one picker in the map's corner.
+function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
+  const ls = floorsOf(meta);
+  const parts = svgParts.map((s, i) => ({ ...s, part: i }));
+  const wide = new Set();
+  const drawnFloors = new Set(svgParts.map(s => s.floor));
+  ls.forEach((l, i) => {
+    for (const e of l.extents || []) {
+      if (e.bounds?.length) for (const b of e.bounds) parts.push({ floor: i, box: rectOf(b), name: typeof b[2] === 'string' ? b[2] : null });
+      else if (!drawnFloors.has(i) && !svgPending.has(i)) wide.add(i);
+    }
+  });
+  // Join parts that touch or sit a few metres apart; repeat until no two buildings touch.
+  const GAP = 6;
+  let groups = parts.map(p => ({ box: { ...p.box }, floors: new Set([p.floor]), names: p.name ? [p.name] : [], parts: p.part != null ? [p.part] : [] }));
+  for (let changed = true; changed;) {
+    changed = false;
+    const out = [];
+    for (const g of groups) {
+      const hit = out.find(o => boxesNear(o.box, g.box, GAP));
+      if (hit) { hit.box = joinBox(hit.box, g.box); g.floors.forEach(f => hit.floors.add(f)); hit.names.push(...g.names); hit.parts.push(...g.parts); changed = true; } else out.push(g);
+    }
+    groups = out;
+  }
+  const blds = groups.map(g => {
+    const floors = [...g.floors];
+    const key = g.names[0] || `${Math.round(g.box.x0)},${Math.round(g.box.z0)}`;
+    return { key, name: g.names[0] || null, names: [...new Set(g.names)], box: g.box, floors, order: floorOrder(meta, floors), parts: g.parts };
+  });
+  if (wide.size) { const floors = [...wide]; blds.push({ key: '*', whole: true, floors, order: floorOrder(meta, floors), parts: [] }); }
+  for (const b of blds) {
+    if (!mapView.floorSel.has(b.key)) mapView.floorSel.set(b.key, b.floors.find(i => ls[i].show) ?? -1);
+  }
+  return blds;
+}
+const buildingAt = p => p && (mapView.buildings.find(b => !b.whole && inBox(p, b.box, 2)) || mapView.buildings.find(b => b.whole)) || null;
+function floorAt(meta, p) {
+  const b = buildingAt(p);
+  return b ? { b, f: floorOf(meta, p, b.floors) } : { b: null, f: -1 };
+}
+function offFloor(meta, p) {
+  const { b, f } = floorAt(meta, p);
+  return !!b && f !== mapView.floorSel.get(b.key);
+}
+function setBuildingFloor(key, i) {
+  mapView.floorSel.set(key, i);
   applyFloorDrawing();
   applyFloorDim();
+  drawFloorPickers();
 }
+
+// Where each floor is drawn: the outline of every shape in that floor's drawing, in game metres.
+// Needs the drawing on screen (it may be invisible); shapes bigger than 40% of the map are backdrops.
+function measureSvgParts(meta, inner) {
+  const map = mapView.map, ls = floorsOf(meta);
+  const rect = map.getContainer().getBoundingClientRect();
+  if (!rect.width || !inner.getScreenCTM()) return null;
+  const toGame = (x, y) => { const ll = map.containerPointToLatLng([x - rect.left, y - rect.top]); return { x: ll.lng, z: ll.lat }; };
+  const mapBox = rectOf(meta.svgBounds || meta.bounds);
+  const maxW = (mapBox.x1 - mapBox.x0) * 0.4, maxH = (mapBox.z1 - mapBox.z0) * 0.4;
+  const parts = [], els = [];
+  const groups = [...inner.children].filter(c => c.nodeName === 'g' && c.id);
+  ls.forEach((l, i) => {
+    if (!l.svgLayer || (l.extents || []).every(e => e.bounds?.length)) return;
+    for (const g of groups.filter(g => g.id === l.svgLayer || g.dataset.keepWithGroup === l.svgLayer)) {
+      for (const el of g.querySelectorAll('path,rect,polygon,polyline,circle,ellipse,line,use,image,text')) {
+        let bb, m;
+        try { bb = el.getBBox(); m = el.getScreenCTM(); } catch { continue; }
+        if (!m || (!bb.width && !bb.height)) { els.push({ el, floor: i, part: -1 }); continue; }
+        const pts = [[bb.x, bb.y], [bb.x + bb.width, bb.y], [bb.x, bb.y + bb.height], [bb.x + bb.width, bb.y + bb.height]]
+          .map(([x, y]) => toGame(m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f));
+        const box = { x0: Math.min(...pts.map(q => q.x)), x1: Math.max(...pts.map(q => q.x)), z0: Math.min(...pts.map(q => q.z)), z1: Math.max(...pts.map(q => q.z)) };
+        if (box.x1 - box.x0 > maxW || box.z1 - box.z0 > maxH) { els.push({ el, floor: i, part: -1 }); continue; }
+        els.push({ el, floor: i, part: parts.length });
+        parts.push({ floor: i, box });
+      }
+    }
+  });
+  return { parts, els };
+}
+// Floor drawings with no outline from tarkov.dev, waiting on the drawing to be measured.
+const svgFloorsOf = meta => new Set(meta?.svgPath ? floorsOf(meta).map((l, i) => (l.svgLayer && (l.extents || []).some(e => !e.bounds?.length) ? i : -1)).filter(i => i >= 0) : []);
+function measureFloors() {
+  const meta = metaFor(app.viewMap);
+  const inner = mapView.svgInner || mapView.ghostSvg;
+  if (!inner || mapView.svgEls || !svgFloorsOf(meta).size) return;
+  // Hidden shapes can't be measured, so show them all for a moment.
+  inner.querySelectorAll('.tf-hidden-layer').forEach(e => e.classList.remove('tf-hidden-layer'));
+  const got = measureSvgParts(meta, inner);
+  if (!got) { applyFloorDrawing(); return; }
+  const partBld = new Map();
+  mapView.buildings = buildBuildings(meta, got.parts);
+  mapView.buildings.forEach(b => b.parts.forEach(i => partBld.set(i, b.key)));
+  mapView.svgEls = got.els.map(e => ({ ...e, key: partBld.get(e.part) ?? null }));
+  if (mapView.ghost) { mapView.ghost.remove(); mapView.ghost = null; mapView.ghostSvg = null; }
+  applyFloorDrawing();
+  applyFloorDim();
+  drawFloorPickers();
+}
+
 function applyFloorDrawing() {
   const meta = metaFor(app.viewMap);
-  const layer = floorsOf(meta)[mapView.floor];
+  const ls = floorsOf(meta);
+  const map = mapView.map;
   const inner = mapView.svgInner;
-  let drawn = false;
+  const drawnFloors = new Set();
   if (inner) {
     for (const g of [...inner.children].filter(c => c.nodeName === 'g' && c.id)) {
       const keep = g.dataset.keepWithGroup;
-      const show = g.id === meta.svgLayer || keep === meta.svgLayer || (layer?.svgLayer && (g.id === layer.svgLayer || keep === layer.svgLayer));
-      g.classList.toggle('tf-hidden-layer', !show);
-      if (show && layer?.svgLayer && (g.id === layer.svgLayer || keep === layer.svgLayer)) drawn = true;
+      const fi = ls.findIndex(l => l.svgLayer && (g.id === l.svgLayer || keep === l.svgLayer));
+      if (fi < 0) { g.classList.toggle('tf-hidden-layer', !(g.id === meta.svgLayer || keep === meta.svgLayer)); continue; }
+      const measured = mapView.svgEls && svgFloorsOf(meta).has(fi);
+      // Measured drawings show shape by shape; outlined floors show when any of their buildings picks them.
+      const on = measured || mapView.buildings.some(b => b.floors.includes(fi) && mapView.floorSel.get(b.key) === fi);
+      g.classList.toggle('tf-hidden-layer', !on);
+      if (on) drawnFloors.add(fi);
     }
+    for (const e of mapView.svgEls || []) e.el.classList.toggle('tf-hidden-layer', e.key == null || mapView.floorSel.get(e.key) !== e.floor);
   }
-  if (mapView.floorTiles) { mapView.floorTiles.remove(); mapView.floorTiles = null; }
-  const tileStyle = !mapView.svgInner;
-  if (layer?.tilePath && (tileStyle || !drawn) && mapView.map) {
-    mapView.floorTiles = L.tileLayer(layer.tilePath, { tileSize: meta.tileSize || 256, bounds: toBounds(meta.bounds), maxNativeZoom: meta.maxZoom, maxZoom: mapView.map.getMaxZoom() }).addTo(mapView.map);
-  }
+  // Floor pictures (tiles) for floors with no drawing, cut to the building's outline.
+  for (const l of mapView.floorTiles || []) l.remove();
+  mapView.floorTiles = [];
+  if (!map) return;
+  mapView.buildings.forEach((b, n) => {
+    const sel = mapView.floorSel.get(b.key);
+    const layer = ls[sel];
+    if (!layer?.tilePath || (inner && drawnFloors.has(sel))) return;
+    const pane = `tf-floor-${n}`;
+    if (!map.getPane(pane)) map.createPane(pane).style.zIndex = 450;
+    const bounds = b.whole ? toBounds(meta.bounds) : L.latLngBounds([b.box.z0 - 4, b.box.x0 - 4], [b.box.z1 + 4, b.box.x1 + 4]);
+    mapView.floorTiles.push(L.tileLayer(layer.tilePath, { pane, tileSize: meta.tileSize || 256, bounds, maxNativeZoom: meta.maxZoom, maxZoom: map.getMaxZoom() }).addTo(map));
+  });
+  clipFloorTiles();
+}
+function clipFloorTiles() {
+  const map = mapView.map;
+  if (!map) return;
+  mapView.buildings.forEach((b, n) => {
+    const pane = map.getPane(`tf-floor-${n}`);
+    if (!pane) return;
+    if (b.whole) { pane.style.clipPath = ''; return; }
+    const pts = [[b.box.z0, b.box.x0], [b.box.z0, b.box.x1], [b.box.z1, b.box.x1], [b.box.z1, b.box.x0]].map(c => map.latLngToLayerPoint(c));
+    pane.style.clipPath = `polygon(${pts.map(p => `${p.x}px ${p.y}px`).join(',')})`;
+  });
 }
 function applyFloorDim() {
   const meta = metaFor(app.viewMap);
   if (!floorsOf(meta).length) return;
   for (const { m, p } of mapView.placed) {
-    const off = offFloor(meta, p, mapView.floor);
+    const off = offFloor(meta, p);
     m.setOpacity(off ? 0.3 : 1);
     m.setZIndexOffset(off ? -500 : m.options.baseZ || 0);
   }
 }
-// Adds a marker that knows its floor; popups say which floor and offer to switch to it.
+
+// One small column of floor buttons beside each building; the whole-map floors sit in the corner.
+function pickerHtml(meta, b) {
+  const sel = mapView.floorSel.get(b.key);
+  return b.order.map(i => `<button type="button" data-bld="${esc(b.key)}" data-fl="${i}" class="${i === sel ? 'on' : ''}" title="${esc(floorName(meta, i))}">${esc(b.whole ? floorName(meta, i) : floorShort(meta, i))}</button>`).join('');
+}
+function drawFloorPickers() {
+  const map = mapView.map, meta = metaFor(app.viewMap);
+  if (mapView.pickers) { mapView.pickers.remove(); mapView.pickers = null; }
+  if (mapView.wholePicker) { mapView.wholePicker.remove(); mapView.wholePicker = null; }
+  if (!map) return;
+  const g = L.layerGroup();
+  for (const b of mapView.buildings) {
+    if (b.whole) {
+      const c = L.control({ position: 'topright' });
+      c.onAdd = () => { const d = L.DomUtil.create('div', 'fp fp-whole leaflet-bar'); d.innerHTML = pickerHtml(meta, b); L.DomEvent.disableClickPropagation(d); return d; };
+      mapView.wholePicker = c.addTo(map);
+      continue;
+    }
+    const icon = L.divIcon({ className: 'fp-pin', html: `<div class="fp" data-for="${esc(b.key)}">${pickerHtml(meta, b)}</div>`, iconSize: [0, 0] });
+    const m = L.marker([0, 0], { icon, zIndexOffset: 2000, keyboard: false });
+    m.tfBuilding = b;
+    m.addTo(g);
+  }
+  mapView.pickers = g.addTo(map);
+  placeFloorPickers();
+}
+// Beside the building's top-right corner on screen; hidden while the building is only a few pixels.
+function placeFloorPickers() {
+  const map = mapView.map;
+  if (!map || !mapView.pickers) return;
+  mapView.pickers.eachLayer(m => {
+    const b = m.tfBuilding;
+    const pts = [[b.box.z0, b.box.x0], [b.box.z1, b.box.x1]].map(c => map.latLngToLayerPoint(c));
+    const x = Math.max(pts[0].x, pts[1].x), y = Math.min(pts[0].y, pts[1].y);
+    const wide = Math.abs(pts[0].x - pts[1].x), tall = Math.abs(pts[0].y - pts[1].y);
+    m.setLatLng(map.layerPointToLatLng([x, y]));
+    m.getElement()?.classList.toggle('fp-tiny', Math.max(wide, tall) < 24);
+  });
+}
+document.addEventListener('click', e => {
+  const btn = e.target.closest('button[data-bld]');
+  if (btn) { e.preventDefault(); e.stopPropagation(); setBuildingFloor(btn.dataset.bld, Number(btn.dataset.fl)); return; }
+  const a = e.target.closest('a[data-floor]');
+  if (!a) return;
+  e.preventDefault();
+  setBuildingFloor(a.dataset.bld, Number(a.dataset.floor));
+  mapView.map?.closePopup();
+});
+
+// Adds a marker that knows its floor; popups say which floor and offer to switch that building to it.
 function place(group, p, icon, popupHtml, opts = {}) {
   const meta = metaFor(app.viewMap);
   const m = L.marker(pos(p), { icon, ...opts });
   m.options.baseZ = opts.zIndexOffset || 0;
   if (popupHtml != null) {
-    const ls = floorsOf(meta);
-    const f = floorOf(meta, p);
-    m.bindPopup(() => popupHtml + (ls.length ? `<div class="muted popup-floor">${esc(floorName(meta, f))}${f !== mapView.floor ? ` · <a href="#" data-floor="${f}">Show this floor</a>` : ''}</div>` : ''));
+    m.bindPopup(() => {
+      const { b, f } = floorAt(meta, p);
+      if (!b) return popupHtml;
+      const sel = mapView.floorSel.get(b.key);
+      return popupHtml + `<div class="muted popup-floor">${esc(floorName(meta, f))}${f !== sel ? ` · <a href="#" data-bld="${esc(b.key)}" data-floor="${f}">Show this floor</a>` : ''}</div>`;
+    });
   }
   m.addTo(group);
   mapView.placed.push({ m, p });
   return m;
 }
-document.addEventListener('click', e => {
-  const a = e.target.closest('a[data-floor]');
-  if (!a) return;
-  e.preventDefault();
-  setFloor(Number(a.dataset.floor));
-  mapView.map?.closePopup();
-});
 
 async function showMap(normalizedName, force = false) {
   if (!normalizedName) return;
@@ -220,14 +395,14 @@ async function showMap(normalizedName, force = false) {
   if (mapView.metaKey === key && !force) { drawOverlays(); return; }
   const newMap = !mapView.metaKey?.startsWith(`${normalizedName}:`);
   mapView.metaKey = key;
-  if (newMap) {
-    const shown = floorsOf(meta).findIndex(l => l.show);
-    mapView.floor = shown;
-  }
-  fillFloorSelect(meta);
+  if (newMap) mapView.floorSel = new Map();
 
   if (mapView.map) { mapView.map.remove(); mapView.map = null; }
-  mapView.svgInner = null; mapView.floorTiles = null;
+  mapView.svgInner = null; mapView.floorTiles = []; mapView.svgEls = null; mapView.ghost = null; mapView.ghostSvg = null;
+  mapView.pickers = null; mapView.wholePicker = null;
+  // Floors drawn with no outline wait for the drawing to be measured; the rest are ready now.
+  const pending = svgFloorsOf(meta);
+  mapView.buildings = buildBuildings(meta, [], pending);
   const bounds = toBounds(meta.bounds);
   const maxZoom = Math.max(7, meta.maxZoom || 5);
   const map = L.map('map', { crs: makeCRS(meta), minZoom: meta.minZoom ?? 1, maxZoom, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, attributionControl: true });
@@ -237,23 +412,34 @@ async function showMap(normalizedName, force = false) {
   map.fitBounds(bounds);
   const c = bounds.getCenter(), sw = bounds.getSouthWest(), ne = bounds.getNorthEast();
   map.setMaxBounds(L.latLngBounds([c.lat + (sw.lat - c.lat) * 1.5, c.lng + (sw.lng - c.lng) * 1.5], [c.lat + (ne.lat - c.lat) * 1.5, c.lng + (ne.lng - c.lng) * 1.5]));
+  map.on('zoomend viewreset', () => { clipFloorTiles(); placeFloorPickers(); });
 
-  if (style === 'tile') {
-    L.tileLayer(meta.tilePath, { tileSize: meta.tileSize || 256, bounds, maxNativeZoom: meta.maxZoom, maxZoom }).addTo(map);
-  } else {
+  if (style === 'tile') L.tileLayer(meta.tilePath, { tileSize: meta.tileSize || 256, bounds, maxNativeZoom: meta.maxZoom, maxZoom }).addTo(map);
+  // The drawing: shown in the drawing style; in the picture style it is only measured, invisibly.
+  if (style !== 'tile' || pending.size) {
     const svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svgEl.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    L.svgOverlay(svgEl, toBounds(meta.svgBounds) || bounds, { interactive: false }).addTo(map);
-    fetch(meta.svgPath).then(r => r.text()).then(text => {
+    const overlay = L.svgOverlay(svgEl, toBounds(meta.svgBounds) || bounds, { interactive: false, className: style === 'tile' ? 'tf-ghost' : '' }).addTo(map);
+    if (style === 'tile') mapView.ghost = overlay;
+    fetch(meta.svgPath).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(text => {
+      if (map !== mapView.map) return;
       svgEl.innerHTML = text.replace(/<\?xml[^>]*\?>/, '');
       const inner = svgEl.querySelector('svg');
       if (inner?.getAttribute('viewBox')) svgEl.setAttribute('viewBox', inner.getAttribute('viewBox'));
-      // Ground level plus the picked floor; other floors stay hidden.
-      if (map === mapView.map) { mapView.svgInner = inner || null; applyFloorDrawing(); }
-    }).catch(() => toast("Couldn't load the map drawing.", 'warn'));
+      if (style === 'tile') mapView.ghostSvg = inner || null; else mapView.svgInner = inner || null;
+      measureFloors();
+      applyFloorDrawing();
+    }).catch(() => {
+      if (map !== mapView.map) return;
+      if (style !== 'tile') toast("Couldn't load the map drawing.", 'warn');
+      // Without the drawing, those floors cover the whole map.
+      if (mapView.ghost) { mapView.ghost.remove(); mapView.ghost = null; }
+      mapView.buildings = buildBuildings(meta, []);
+      applyFloorDrawing(); applyFloorDim(); drawFloorPickers();
+    });
   }
   mapView.layers = {};
-  if (style === 'tile') applyFloorDrawing();
+  applyFloorDrawing();
   drawOverlays();
 }
 
@@ -349,11 +535,12 @@ function drawOverlays() {
     if (add === 90 || add === 270) add += 180;
     const deg = (p.yaw || 0) + add;
     const icon = L.divIcon({ className: 'me', html: `<svg width="28" height="28" viewBox="0 0 28 28" style="transform:rotate(${deg}deg)"><path d="M14 2 L24 24 L14 18 L4 24 Z" fill="#5be36b" stroke="#0b0c0d" stroke-width="2"/></svg>`, iconSize: [28, 28], iconAnchor: [14, 14] });
-    const me = L.marker(pos(p), { icon, zIndexOffset: 1000, title: 'You (last screenshot)' }).bindTooltip(`You, from screenshot at ${new Date(p.at).toLocaleTimeString()}${floorsOf(meta).length ? `, ${floorName(meta, floorOf(meta, p))}` : ''}`);
+    const me = L.marker(pos(p), { icon, zIndexOffset: 1000, title: 'You (last screenshot)' }).bindTooltip(`You, from screenshot at ${new Date(p.at).toLocaleTimeString()}${floorAt(meta, p).b ? `, ${floorName(meta, floorAt(meta, p).f)}` : ''}`);
     me.addTo(map); mapView.layers.me = me;
   }
 
   applyFloorDim();
+  drawFloorPickers();
   renderMapQuestList(tasks, pts);
 }
 
@@ -373,34 +560,74 @@ const pct = c => `${Math.round(c * 100)}%`;
 const KEY_SVG = '<svg viewBox="0 0 16 16"><circle cx="5" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 8h7M12 8v3M14.5 8v2.5" stroke="currentColor" stroke-width="2" fill="none"/></svg>';
 const LOCK_KIND = { door: 'Locked door', container: 'Locked container', trunk: 'Locked car trunk' };
 
+// Groups spots into areas: same zone name (digits dropped) within `dist` metres, then any two areas
+// closer than `join` metres. Each area gets the middle of its spots.
+function areasOf(items, dist, join) {
+  const d2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
+  const mid = list => ({ x: list.reduce((s, i) => s + i.p.x, 0) / list.length, y: list.reduce((s, i) => s + (i.p.y ?? 0), 0) / list.length, z: list.reduce((s, i) => s + i.p.z, 0) / list.length });
+  const byZone = new Map();
+  for (const it of items) { const k = String(it.zone || '').replace(/[\d_\s]+$/, '').toLowerCase(); (byZone.get(k) || byZone.set(k, []).get(k)).push(it); }
+  let areas = [];
+  for (const list of byZone.values()) {
+    const left = [...list];
+    while (left.length) {
+      const area = [left.shift()];
+      for (let grew = true; grew;) {
+        grew = false;
+        for (let i = left.length - 1; i >= 0; i--) if (area.some(a => d2(a.p, left[i].p) <= dist * dist)) { area.push(left.splice(i, 1)[0]); grew = true; }
+      }
+      areas.push(area);
+    }
+  }
+  for (let merged = true; merged;) {
+    merged = false;
+    for (let i = 0; i < areas.length && !merged; i++) for (let j = i + 1; j < areas.length && !merged; j++) {
+      if (d2(mid(areas[i]), mid(areas[j])) <= join * join) { areas[i] = areas[i].concat(areas[j]); areas.splice(j, 1); merged = true; }
+    }
+  }
+  return areas.map(list => ({ p: mid(list), items: list }));
+}
+const isCultist = b => /sectant|cultist/i.test(`${b.key} ${b.name}`);
+// Bosses (or cultists): one marker per area, with every boss that can spawn there.
+function drawBosses(map, entries, layerKey) {
+  if (!entries.length) return;
+  const g = L.layerGroup();
+  const byBoss = new Map();
+  for (const b of entries) (byBoss.get(b.key) || byBoss.set(b.key, []).get(b.key)).push(b);
+  const spots = [];
+  for (const list of byBoss.values()) {
+    const b = list[0];
+    const chance = 1 - list.reduce((a, e) => a * (1 - Math.min(1, e.chance)), 1);
+    const escorts = list.flatMap(e => e.escorts).filter((x, i, a) => a.findIndex(y => y.name === x.name) === i);
+    const items = [];
+    for (const e of list) for (const loc of e.locations) for (const p of loc.positions) items.push({ p, zone: loc.name, chance: loc.chance });
+    for (const a of areasOf(items, 120, 60)) {
+      const zones = new Map();
+      for (const it of a.items) zones.set(it.zone, Math.max(zones.get(it.zone) || 0, it.chance));
+      spots.push({ p: a.p, boss: b, chance, escorts, zones });
+    }
+  }
+  // Different bosses that share an area become one marker.
+  for (const a of areasOf(spots.map(s => ({ p: s.p, zone: '', s })), 45, 45)) {
+    const here = a.items.map(i => i.s).filter((s, i, arr) => arr.findIndex(o => o.boss.key === s.boss.key) === i).sort((x, y) => y.chance - x.chance);
+    const faces = here.map(s => `<div class="boss">${s.boss.image ? `<img src="${esc(s.boss.image)}" alt="">` : `<div class="bi">${esc(s.boss.name.slice(0, 2))}</div>`}<span class="bc">${pct(s.chance)}</span></div>`).join('');
+    const icon = L.divIcon({ className: '', html: `<div class="bossgrp${layerKey === 'cultists' ? ' cult' : ''}">${faces}</div>`, iconSize: [0, 0] });
+    const popup = here.map(s => {
+      const zones = [...s.zones].map(([n, c]) => `${esc(n)} (${pct(c)} of the time when ${esc(s.boss.name)} spawns)`).join('<br>');
+      const guards = s.escorts.length ? `<p>Guards: ${s.escorts.map(x => `${x.min === x.max ? x.min : `${x.min} to ${x.max}`} ${esc(x.name)}`).join(', ')}</p>` : '';
+      return `<h4>${esc(s.boss.name)}</h4><p>Spawns in ${pct(s.chance)} of raids${layerKey === 'cultists' ? ', at night only' : ''}.</p><p class="muted">${zones}</p>${guards}`;
+    }).join('');
+    place(g, a.p, icon, popup, { title: here.map(s => `${s.boss.name} ${pct(s.chance)}`).join(', '), zIndexOffset: 400 });
+  }
+  g.addTo(map); mapView.layers[layerKey] = g;
+}
+
 // Bosses, locked doors, switches, loot spots and PMC spawns, all from tarkov.dev for the picked game mode.
 function drawMapExtras(map, apiMap, tasks) {
   if (!apiMap) return;
-  // Bosses: one marker per boss and spot; a boss listed more than once gets the chance of any of them.
-  if ($('#layer-bosses').checked && apiMap.bosses?.length) {
-    const g = L.layerGroup();
-    const byBoss = new Map();
-    for (const b of apiMap.bosses) (byBoss.get(b.key) || byBoss.set(b.key, []).get(b.key)).push(b);
-    for (const entries of byBoss.values()) {
-      const b = entries[0];
-      const chance = 1 - entries.reduce((a, e) => a * (1 - Math.min(1, e.chance)), 1);
-      const spots = new Map();
-      for (const e of entries) for (const loc of e.locations) for (const p of loc.positions) {
-        const k = `${Math.round(p.x)},${Math.round(p.z)}`;
-        const s = spots.get(k) || spots.set(k, { p, zones: new Map() }).get(k);
-        s.zones.set(loc.name, Math.max(s.zones.get(loc.name) || 0, loc.chance));
-      }
-      const esc1 = entries.flatMap(e => e.escorts).filter((x, i, a) => a.findIndex(y => y.name === x.name) === i);
-      const guards = esc1.length ? `<p>Guards: ${esc1.map(x => `${x.min === x.max ? x.min : `${x.min} to ${x.max}`} ${esc(x.name)}`).join(', ')}</p>` : '';
-      const face = b.image ? `<img src="${esc(b.image)}" alt="">` : `<div class="bi">${esc(b.name.slice(0, 2))}</div>`;
-      const icon = L.divIcon({ className: '', html: `<div class="boss">${face}<span class="bc">${pct(chance)}</span></div>`, iconSize: [0, 0] });
-      for (const s of spots.values()) {
-        const zones = [...s.zones].map(([n, c]) => `${esc(n)} (${pct(c)} of the time when ${esc(b.name)} spawns)`).join('<br>');
-        place(g, s.p, icon, `<h4>${esc(b.name)}</h4><p>Spawns in ${pct(chance)} of raids.</p><p class="muted">${zones}</p>${guards}`, { title: `${b.name} ${pct(chance)}`, zIndexOffset: 400 });
-      }
-    }
-    g.addTo(map); mapView.layers.bosses = g;
-  }
+  // Bosses and cultists: one marker per area. Cultists only come out at night, so they have their own box.
+  if ($('#layer-bosses').checked) drawBosses(map, (apiMap.bosses || []).filter(b => !isCultist(b)), 'bosses');
+  if ($('#layer-cultists').checked) drawBosses(map, (apiMap.bosses || []).filter(isCultist), 'cultists');
   // Locked doors: quest keys always show with the quests; the rest when "Locked doors" is ticked.
   const needed = questKeys();
   const showDoors = $('#layer-doors').checked, showQuests = $('#layer-quests').checked;
@@ -432,7 +659,10 @@ function drawMapExtras(map, apiMap, tasks) {
   }
   if ($('#layer-spawns').checked && apiMap.pmcSpawns?.length) {
     const g = L.layerGroup();
-    for (const sp of apiMap.pmcSpawns) place(g, sp.position, L.divIcon({ className: '', html: '<div class="spawn"></div>', iconSize: [0, 0] }), '<h4>PMC spawn</h4>', { title: 'PMC spawn' });
+    // tarkov.dev lists every spot in a spawn area; one dot per area is enough.
+    for (const a of areasOf(apiMap.pmcSpawns.map(sp => ({ p: sp.position, zone: sp.zone })), 40, 25)) {
+      place(g, a.p, L.divIcon({ className: '', html: '<div class="spawn"></div>', iconSize: [0, 0] }), `<h4>PMC spawn</h4>${a.items.length > 1 ? `<p class="muted">${a.items.length} spots here</p>` : ''}`, { title: 'PMC spawn' });
+    }
     g.addTo(map); mapView.layers.spawns = g;
   }
 }

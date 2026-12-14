@@ -1,6 +1,7 @@
 'use strict';
 // Runs in CI with real Chrome and live tarkov.dev data: opens Shoreline, ticks the new map layers,
-// checks bosses, locked doors (with a quest's key), switches, loot spots, PMC spawns and the floor picker.
+// checks bosses, cultists, locked doors (with a quest's key), switches, loot spots, PMC spawn areas and the
+// floor pickers beside buildings (the Resort, and the Customs dorms in the picture style).
 // Usage: node test/browser-map.js http://localhost:7399 /path/to/chrome
 const puppeteer = require('puppeteer-core');
 
@@ -36,38 +37,73 @@ const puppeteer = require('puppeteer-core');
   await page.evaluate(() => drawOverlays());
   await new Promise(r => setTimeout(r, 1500));
   const count = sel => page.$$eval(`#map ${sel}`, e => e.length);
-  const counts = { bosses: await count('.boss'), doors: await count('.lk'), questDoors: await count('.lk.quest'), switches: await count('.sw'), loot: await count('.loot'), spawns: await count('.spawn') };
-  console.log(`Shoreline markers: ${JSON.stringify(counts)}; quest with a key: ${keyQuest || 'none found'}`);
+  const counts = { bosses: await count('.bossgrp:not(.cult) .boss'), bossMarkers: await count('.bossgrp:not(.cult)'), doors: await count('.lk'), questDoors: await count('.lk.quest'), switches: await count('.sw'), loot: await count('.loot'), spawns: await count('.spawn') };
+  const raw = await page.evaluate(() => { const sh = app.maps.find(m => m.normalizedName === 'shoreline'); return { spawnSpots: sh.pmcSpawns.length, bossEntries: sh.bosses.map(b => b.name) }; });
+  console.log(`Shoreline markers: ${JSON.stringify(counts)}; PMC spawn spots ${raw.spawnSpots}; bosses listed: ${raw.bossEntries.join(', ')}; quest with a key: ${keyQuest || 'none found'}`);
   for (const k of ['bosses', 'doors', 'loot', 'spawns']) if (!counts[k]) errors.push(`no ${k} drawn on Shoreline`);
+  if (counts.spawns * 2 > raw.spawnSpots) errors.push(`PMC spawns weren't merged into areas (${counts.spawns} dots for ${raw.spawnSpots} spots)`);
   if (keyQuest && !counts.questDoors) errors.push(`the door for "${keyQuest}" isn't marked`);
   const bossNames = await page.evaluate(() => [...document.querySelectorAll('#map .leaflet-marker-icon')].map(e => e.title).filter(t => /%$/.test(t)));
-  console.log(`Boss markers: ${[...new Set(bossNames)].join(', ')}`);
-  // Floors
-  const floors = await page.$$eval('#floor-select option', o => o.map(x => x.textContent));
-  const hidden = await page.$eval('#floor-field', e => e.hidden);
-  console.log(`Floor picker ${hidden ? 'HIDDEN' : 'shown'}: ${floors.join(', ')}`);
-  if (hidden || !floors.includes('2nd Floor')) errors.push('no floor picker on Shoreline');
-  const dim = () => page.evaluate(() => ({ dim: mapView.placed.filter(x => x.m.options.opacity === 0.3).length, all: mapView.placed.length }));
-  const ground = await dim();
-  await page.select('#floor-select', String(floors.indexOf('2nd Floor') - 1));
-  const second = await dim();
-  const svgShown = await page.evaluate(() => [...(mapView.svgInner?.children || [])].filter(g => g.id && !g.classList.contains('tf-hidden-layer')).map(g => g.id));
-  console.log(`Dimmed markers: ground level ${ground.dim} of ${ground.all}, 2nd Floor ${second.dim} of ${second.all}; drawing groups shown: ${svgShown.join(', ')}`);
-  if (!ground.dim || ground.dim === second.dim) errors.push('switching floors did not change which markers are dimmed');
-  if (!svgShown.includes('Second_Floor')) {
-    // tarkov.dev's map pictures sometimes fail on their side; that's not this app's fault.
-    if (pictures404.some(u => /^5\d\d .*Shoreline\.svg/.test(u))) console.log("::warning::tarkov.dev couldn't send the Shoreline drawing just now, so the floor drawing wasn't checked");
-    else errors.push("the 2nd floor drawing isn't shown");
+  console.log(`Boss markers: ${bossNames.join(' | ')}`);
+  if (bossNames.some(n => /cultist/i.test(n))) errors.push('cultists show with the bosses while their box is off');
+  // Cultists have their own box.
+  await page.click('#layer-cultists');
+  await new Promise(r => setTimeout(r, 500));
+  const cult = await page.evaluate(() => [...document.querySelectorAll('#map .leaflet-marker-icon')].filter(e => e.querySelector('.bossgrp.cult')).map(e => e.title));
+  console.log(`Cultist markers: ${cult.join(' | ') || 'none'}`);
+  if (!cult.length) errors.push('no cultists drawn on Shoreline with their box ticked');
+  await page.click('#layer-cultists');
+  // Floors: one picker per building, next to it.
+  await page.waitForFunction(() => mapView.svgEls, { timeout: 30000 }).catch(() => {});
+  const blds = await page.evaluate(() => mapView.buildings.map(b => ({ key: b.key, whole: !!b.whole, box: b.box && [b.box.x0, b.box.z0, b.box.x1, b.box.z1].map(Math.round), floors: b.order.map(i => floorName(metaFor(app.viewMap), i)), shapes: (mapView.svgEls || []).filter(e => e.key === b.key).length })));
+  console.log(`Buildings with floors (${blds.length}): ${blds.map(b => `${b.key} [${b.box}] ${b.floors.join('/')} ${b.shapes} shapes`).join(' | ')}`);
+  const pickers = await page.$$eval('#map .fp', e => e.length);
+  if (await page.$('#floor-select')) errors.push('the old map-wide Floor menu is still there');
+  const resort = blds.find(b => !b.whole && b.box && (b.box[0] + b.box[2]) / 2 > -275 && (b.box[0] + b.box[2]) / 2 < -120 && (b.box[1] + b.box[3]) / 2 > -175 && (b.box[1] + b.box[3]) / 2 < -55 && b.floors.includes('2nd Floor'));
+  console.log(`Floor pickers on the map: ${pickers}; Resort: ${resort ? resort.key : 'NOT FOUND'}`);
+  if (!resort) {
+    if (pictures404.some(u => /^5\d\d .*Shoreline\.svg/.test(u))) console.log("::warning::tarkov.dev couldn't send the Shoreline drawing just now, so the Resort's floors weren't checked");
+    else errors.push('no floor picker for the Resort');
+  } else {
+    const dim = () => page.evaluate(() => ({ dim: mapView.placed.filter(x => x.m.options.opacity === 0.3).length, all: mapView.placed.length, outside: mapView.placed.filter(x => x.m.options.opacity === 0.3 && !buildingAt(x.p)).length }));
+    const ground = await dim();
+    const fl = await page.evaluate(k => { const b = mapView.buildings.find(x => x.key === k); const i = b.order.find(i => floorName(metaFor(app.viewMap), i) === '2nd Floor'); const btn = [...document.querySelectorAll('#map .fp button')].find(x => x.dataset.bld === k && Number(x.dataset.fl) === i); if (!btn) return null; btn.click(); return i; }, resort.key);
+    if (fl == null) errors.push("the Resort's picker has no 2nd Floor button");
+    await new Promise(r => setTimeout(r, 300));
+    const second = await dim();
+    const shapes = await page.evaluate((k, f) => { const els = mapView.svgEls || []; const vis = e => !e.el.classList.contains('tf-hidden-layer'); return { resortShown: els.filter(e => e.key === k && e.floor === f && vis(e)).length, otherShown: els.filter(e => e.key !== k && vis(e)).length }; }, resort.key, fl);
+    console.log(`Dimmed markers: ground ${ground.dim} of ${ground.all}, Resort on 2nd Floor ${second.dim} of ${second.all} (dimmed outside any building: ${second.outside}); Resort 2nd floor shapes shown ${shapes.resortShown}, other floor shapes shown ${shapes.otherShown}`);
+    if (ground.dim === second.dim) errors.push("picking the Resort's 2nd floor didn't change which markers are dimmed");
+    if (second.outside) errors.push("picking the Resort's floor dimmed markers outside it");
+    if (!shapes.resortShown) errors.push("the Resort's 2nd floor drawing isn't shown");
+    if (shapes.otherShown) errors.push('floor drawings of other buildings showed too');
   }
   // Pictures: the Resort on the 2nd floor, and the whole map with bosses.
   await page.evaluate(() => mapView.map.fitBounds(L.latLngBounds([[-175, -275], [-55, -120]])));
   await new Promise(r => setTimeout(r, 2500));
   console.log('MAP_RESORT_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 330, y: 60, width: 1100, height: 800 } }));
-  await page.select('#floor-select', '-1');
-  for (const k of ['doors', 'switches', 'loot', 'spawns']) await page.click(`#layer-${k}`);
+  for (const k of ['doors', 'switches', 'loot']) await page.click(`#layer-${k}`);
   await page.evaluate(() => mapView.map.setZoom(2.5));
   await new Promise(r => setTimeout(r, 2500));
   console.log('MAP_SHORE_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 0, y: 60, width: 1600, height: 900 } }));
+  // Customs: floors come with named outlines and floor pictures in the picture style.
+  await page.select('#map-select', 'customs');
+  await new Promise(r => setTimeout(r, 1500));
+  if (await page.$eval('#style-field', e => !e.hidden)) { await page.select('#map-style', 'tile'); await new Promise(r => setTimeout(r, 1500)); }
+  const cust = await page.evaluate(() => {
+    const b = mapView.buildings.find(x => (x.names || []).includes('dorms'));
+    if (!b) return { names: mapView.buildings.map(x => x.key) };
+    const i = b.order.find(f => f >= 0 && floorsOf(metaFor(app.viewMap))[f]?.tilePath);
+    document.querySelector(`#map .fp button[data-bld="${b.key}"][data-fl="${i}"]`)?.click();
+    const pane = mapView.map.getPane(`tf-floor-${mapView.buildings.indexOf(b)}`);
+    return { names: mapView.buildings.map(x => x.key), pickers: document.querySelectorAll('#map .fp').length, tiles: mapView.floorTiles.length, clipped: !!pane?.style.clipPath };
+  });
+  console.log(`Customs buildings: ${cust.names.join(', ')}; pickers ${cust.pickers}; floor picture layers ${cust.tiles}; cut to the building: ${cust.clipped}`);
+  if (cust.pickers == null) errors.push('no floor picker for the Customs dorms');
+  else if (!cust.tiles || !cust.clipped) errors.push("the dorms' floor picture didn't show, or isn't cut to the dorms");
+  await page.evaluate(() => mapView.map.fitBounds(L.latLngBounds([[100, 140], [215, 270]])));
+  await new Promise(r => setTimeout(r, 2500));
+  console.log('MAP_DORMS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 330, y: 60, width: 1100, height: 800 } }));
   if (pictures404.length) console.log(`Missing pictures (${pictures404.length}): ${pictures404.slice(0, 5).join(' | ')}`);
   await browser.close();
   if (errors.length) { console.log(`FAIL ${errors.join(' | ')}`); process.exit(1); }

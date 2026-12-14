@@ -80,7 +80,9 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .ex { font-size: 11px; font-weight: 600; padding: 1px 5px; border-radius: 4px; white-space: nowrap; color: #111; transform: translate(-50%, -50%); display: inline-block; }
 .ex.pmc { background: var(--good); } .ex.scav { background: var(--blue); } .ex.shared { background: var(--warn); } .ex.transit { background: #b48ad8; }
 .me svg { filter: drop-shadow(0 0 3px #000); }
-.boss { position: relative; width: 30px; height: 30px; transform: translate(-50%, -50%); }
+.bossgrp { display: flex; gap: 14px; width: max-content; transform: translate(-50%, -50%); }
+.boss { position: relative; width: 30px; height: 30px; }
+.bossgrp.cult .boss img, .bossgrp.cult .boss .bi { border-color: #9b6ad8; } .bossgrp.cult .bc { background: #9b6ad8; }
 .boss img, .boss .bi { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #e05252; background: #1b1d1f; object-fit: cover; box-shadow: 0 0 4px #000; display: block; }
 .boss .bi { color: #fff; font: 700 11px/26px sans-serif; text-align: center; }
 .boss .bc { position: absolute; right: -10px; bottom: -6px; background: #e05252; color: #fff; font: 700 10px/1 sans-serif; padding: 2px 3px; border-radius: 4px; white-space: nowrap; }
@@ -92,6 +94,13 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .loot.safe { background: #c9ccd0; } .loot.cache { background: #8ee67a; } .loot.jacket { background: #c28ee6; }
 .spawn { width: 9px; height: 9px; transform: translate(-50%, -50%); border-radius: 50%; background: #6ac2e6; border: 1px solid #111; }
 .popup-floor { margin-top: 4px; }
+.tf-ghost { opacity: 0; pointer-events: none; }
+.fp { display: flex; flex-direction: column; gap: 1px; width: max-content; margin: -2px 0 0 4px; padding: 2px; background: rgba(20,22,24,.88); border: 1px solid #6b7075; border-radius: 4px; box-shadow: 0 0 4px #000; }
+.fp button { font: 700 10px/1.2 sans-serif; color: #ddd; background: transparent; border: 0; border-radius: 3px; padding: 3px 5px; cursor: pointer; }
+.fp button:hover { background: #3a3e42; }
+.fp button.on { background: var(--blue); color: #111; }
+.fp-whole { margin: 0; } .fp-whole button { font-size: 12px; text-align: left; padding: 4px 8px; }
+.fp-tiny { display: none; }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel); color: var(--text); }
 .leaflet-popup-content { margin: 10px 12px; }
 .leaflet-popup-content h4 { margin: 0 0 4px; }
