@@ -101,6 +101,43 @@ jobs:
           if ($after.Count -ne 0) { throw "pictures were not deleted" }
           Stop-Process -Id $p.Id
           Stop-Process -Id $game.Id -ErrorAction SilentlyContinue
+      - name: Try updating itself on this Windows machine
+        id: selfupdate
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $app = "$env:RUNNER_TEMP\upd-app"
+          New-Item -ItemType Directory -Force $app | Out-Null
+          Copy-Item dist\TarkovFriend.exe "$app\TarkovFriend.exe"
+          Copy-Item dist\TarkovFriend.exe "$env:RUNNER_TEMP\served.exe"
+          $srv = Start-Process -FilePath "node" -ArgumentList "test\windows\fake-release-server.js 7397 `"$env:RUNNER_TEMP\served.exe`"" -PassThru
+          $env:TF_DATA_DIR = "$env:RUNNER_TEMP\tf-upd"
+          $env:PORT = "7396"
+          $env:TF_UPDATE_API = "http://localhost:7397/latest"
+          $p = Start-Process -FilePath "$app\TarkovFriend.exe" -ArgumentList "--no-open" -PassThru
+          Start-Sleep -Seconds 6
+          $u = Invoke-RestMethod -Method Post -Uri "http://localhost:7396/api/update/check" -Body "{}"
+          Write-Host "Check: current $($u.current), latest $($u.latest), available $($u.available), can install $($u.canInstall) $($u.error)"
+          if (-not $u.available) { throw "update not found" }
+          $before = (Get-Item "$app\TarkovFriend.exe").LastWriteTime
+          Invoke-RestMethod -Method Post -Uri "http://localhost:7396/api/update/install" -Body "{}" | Out-Null
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 2
+            if (-not (Get-Process -Id $p.Id -ErrorAction SilentlyContinue)) {
+              try { $v = Invoke-RestMethod -Uri "http://localhost:7396/api/version"; $ok = $true; break } catch {}
+            }
+          }
+          if (-not $ok) { throw "the app did not come back after updating" }
+          Write-Host "Old process closed, new process answers as version $($v.version)"
+          Start-Sleep -Seconds 8
+          Write-Host "Files in the app folder: $((Get-ChildItem $app).Name -join ', ')"
+          if (Test-Path "$app\TarkovFriend.old.exe") { Write-Host "::warning::the old exe was not cleaned up" }
+          $hashServed = (Get-FileHash "$env:RUNNER_TEMP\served.exe").Hash
+          $hashNow = (Get-FileHash "$app\TarkovFriend.exe").Hash
+          Write-Host "Swapped file matches the release: $($hashServed -eq $hashNow)"
+          Get-Process TarkovFriend -ErrorAction SilentlyContinue | Stop-Process
+          Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
@@ -120,9 +157,11 @@ jobs:
         run: |
           $ver = (Get-Content package.json | ConvertFrom-Json).version
           $tag = "v$ver"
+          $sha = (Get-FileHash "dist/TarkovFriend.exe" -Algorithm SHA256).Hash.ToLower()
+          Set-Content -NoNewline -Path "dist/TarkovFriend.exe.sha256" -Value "$sha  TarkovFriend.exe`n"
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag "dist/TarkovFriend.exe" --clobber
+            gh release upload $tag "dist/TarkovFriend.exe" "dist/TarkovFriend.exe.sha256" --clobber
           } else {
-            gh release create $tag "dist/TarkovFriend.exe" --title "Tarkov Friend $ver" --notes "Download TarkovFriend.exe and run it. It opens in its own window; keep the console window open while you play."
+            gh release create $tag "dist/TarkovFriend.exe" "dist/TarkovFriend.exe.sha256" --title "Tarkov Friend $ver" --notes "Download TarkovFriend.exe and run it. It opens in its own window; keep the console window open while you play."
           }

@@ -12,6 +12,8 @@ const { LogWatcher, ScreenshotWatcher, findLogsFolder, defaultScreenshotsFolder 
 const { scanLogHistory } = require('./lib/history');
 const { missingPrerequisites, matchQuestNames } = require('./lib/quests');
 const { Capturer, CaptureStore, WindowsHelper } = require('./lib/capture');
+const { Updater } = require('./lib/updater');
+const VERSION = require('./package.json').version;
 
 const PUBLIC = path.join(__dirname, 'public');
 const IMAGE_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.bmp': 'image/bmp', '.webp': 'image/webp' };
@@ -23,8 +25,9 @@ function makeCapturer(settings, log) {
   return new Capturer({ store, helper, log });
 }
 
-function createApp({ settings, progress, td, log = console, startWatchers = true, capturer = null } = {}) {
+function createApp({ settings, progress, td, log = console, startWatchers = true, capturer = null, updater = null } = {}) {
   capturer = capturer || makeCapturer(settings, log);
+  updater = updater || new Updater({ current: VERSION, log });
   const state = {
     detectedMode: null,
     currentMap: null, // tarkov.dev normalizedName
@@ -220,6 +223,32 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   }
   if (settings.get('captureHotkey')) configureCapture().catch(err => log.warn?.(`hotkey: ${err.message}`));
 
+  // --- updates ------------------------------------------------------------
+  const inRaid = () => !!(state.raid && !state.raid.ended);
+  updater.on('state', u => broadcast('update', u));
+  function installUpdate() {
+    return updater.install({
+      keepWindow: clients.size > 0,
+      closeServer: () => new Promise(resolve => {
+        server.stopAll();
+        server.close(() => resolve());
+        server.closeAllConnections?.();
+        setTimeout(resolve, 2000);
+      }),
+    });
+  }
+  function maybeAutoInstall() {
+    const u = updater.get();
+    if (!settings.get('autoUpdate') || !u.available || !u.canInstall || u.status !== 'idle' || inRaid()) return;
+    note(`Installing Tarkov Friend ${u.latest}. The app restarts in a moment.`);
+    installUpdate().catch(err => log.warn?.(`update: ${err.message}`));
+  }
+  updater.on('available', () => maybeAutoInstall());
+  // A ready update waits for the raid to end.
+  const autoTimer = setInterval(maybeAutoInstall, 60e3);
+  autoTimer.unref?.();
+  if (startWatchers) updater.start();
+
   // --- HTTP -------------------------------------------------------------
   async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
@@ -234,7 +263,8 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       req.on('close', () => { clients.delete(res); clearInterval(ping); });
       return;
     }
-    if (p === '/api/bootstrap') return json(res, { settings: settings.all(), state: publicState() });
+    if (p === '/api/bootstrap') return json(res, { settings: settings.all(), state: publicState(), version: VERSION, update: updater.get() });
+    if (p === '/api/version') return json(res, { version: VERSION });
     if (p === '/api/maps') {
       const [maps, meta] = await Promise.all([td.getMaps(modeParam), td.getMapsMeta()]);
       return json(res, { maps: maps.data, meta: meta.data, stale: maps.stale || meta.stale, fetchedAt: maps.fetchedAt });
@@ -289,6 +319,16 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
         res.end(buf);
       });
+    }
+    if (p === '/api/update') return json(res, updater.get());
+    if (p === '/api/update/check' && req.method === 'POST') return json(res, await updater.check());
+    if (p === '/api/update/install' && req.method === 'POST') {
+      const u = updater.get();
+      if (!u.canInstall) return json(res, { error: 'Updating itself works in TarkovFriend.exe on Windows. Download the new version from the release page.' }, 400);
+      if (!u.available) return json(res, { error: 'No update to install.' }, 400);
+      json(res, { started: true, version: u.latest }, 202);
+      installUpdate().catch(err => note(`The update didn't install: ${err.message}`, 'warn'));
+      return;
     }
     if (p === '/api/capture' && req.method === 'POST') {
       if (!capturer.supported) return json(res, { error: 'Screen capture works on Windows only. Drop or paste a picture instead.' }, 400);
@@ -357,7 +397,8 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       else res.end();
     });
   });
-  server.stopAll = () => { logWatcher?.stop(); shotWatcher?.stop(); capturer.stop(); for (const c of clients) c.end(); };
+  server.stopAll = () => { logWatcher?.stop(); shotWatcher?.stop(); capturer.stop(); updater.stop(); clearInterval(autoTimer); for (const c of clients) c.end(); };
+  server.updater = updater;
   server.capturer = capturer;
   server.onGameEvent = onGameEvent;
   server.importLogHistory = importLogHistory;
@@ -414,7 +455,7 @@ if (require.main === module) {
     process.exit(1);
   });
   server.listen(port, host, () => {
-    console.log(`Tarkov Friend is running: http://localhost:${port}`);
+    console.log(`Tarkov Friend ${VERSION} is running: http://localhost:${port}`);
     if (host === '0.0.0.0') console.log('Phone access is on: open http://<this PC\'s IP>:' + port + ' on your phone.');
     console.log(`Data folder: ${settings.dir}`);
     console.log('Keep this window open while you play. Close it to stop Tarkov Friend.');

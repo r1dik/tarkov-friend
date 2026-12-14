@@ -481,6 +481,7 @@ function connectEvents() {
     renderQuests(); drawOverlays();
   });
   es.addEventListener('toast', e => { const d = JSON.parse(e.data); toast(d.text, d.kind); });
+  es.addEventListener('update', e => { app.update = JSON.parse(e.data); renderUpdate(); });
   es.addEventListener('capture', e => { if (typeof onCapture === 'function') onCapture(JSON.parse(e.data)); });
   es.addEventListener('captures-cleared', e => { if (typeof onCapturesCleared === 'function') onCapturesCleared(JSON.parse(e.data)); });
 }
@@ -495,6 +496,9 @@ function connectEvents() {
     fillSettings();
     renderHeader();
     renderTrackerStatus();
+    app.update = boot.update; app.version = boot.version; renderUpdate();
+    const updatedFrom = sessionStorage.getItem('tf-updated-from');
+    if (updatedFrom !== null) { sessionStorage.removeItem('tf-updated-from'); if (updatedFrom !== boot.version) toast(`Updated to Tarkov Friend ${boot.version}.`); }
     connectEvents();
     showTab(localStorage.getItem('tf-tab') || 'map');
     await loadModeData();
@@ -504,3 +508,56 @@ function connectEvents() {
     console.error(err);
   }
 })();
+
+// ---------------------------------------------------------------- updates
+function renderUpdate() {
+  const u = app.update;
+  if (!u) return;
+  const badge = $('#update-badge');
+  const busy = u.status === 'downloading' || u.status === 'installing';
+  badge.hidden = !u.available && !busy;
+  badge.disabled = busy;
+  badge.textContent = u.status === 'downloading' ? `Downloading ${u.latest}... ${u.progress || 0}%`
+    : u.status === 'installing' ? 'Restarting...'
+    : `Update to ${u.latest}`;
+  badge.title = u.canInstall ? 'Download and install the new version' : 'Open the download page';
+  let text = `You have version ${u.current}.`;
+  if (busy) text += ` Installing ${u.latest}; the app restarts in a moment.`;
+  else if (u.available) text += ` Version ${u.latest} is ready.`;
+  else if (u.latest) text += ' That is the newest one.';
+  if (u.error) text += ` ${u.error}`;
+  else if (u.checkedAt) text += ` Last checked ${new Date(u.checkedAt).toLocaleString()}.`;
+  $('#update-status').textContent = text;
+  $('#update-install').hidden = !u.available || busy;
+  if (u.status === 'installing') waitForRestart();
+}
+
+async function startUpdate() {
+  const u = app.update;
+  if (!u?.available) return;
+  if (!u.canInstall) { if (u.page) window.open(u.page, '_blank', 'noopener'); return; }
+  if (app.state?.raid && !app.state.raid.ended && !confirm('You are in a raid. Update now anyway? The app restarts for a few seconds.')) return;
+  try { await api('/api/update/install', { method: 'POST', body: '{}' }); toast(`Downloading Tarkov Friend ${u.latest}...`); }
+  catch (err) { toast(err.message, 'warn'); }
+}
+$('#update-badge').addEventListener('click', startUpdate);
+$('#update-install').addEventListener('click', startUpdate);
+$('#update-check').addEventListener('click', async () => {
+  $('#update-check').disabled = true;
+  try { app.update = await api('/api/update/check', { method: 'POST', body: '{}' }); renderUpdate(); }
+  finally { $('#update-check').disabled = false; }
+});
+
+// The new version takes over the same address; reload once it answers.
+let restartWait = null;
+function waitForRestart() {
+  if (restartWait) return;
+  const from = app.update?.current;
+  sessionStorage.setItem('tf-updated-from', from || '');
+  restartWait = setInterval(async () => {
+    try {
+      const r = await fetch('/api/version', { cache: 'no-store' });
+      if (r.ok && (await r.json()).version !== from) { clearInterval(restartWait); location.reload(); }
+    } catch { /* still restarting */ }
+  }, 1500);
+}

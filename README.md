@@ -20,6 +20,8 @@ Phone: turn on "Let my phone open this app" in Settings, restart, then open `htt
 - **Flea market**: lowest flea price, the flea fee, what you keep, the best trader price, and a "sell to" verdict. Works for PvP, PvE and PvP season.
 - **Your position**: take a screenshot in raid and your position and facing show on the map.
 
+- **Updates**: the app checks GitHub for a new version when it starts and every 4 hours. Click "Update to …" at the top (or in Settings) and it downloads the new exe, checks it against the release's checksum, swaps it in and restarts. Turn on "Install updates by themselves" in Settings to skip the click; it never updates during a raid.
+
 ## Safe with BattlEye
 
 Only reads the game's log files and the names of your screenshots. It never reads game memory, injects anything, or sends input. The screenshot button copies the monitor the way the Snipping Tool or OBS display capture does; it asks Windows which monitor the game window is on, and never opens the game process. The hotkey is Windows' normal global shortcut (RegisterHotKey), not a keyboard hook. If the game runs in Fullscreen mode the picture may come out black; Borderless works. Same approach as TarkovMonitor and tarkov.dev's remote map.

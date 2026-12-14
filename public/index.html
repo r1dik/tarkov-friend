@@ -19,6 +19,7 @@
     <div class="status">
       <span id="mode-badge" class="badge" title="Game mode used for quests and prices"></span>
       <span id="raid-badge" class="badge muted"></span>
+      <button type="button" id="update-badge" class="badge update" hidden></button>
       <span id="conn-dot" class="dot" title="Connection to the local app"></span>
     </div>
   </header>
@@ -153,6 +154,13 @@
             </select>
           </label>
           <p class="muted">While the hotkey is on, that key does nothing else, in the game too. If the game is set to Fullscreen, the picture may come out black; Borderless works.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Updates</legend>
+          <p id="update-status" class="muted"></p>
+          <label class="check"><input type="checkbox" name="autoUpdate"> Install updates by themselves (never during a raid; the app restarts)</label>
+          <button type="button" id="update-check">Check for updates</button>
+          <button type="button" id="update-install" class="primary" hidden>Update now</button>
         </fieldset>
         <fieldset>
           <legend>App</legend>

@@ -114,3 +114,5 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .shot-list.captures { flex-basis: 100%; align-items: center; }
 .shot-list.captures .cap img { width: 120px; height: 68px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line, #333); }
 .small-head { margin: 4px 0; }
+.badge.update { background: #2f5d2f; border-color: #4f8f4f; color: #fff; cursor: pointer; }
+.badge.update:disabled { cursor: default; opacity: .85; }
