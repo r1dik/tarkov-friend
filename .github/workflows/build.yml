@@ -29,6 +29,7 @@ jobs:
         with:
           node-version: 22
       - run: node test/probe-api.js
+      - run: node test/probe-json.js
       - run: node test/live-check.js
 
   windows:
