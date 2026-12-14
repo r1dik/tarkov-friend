@@ -93,3 +93,40 @@ test('prebuilt tasks and maps files become the GraphQL shape', () => {
   assert.equal(t.objectives[2].questItem.name, 'Package');
   assert.equal(t.objectives[2].possibleLocations[0].map.normalizedName, 'ground-zero');
 });
+
+test('map data: bosses, doors, switches, loot spots and PMC spawns', () => {
+  const { tasksMapsFromJson, normalizeMap } = require('../lib/tarkovdev');
+  const data = {
+    mobs: { bossSanitar: { id: 'bossSanitar', name: 'bossSanitar', imagePortraitLink: 'https://assets.tarkov.dev/sanitar-portrait.png' }, followerSanitar: { id: 'followerSanitar', name: 'followerSanitar' } },
+    lootContainers: { s1: { id: 's1', name: 's1 Name', normalizedName: 'safe' }, w1: { id: 'w1', name: 'w1 Name', normalizedName: 'weapon-box' }, j1: { id: 'j1', name: 'j1 Name', normalizedName: 'jacket' } },
+    maps: { m1: { id: 'm1', name: 'Shoreline', normalizedName: 'shoreline',
+      bosses: [{ mob: 'bossSanitar', spawnChance: 0.6, escorts: [{ mob: 'followerSanitar', amount: [{ chance: 0.2, count: 2 }, { chance: 0.8, count: 4 }] }],
+        spawnLocations: [{ name: 'ZonePort', chance: 0.5, spawnKey: 'ZonePort', positions: [] }, { name: 'ZoneGreenHouses', chance: 0.5, spawnKey: 'ZoneGreenHouses', positions: [{ x: 1, y: 2, z: 3 }] }] }],
+      spawns: [{ zoneName: 'ZonePort', sides: ['scav'], categories: ['bot', 'boss'], position: { x: 9, y: 0, z: 9 } }, { zoneName: 'ZoneA', sides: ['pmc'], categories: ['player'], position: { x: 5, y: 0, z: 5 } }, { zoneName: 'ZoneB', sides: ['scav'], categories: ['player', 'bot'], position: { x: 6, y: 0, z: 6 } }],
+      locks: [{ id: 'l1', lockType: 'door', key: 'k1', needsPower: false, position: { x: 1, y: 1, z: 1 } }],
+      switches: [{ id: 'sw', name: 'switch_custom_lever', switchType: 'Open', position: { x: 2, y: 2, z: 2 } }],
+      lootContainers: [{ lootContainer: 's1', position: { x: 3, y: 3, z: 3 } }, { lootContainer: 'w1', position: { x: 4, y: 4, z: 4 } }, { lootContainer: 'j1', position: { x: 5, y: 5, z: 5 } }],
+    } },
+  };
+  const dict = { bossSanitar: 'Sanitar', followerSanitar: 'Sanitar guard', 'k1 Name': 'Health Resort west wing room 301 key', 'k1 ShortName': 'W301', 's1 Name': 'Safe', 'j1 Name': 'Jacket' };
+  const m = tasksMapsFromJson(data, dict).maps[0];
+  assert.equal(m.bosses[0].name, 'Sanitar');
+  assert.equal(m.bosses[0].image, 'https://assets.tarkov.dev/sanitar-portrait.png');
+  assert.deepEqual(m.bosses[0].locations.map(l => l.positions.length), [1, 1]); // the empty zone falls back to its spawn point
+  assert.deepEqual(m.bosses[0].escorts, [{ name: 'Sanitar guard', min: 2, max: 4 }]);
+  assert.equal(m.locks[0].keyName, 'Health Resort west wing room 301 key');
+  assert.equal(m.locks[0].keyShort, 'W301');
+  assert.equal(m.switches[0].name, null);
+  assert.deepEqual(m.loot.map(l => l.name), ['Safe', 'Jacket']);
+  assert.deepEqual(m.pmcSpawns.map(s => s.zone), ['ZoneA']);
+  // GraphQL shape
+  const g = normalizeMap({ id: 'm1', name: 'Shoreline', normalizedName: 'shoreline',
+    bosses: [{ boss: { name: 'Sanitar', normalizedName: 'sanitar', imagePortraitLink: null }, spawnChance: 0.6, spawnLocations: [{ spawnKey: 'ZonePort', name: 'Port', chance: 1 }], escorts: [] }],
+    spawns: [{ zoneName: 'ZonePort', sides: ['scav'], categories: ['boss'], position: { x: 9, y: 0, z: 9 } }],
+    locks: [{ lockType: 'door', key: { id: 'k1', name: 'Key', shortName: 'K' }, position: { x: 1, y: 1, z: 1 } }],
+    lootContainers: [{ lootContainer: { id: 's1', name: 'Safe', normalizedName: 'safe' }, position: { x: 3, y: 3, z: 3 } }] });
+  assert.equal(g.bosses[0].name, 'Sanitar');
+  assert.equal(g.bosses[0].locations[0].positions.length, 1);
+  assert.equal(g.locks[0].keyShort, 'K');
+  assert.equal(g.loot[0].name, 'Safe');
+});

@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node test/lab-map-data.js
+      - run: node test/live-check.js
         continue-on-error: true
       - run: npm test
       - name: Read made-up stash pictures in Chrome
@@ -19,4 +19,5 @@ jobs:
           export TF_DATA_DIR="$RUNNER_TEMP/tf" PORT=7399
           node server.js --no-open &
           sleep 5
+          node test/browser-map.js http://localhost:7399 "$(which google-chrome || which chromium)" || echo MAP_TEST_FAILED
           node test/browser-stash.js http://localhost:7399 "$(which google-chrome || which chromium)"

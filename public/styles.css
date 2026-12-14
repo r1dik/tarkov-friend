@@ -80,6 +80,18 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .ex { font-size: 11px; font-weight: 600; padding: 1px 5px; border-radius: 4px; white-space: nowrap; color: #111; transform: translate(-50%, -50%); display: inline-block; }
 .ex.pmc { background: var(--good); } .ex.scav { background: var(--blue); } .ex.shared { background: var(--warn); } .ex.transit { background: #b48ad8; }
 .me svg { filter: drop-shadow(0 0 3px #000); }
+.boss { position: relative; width: 30px; height: 30px; transform: translate(-50%, -50%); }
+.boss img, .boss .bi { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #e05252; background: #1b1d1f; object-fit: cover; box-shadow: 0 0 4px #000; display: block; }
+.boss .bi { color: #fff; font: 700 11px/26px sans-serif; text-align: center; }
+.boss .bc { position: absolute; right: -10px; bottom: -6px; background: #e05252; color: #fff; font: 700 10px/1 sans-serif; padding: 2px 3px; border-radius: 4px; white-space: nowrap; }
+.lk { display: inline-flex; align-items: center; gap: 3px; transform: translate(-50%, -50%); background: #2a2d30; border: 1px solid #8a8f94; border-radius: 4px; padding: 1px 3px; color: #ddd; font: 600 10px/1.2 sans-serif; white-space: nowrap; }
+.lk svg { width: 11px; height: 11px; flex: none; }
+.lk.quest { background: #e6b35a; border-color: #111; color: #111; box-shadow: 0 0 0 2px rgba(255,255,255,.6); }
+.sw { width: 12px; height: 12px; transform: translate(-50%, -50%) rotate(45deg); background: #e6e06a; border: 2px solid #111; }
+.loot { width: 16px; height: 16px; transform: translate(-50%, -50%); border-radius: 3px; border: 1px solid #111; color: #111; font: 700 10px/14px sans-serif; text-align: center; }
+.loot.safe { background: #c9ccd0; } .loot.cache { background: #8ee67a; } .loot.jacket { background: #c28ee6; }
+.spawn { width: 9px; height: 9px; transform: translate(-50%, -50%); border-radius: 50%; background: #6ac2e6; border: 1px solid #111; }
+.popup-floor { margin-top: 4px; }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel); color: var(--text); }
 .leaflet-popup-content { margin: 10px 12px; }
 .leaflet-popup-content h4 { margin: 0 0 4px; }

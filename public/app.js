@@ -75,7 +75,7 @@ function renderHeader() {
 }
 
 // ---------------------------------------------------------------- map
-const mapView = { map: null, layers: {}, metaKey: null, markersByTask: {} };
+const mapView = { map: null, layers: {}, metaKey: null, markersByTask: {}, floor: -1, placed: [], svgInner: null, floorTiles: null };
 
 function metaFor(normalizedName) {
   const groups = app.meta || [];
@@ -95,9 +95,11 @@ function fillMapSelect() {
 }
 $('#map-select').addEventListener('change', e => showMap(e.target.value));
 $('#map-style').addEventListener('change', () => showMap(app.viewMap, true));
+const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'doors', 'switches', 'loot', 'spawns', 'me'];
+$('#floor-select').addEventListener('change', e => setFloor(Number(e.target.value)));
 $('#follow-raid').addEventListener('change', e => saveSetting({ followRaidMap: e.target.checked }));
-['quests', 'available', 'pmc', 'scav', 'transits', 'me'].forEach(k => $(`#layer-${k}`).addEventListener('change', () => { localStorage.setItem(`tf-layer-${k}`, $(`#layer-${k}`).checked); drawOverlays(); }));
-['quests', 'available', 'pmc', 'scav', 'transits', 'me'].forEach(k => { const v = localStorage.getItem(`tf-layer-${k}`); if (v != null) $(`#layer-${k}`).checked = v === 'true'; });
+LAYER_KEYS.forEach(k => $(`#layer-${k}`).addEventListener('change', () => { localStorage.setItem(`tf-layer-${k}`, $(`#layer-${k}`).checked); drawOverlays(); }));
+LAYER_KEYS.forEach(k => { const v = localStorage.getItem(`tf-layer-${k}`); if (v != null) $(`#layer-${k}`).checked = v === 'true'; });
 
 // Same coordinate system tarkov.dev uses: game (x, z) -> [lat=z, lng=x], scaled and rotated.
 function makeCRS(meta) {
@@ -119,6 +121,91 @@ function makeCRS(meta) {
 const toBounds = b => b && L.latLngBounds([b[0][1], b[0][0]], [b[1][1], b[1][0]]);
 const pos = p => L.latLng(p.z, p.x);
 
+// ---------------------------------------------------------------- floors
+// tarkov.dev's map drawings come with floors (layers). Each floor covers a height range, sometimes only
+// inside given building outlines. A spot belongs to the first floor whose range holds its height.
+const floorsOf = meta => meta?.layers || [];
+const inRect = (p, b) => p.x >= Math.min(b[0][0], b[1][0]) && p.x <= Math.max(b[0][0], b[1][0]) && p.z >= Math.min(b[0][1], b[1][1]) && p.z <= Math.max(b[0][1], b[1][1]);
+const inArea = (p, e) => !e.bounds?.length || e.bounds.some(b => inRect(p, b));
+function floorOf(meta, p) {
+  if (!p || !Number.isFinite(p.y)) return -1;
+  const ls = floorsOf(meta);
+  for (let i = 0; i < ls.length; i++) {
+    if ((ls[i].extents || []).some(e => { const h = e.height || [-Infinity, Infinity]; return p.y >= h[0] && p.y < h[1] && inArea(p, e); })) return i;
+  }
+  return -1;
+}
+const floorName = (meta, i) => (i < 0 ? 'Ground level' : floorsOf(meta)[i]?.name || 'Ground level');
+// Dimmed: spots on another floor. Ground spots stay bright while an upper floor is shown, unless they
+// sit inside that floor's building.
+function offFloor(meta, p, sel) {
+  const f = floorOf(meta, p);
+  if (f === sel) return false;
+  if (f === -1 && sel >= 0) return (floorsOf(meta)[sel]?.extents || []).some(e => inArea(p, e) && e.bounds?.length) || !(floorsOf(meta)[sel]?.extents || []).some(e => e.bounds?.length);
+  return true;
+}
+function fillFloorSelect(meta) {
+  const ls = floorsOf(meta);
+  $('#floor-field').hidden = !ls.length;
+  $('#floor-select').innerHTML = `<option value="-1">Ground level</option>` + ls.map((l, i) => `<option value="${i}">${esc(l.name)}</option>`).join('');
+  $('#floor-select').value = String(mapView.floor);
+}
+function setFloor(i) {
+  mapView.floor = i;
+  $('#floor-select').value = String(i);
+  applyFloorDrawing();
+  applyFloorDim();
+}
+function applyFloorDrawing() {
+  const meta = metaFor(app.viewMap);
+  const layer = floorsOf(meta)[mapView.floor];
+  const inner = mapView.svgInner;
+  let drawn = false;
+  if (inner) {
+    for (const g of [...inner.children].filter(c => c.nodeName === 'g' && c.id)) {
+      const keep = g.dataset.keepWithGroup;
+      const show = g.id === meta.svgLayer || keep === meta.svgLayer || (layer?.svgLayer && (g.id === layer.svgLayer || keep === layer.svgLayer));
+      g.classList.toggle('tf-hidden-layer', !show);
+      if (show && layer?.svgLayer && (g.id === layer.svgLayer || keep === layer.svgLayer)) drawn = true;
+    }
+  }
+  if (mapView.floorTiles) { mapView.floorTiles.remove(); mapView.floorTiles = null; }
+  const tileStyle = !mapView.svgInner;
+  if (layer?.tilePath && (tileStyle || !drawn) && mapView.map) {
+    mapView.floorTiles = L.tileLayer(layer.tilePath, { tileSize: meta.tileSize || 256, bounds: toBounds(meta.bounds), maxNativeZoom: meta.maxZoom, maxZoom: mapView.map.getMaxZoom() }).addTo(mapView.map);
+  }
+}
+function applyFloorDim() {
+  const meta = metaFor(app.viewMap);
+  if (!floorsOf(meta).length) return;
+  for (const { m, p } of mapView.placed) {
+    const off = offFloor(meta, p, mapView.floor);
+    m.setOpacity(off ? 0.3 : 1);
+    m.setZIndexOffset(off ? -500 : m.options.baseZ || 0);
+  }
+}
+// Adds a marker that knows its floor; popups say which floor and offer to switch to it.
+function place(group, p, icon, popupHtml, opts = {}) {
+  const meta = metaFor(app.viewMap);
+  const m = L.marker(pos(p), { icon, ...opts });
+  m.options.baseZ = opts.zIndexOffset || 0;
+  if (popupHtml != null) {
+    const ls = floorsOf(meta);
+    const f = floorOf(meta, p);
+    m.bindPopup(() => popupHtml + (ls.length ? `<div class="muted popup-floor">${esc(floorName(meta, f))}${f !== mapView.floor ? ` · <a href="#" data-floor="${f}">Show this floor</a>` : ''}</div>` : ''));
+  }
+  m.addTo(group);
+  mapView.placed.push({ m, p });
+  return m;
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-floor]');
+  if (!a) return;
+  e.preventDefault();
+  setFloor(Number(a.dataset.floor));
+  mapView.map?.closePopup();
+});
+
 async function showMap(normalizedName, force = false) {
   if (!normalizedName) return;
   const meta = metaFor(normalizedName);
@@ -131,9 +218,16 @@ async function showMap(normalizedName, force = false) {
   const style = both ? $('#map-style').value : (meta.svgPath ? 'svg' : 'tile');
   const key = `${normalizedName}:${style}`;
   if (mapView.metaKey === key && !force) { drawOverlays(); return; }
+  const newMap = !mapView.metaKey?.startsWith(`${normalizedName}:`);
   mapView.metaKey = key;
+  if (newMap) {
+    const shown = floorsOf(meta).findIndex(l => l.show);
+    mapView.floor = shown;
+  }
+  fillFloorSelect(meta);
 
   if (mapView.map) { mapView.map.remove(); mapView.map = null; }
+  mapView.svgInner = null; mapView.floorTiles = null;
   const bounds = toBounds(meta.bounds);
   const maxZoom = Math.max(7, meta.maxZoom || 5);
   const map = L.map('map', { crs: makeCRS(meta), minZoom: meta.minZoom ?? 1, maxZoom, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, attributionControl: true });
@@ -154,13 +248,12 @@ async function showMap(normalizedName, force = false) {
       svgEl.innerHTML = text.replace(/<\?xml[^>]*\?>/, '');
       const inner = svgEl.querySelector('svg');
       if (inner?.getAttribute('viewBox')) svgEl.setAttribute('viewBox', inner.getAttribute('viewBox'));
-      // Show the ground floor; other floors stay hidden (same as tarkov.dev's default view).
-      for (const g of [...(inner?.children || [])].filter(c => c.nodeName === 'g' && c.id)) {
-        if (g.id !== meta.svgLayer && g.dataset.keepWithGroup !== meta.svgLayer) g.classList.add('tf-hidden-layer');
-      }
+      // Ground level plus the picked floor; other floors stay hidden.
+      if (map === mapView.map) { mapView.svgInner = inner || null; applyFloorDrawing(); }
     }).catch(() => toast("Couldn't load the map drawing.", 'warn'));
   }
   mapView.layers = {};
+  if (style === 'tile') applyFloorDrawing();
   drawOverlays();
 }
 
@@ -210,6 +303,7 @@ function drawOverlays() {
   for (const l of Object.values(mapView.layers)) l.remove();
   mapView.layers = {};
   mapView.markersByTask = {};
+  mapView.placed = [];
   const meta = metaFor(app.viewMap);
   const apiMap = apiMapFor(app.viewMap);
 
@@ -222,9 +316,7 @@ function drawOverlays() {
     for (const pt of pts) {
       const color = colorFor(pt.task.id);
       const icon = L.divIcon({ className: '', html: `<div class="qm ${pt.kind}" style="background:${color}"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] });
-      const m = L.marker(pos(pt.p), { icon, title: pt.task.name })
-        .bindPopup(`<h4>${esc(pt.task.name)}</h4><div class="muted">${esc(pt.task.trader?.name)}${taskStatus(pt.task.id) ? '' : ' · not started'}</div><p>${esc(objectiveText(pt.obj))}</p>${pt.kind === 'item' ? '<div class="muted">Possible item spot</div>' : ''}${pt.task.wikiLink ? `<a href="${esc(pt.task.wikiLink)}" target="_blank" rel="noopener">Wiki</a>` : ''}`);
-      m.addTo(g);
+      const m = place(g, pt.p, icon, `<h4>${esc(pt.task.name)}</h4><div class="muted">${esc(pt.task.trader?.name)}${taskStatus(pt.task.id) ? '' : ' · not started'}</div><p>${esc(objectiveText(pt.obj))}</p>${pt.kind === 'item' ? '<div class="muted">Possible item spot</div>' : ''}${pt.task.wikiLink ? `<a href="${esc(pt.task.wikiLink)}" target="_blank" rel="noopener">Wiki</a>` : ''}`, { title: pt.task.name });
       (mapView.markersByTask[pt.task.id] ||= []).push(m);
     }
     g.addTo(map); mapView.layers.quests = g;
@@ -238,15 +330,17 @@ function drawOverlays() {
     if (f === 'pmc' && !$('#layer-pmc').checked) continue;
     if (f === 'scav' && !$('#layer-scav').checked) continue;
     if (f === 'shared' && !$('#layer-pmc').checked && !$('#layer-scav').checked) continue;
-    L.marker(pos(e.position), { icon: L.divIcon({ className: '', html: `<span class="ex ${esc(f)}">${esc(e.name)}</span>`, iconSize: [0, 0] }) }).addTo(ex);
+    place(ex, e.position, L.divIcon({ className: '', html: `<span class="ex ${esc(f)}">${esc(e.name)}</span>`, iconSize: [0, 0] }), null);
   }
   if ($('#layer-transits').checked) {
     for (const t of apiMap?.transits || []) {
       if (!t.position) continue;
-      L.marker(pos(t.position), { icon: L.divIcon({ className: '', html: `<span class="ex transit">${esc(t.description || 'Transit')}</span>`, iconSize: [0, 0] }) }).addTo(ex);
+      place(ex, t.position, L.divIcon({ className: '', html: `<span class="ex transit">${esc(t.description || 'Transit')}</span>`, iconSize: [0, 0] }), null);
     }
   }
   ex.addTo(map); mapView.layers.extracts = ex;
+
+  drawMapExtras(map, apiMap, tasks);
 
   // Me
   const p = app.state.position;
@@ -255,11 +349,92 @@ function drawOverlays() {
     if (add === 90 || add === 270) add += 180;
     const deg = (p.yaw || 0) + add;
     const icon = L.divIcon({ className: 'me', html: `<svg width="28" height="28" viewBox="0 0 28 28" style="transform:rotate(${deg}deg)"><path d="M14 2 L24 24 L14 18 L4 24 Z" fill="#5be36b" stroke="#0b0c0d" stroke-width="2"/></svg>`, iconSize: [28, 28], iconAnchor: [14, 14] });
-    const me = L.marker(pos(p), { icon, zIndexOffset: 1000, title: 'You (last screenshot)' }).bindTooltip(`You, from screenshot at ${new Date(p.at).toLocaleTimeString()}`);
+    const me = L.marker(pos(p), { icon, zIndexOffset: 1000, title: 'You (last screenshot)' }).bindTooltip(`You, from screenshot at ${new Date(p.at).toLocaleTimeString()}${floorsOf(meta).length ? `, ${floorName(meta, floorOf(meta, p))}` : ''}`);
     me.addTo(map); mapView.layers.me = me;
   }
 
+  applyFloorDim();
   renderMapQuestList(tasks, pts);
+}
+
+// Keys that his active quests need, by item id -> quest names.
+function questKeys() {
+  const out = new Map();
+  const add = (k, t) => { const id = typeof k === 'string' ? k : k?.id; if (id) (out.get(id) || out.set(id, new Set()).get(id)).add(t.name); };
+  for (const t of app.tasks) {
+    if (taskStatus(t.id) !== 'active') continue;
+    for (const n of t.neededKeys || []) for (const k of n.keys || []) add(k, t);
+    for (const o of t.objectives || []) for (const k of (o.requiredKeys || []).flat(2)) add(k, t);
+  }
+  return out;
+}
+
+const pct = c => `${Math.round(c * 100)}%`;
+const KEY_SVG = '<svg viewBox="0 0 16 16"><circle cx="5" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 8h7M12 8v3M14.5 8v2.5" stroke="currentColor" stroke-width="2" fill="none"/></svg>';
+const LOCK_KIND = { door: 'Locked door', container: 'Locked container', trunk: 'Locked car trunk' };
+
+// Bosses, locked doors, switches, loot spots and PMC spawns, all from tarkov.dev for the picked game mode.
+function drawMapExtras(map, apiMap, tasks) {
+  if (!apiMap) return;
+  // Bosses: one marker per boss and spot; a boss listed more than once gets the chance of any of them.
+  if ($('#layer-bosses').checked && apiMap.bosses?.length) {
+    const g = L.layerGroup();
+    const byBoss = new Map();
+    for (const b of apiMap.bosses) (byBoss.get(b.key) || byBoss.set(b.key, []).get(b.key)).push(b);
+    for (const entries of byBoss.values()) {
+      const b = entries[0];
+      const chance = 1 - entries.reduce((a, e) => a * (1 - Math.min(1, e.chance)), 1);
+      const spots = new Map();
+      for (const e of entries) for (const loc of e.locations) for (const p of loc.positions) {
+        const k = `${Math.round(p.x)},${Math.round(p.z)}`;
+        const s = spots.get(k) || spots.set(k, { p, zones: new Map() }).get(k);
+        s.zones.set(loc.name, Math.max(s.zones.get(loc.name) || 0, loc.chance));
+      }
+      const esc1 = entries.flatMap(e => e.escorts).filter((x, i, a) => a.findIndex(y => y.name === x.name) === i);
+      const guards = esc1.length ? `<p>Guards: ${esc1.map(x => `${x.min === x.max ? x.min : `${x.min} to ${x.max}`} ${esc(x.name)}`).join(', ')}</p>` : '';
+      const face = b.image ? `<img src="${esc(b.image)}" alt="">` : `<div class="bi">${esc(b.name.slice(0, 2))}</div>`;
+      const icon = L.divIcon({ className: '', html: `<div class="boss">${face}<span class="bc">${pct(chance)}</span></div>`, iconSize: [0, 0] });
+      for (const s of spots.values()) {
+        const zones = [...s.zones].map(([n, c]) => `${esc(n)} (${pct(c)} of the time when ${esc(b.name)} spawns)`).join('<br>');
+        place(g, s.p, icon, `<h4>${esc(b.name)}</h4><p>Spawns in ${pct(chance)} of raids.</p><p class="muted">${zones}</p>${guards}`, { title: `${b.name} ${pct(chance)}`, zIndexOffset: 400 });
+      }
+    }
+    g.addTo(map); mapView.layers.bosses = g;
+  }
+  // Locked doors: quest keys always show with the quests; the rest when "Locked doors" is ticked.
+  const needed = questKeys();
+  const showDoors = $('#layer-doors').checked, showQuests = $('#layer-quests').checked;
+  if ((showDoors || showQuests) && apiMap.locks?.length) {
+    const g = L.layerGroup();
+    for (const l of apiMap.locks) {
+      const quests = l.keyId ? needed.get(l.keyId) : null;
+      if (!(showDoors || (quests && showQuests))) continue;
+      const label = l.keyShort || (l.keyName ? l.keyName.split(' ').slice(0, 2).join(' ') : '?');
+      const icon = L.divIcon({ className: '', html: `<span class="lk${quests ? ' quest' : ''}">${KEY_SVG}${esc(label)}</span>`, iconSize: [0, 0] });
+      place(g, l.position, icon, `<h4>${esc(LOCK_KIND[l.type] || 'Locked')}</h4><p>${l.keyName ? `Key: ${esc(l.keyName)}` : "Key isn't known."}</p>${l.needsPower ? '<p class="muted">Needs the power on.</p>' : ''}${quests ? `<p>Your quests need it: ${[...quests].map(esc).join(', ')}</p>` : ''}`, { zIndexOffset: quests ? 300 : 0 });
+    }
+    g.addTo(map); mapView.layers.doors = g;
+  }
+  if ($('#layer-switches').checked && apiMap.switches?.length) {
+    const g = L.layerGroup();
+    for (const x of apiMap.switches) {
+      place(g, x.position, L.divIcon({ className: '', html: '<div class="sw"></div>', iconSize: [0, 0] }), `<h4>${esc(x.name || 'Switch or lever')}</h4>${x.type ? `<p class="muted">${esc(x.type)}</p>` : ''}`, { title: x.name || 'Switch or lever' });
+    }
+    g.addTo(map); mapView.layers.switches = g;
+  }
+  if ($('#layer-loot').checked && apiMap.loot?.length) {
+    const g = L.layerGroup();
+    for (const c of apiMap.loot) {
+      const kind = /safe/.test(c.kind) ? 'safe' : /cache/.test(c.kind) ? 'cache' : 'jacket';
+      place(g, c.position, L.divIcon({ className: '', html: `<div class="loot ${kind}">${kind[0].toUpperCase()}</div>`, iconSize: [0, 0] }), `<h4>${esc(c.name)}</h4>`, { title: c.name });
+    }
+    g.addTo(map); mapView.layers.loot = g;
+  }
+  if ($('#layer-spawns').checked && apiMap.pmcSpawns?.length) {
+    const g = L.layerGroup();
+    for (const sp of apiMap.pmcSpawns) place(g, sp.position, L.divIcon({ className: '', html: '<div class="spawn"></div>', iconSize: [0, 0] }), '<h4>PMC spawn</h4>', { title: 'PMC spawn' });
+    g.addTo(map); mapView.layers.spawns = g;
+  }
 }
 
 function renderMapQuestList(tasks, pts) {

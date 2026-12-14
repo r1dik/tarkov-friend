@@ -21,7 +21,23 @@ const { analyzeItem, searchItems } = require('../lib/flea');
       const raw = data.filter(t => / name$/.test(t.name) || /^[0-9a-f]{24}$/.test(t.trader?.name || ''));
       if (raw.length) throw new Error(`${raw.length} quests without real names, e.g. ${raw[0].name} / ${raw[0].trader?.name}`);
       const d = data.find(t => t.name === 'Debut') || data[0];
-      return `${data.length} quests, ${withSpots.length} with map spots; e.g. ${d.name} from ${d.trader.name}: ${d.objectives[0]?.description}`;
+      const keyed = data.filter(t => (t.neededKeys || []).some(k => k.keys?.length) || t.objectives.some(o => o.requiredKeys?.length));
+      const kq = keyed[0];
+      const kSample = kq ? `${kq.name}: ${JSON.stringify(kq.neededKeys?.[0]?.keys?.[0] || kq.objectives.find(o => o.requiredKeys?.length)?.requiredKeys).slice(0, 120)}` : 'none';
+      return `${keyed.length} quests need keys (e.g. ${kSample}); ${data.length} quests, ${withSpots.length} with map spots; e.g. ${d.name} from ${d.trader.name}: ${d.objectives[0]?.description}`;
+    });
+  }
+  for (const mode of ['regular', 'pve', 'pvp-season']) {
+    await check(`map extras (${mode})`, async () => {
+      const { data } = await td.getMaps(mode);
+      const sh = data.find(m => m.normalizedName === 'shoreline');
+      if (!sh?.bosses?.length) throw new Error('no bosses on Shoreline');
+      const raw = data.flatMap(m => m.bosses).filter(b => /^(boss|follower)/.test(b.name));
+      const noKeyName = data.flatMap(m => m.locks).filter(l => l.keyId && !l.keyName);
+      const loot = [...new Set(data.flatMap(m => m.loot).map(l => `${l.kind}=${l.name}`))];
+      return `Shoreline bosses ${sh.bosses.map(b => `${b.name} ${Math.round(b.chance * 100)}% at ${b.locations.reduce((a, l) => a + l.positions.length, 0)} spots${b.image ? '' : ' (no picture)'}`).join(', ')}; `
+        + `${sh.locks.length} locks (${sh.locks.filter(l => l.keyName).length} with key names, e.g. ${sh.locks[0]?.keyName}), ${sh.switches.length} switches, ${sh.loot.length} loot spots, ${sh.pmcSpawns.length} PMC spawns; `
+        + `untranslated boss names: ${raw.length ? raw.map(b => b.name).slice(0, 5) : 'none'}; locks with no key name: ${noKeyName.length}; loot kinds: ${loot.join(', ')}`;
     });
   }
   await check('maps (PvP)', async () => {
