@@ -1,6 +1,7 @@
 'use strict';
 // Runs in CI with real Chrome: opens the app, draws a made-up quest list with real quest names
 // as light text on a dark background (like the game), reads it with the bundled OCR, and saves.
+// (The page keeps a live event stream open, so it never goes network-idle.)
 // Usage: node test/browser-ocr.js http://localhost:7399 /path/to/chrome
 const puppeteer = require('puppeteer-core');
 
@@ -11,7 +12,7 @@ const puppeteer = require('puppeteer-core');
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto(base, { waitUntil: 'networkidle0' });
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof app !== 'undefined' && app.tasks.length > 100, { timeout: 60000 });
   const picked = await page.evaluate(() => {
     const names = app.tasks.map(t => t.name).filter(n => n.split(' ').length >= 2 && n.length < 28 && !/[^A-Za-z0-9 \-']/.test(n));
