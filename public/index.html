@@ -62,6 +62,23 @@
         </select>
         <label class="check"><input type="checkbox" id="quest-kappa"> Kappa only</label>
         <span id="quest-count" class="muted"></span>
+        <button type="button" id="import-toggle">Bring in quests I have</button>
+      </div>
+      <div id="import-panel" class="import-panel" hidden>
+        <div class="import-col">
+          <h3>From your game logs</h3>
+          <p class="muted">Reads every log the game has kept on this PC and marks the quests you started, finished or failed. Quests from before the current season, or before you started fresh, are skipped.</p>
+          <button type="button" id="import-logs" class="primary">Read my game logs</button>
+          <div id="import-logs-result" class="import-result"></div>
+        </div>
+        <div class="import-col">
+          <h3>From pictures of your quest list</h3>
+          <p class="muted">In the game, open your Tasks list and take a screenshot. Take more as you scroll if the list is long. Then pick them below, or drop or paste a picture here. The pictures are read on this PC and nothing is uploaded.</p>
+          <div id="shot-list" class="shot-list"></div>
+          <label id="drop-zone" class="drop-zone">Drop or paste a picture here, or choose files <input type="file" id="shot-file" accept="image/*" multiple></label>
+          <div id="ocr-status" class="muted"></div>
+          <div id="ocr-results"></div>
+        </div>
       </div>
       <div id="quest-list" class="quest-list"></div>
     </section>
@@ -128,6 +145,8 @@
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="vendor/tesseract/tesseract.min.js"></script>
   <script src="app.js"></script>
+  <script src="import.js"></script>
 </body>
 </html>

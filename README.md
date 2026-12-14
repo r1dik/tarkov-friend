@@ -15,6 +15,7 @@ Phone: turn on "Let my phone open this app" in Settings, restart, then open `htt
 
 - **Map**: tarkov.dev's maps with markers for your active quests' objectives (and, if you want, quests you could take), PMC/Scav extracts and transits. Switches to the map you load into.
 - **Quests**: search, filter by trader, map, Kappa; mark active or done. Quests you start, finish or fail in game are picked up automatically from the game log.
+- **Quests you already have**: Quests tab, "Bring in quests I have". Reads every log the game kept on this PC, or reads screenshots of your in-game Tasks list (on this PC, with the bundled Tesseract OCR) and lets you confirm the matches before saving. Marking a quest also offers to mark the earlier quests it needs as done.
 - **Flea market**: lowest flea price, the flea fee, what you keep, the best trader price, and a "sell to" verdict. Works for PvP, PvE and PvP season.
 - **Your position**: take a screenshot in raid and your position and facing show on the map.
 
@@ -23,6 +24,8 @@ Phone: turn on "Let my phone open this app" in Settings, restart, then open `htt
 Only reads the game's log files and the names of your screenshots. It never reads game memory, injects anything, or sends input. Same approach as TarkovMonitor and tarkov.dev's remote map.
 
 ## Data
+
+Text in pictures is read with [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0), bundled in `public/vendor/tesseract`.
 
 From [tarkov.dev](https://tarkov.dev) (community, open source). Cached in `%APPDATA%\TarkovFriend`, so it opens instantly and keeps working if tarkov.dev is briefly down. Your settings and quest progress live there too.
 

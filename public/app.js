@@ -341,8 +341,19 @@ $('#quest-list').addEventListener('click', async e => {
   const card = e.target.closest('.quest');
   if (!card) return;
   if (e.target.dataset.set) {
-    const res = await api('/api/progress', { method: 'POST', body: JSON.stringify({ mode: app.mode, taskId: card.dataset.id, status: e.target.dataset.set }) });
+    const status = e.target.dataset.set;
+    let withPrereqs = false;
+    if (status === 'active' || status === 'done') {
+      // Offer to mark the earlier quests this one needs, since you can't have it without them.
+      const { missing } = await api(`/api/prereqs?mode=${app.mode}&taskId=${encodeURIComponent(card.dataset.id)}`).catch(() => ({ missing: [] }));
+      if (missing.length) {
+        const names = missing.slice(0, 12).map(m => `- ${m.name}${m.status === 'active' ? ' (started)' : ''}`).join('\n');
+        withPrereqs = confirm(`This quest needs ${missing.length} earlier quest${missing.length === 1 ? '' : 's'} you haven't marked:\n\n${names}${missing.length > 12 ? `\n...and ${missing.length - 12} more` : ''}\n\nMark ${missing.length === 1 ? 'it' : 'them'} done too?`);
+      }
+    }
+    const res = await api('/api/progress', { method: 'POST', body: JSON.stringify({ mode: app.mode, taskId: card.dataset.id, status, withPrereqs }) });
     app.progress = res.tasks;
+    if (res.prereqsMarked) toast(`Also marked ${res.prereqsMarked} earlier quest${res.prereqsMarked === 1 ? '' : 's'}.`, 'good');
     renderQuests(); drawOverlays();
   } else if (e.target.dataset.show !== undefined) {
     showTab('map');

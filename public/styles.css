@@ -88,3 +88,23 @@ button.danger { border-color: var(--bad); color: var(--bad); }
   .brand { display: none; }
   .toolbar input[type=search] { width: 100%; }
 }
+
+/* Bringing in quests you already have */
+.import-panel { display: grid; grid-template-columns: 1fr 1.4fr; gap: 16px; margin: 0 12px 12px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.import-panel[hidden] { display: none; }
+.import-panel h3 { margin: 0 0 6px; font-size: 15px; }
+.import-panel p { margin: 0 0 10px; }
+.import-result { margin-top: 10px; }
+.shot-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.shot-list button { padding: 0; width: 150px; overflow: hidden; text-align: left; }
+.shot-list img { display: block; width: 150px; height: 84px; object-fit: cover; }
+.shot-list span { display: block; padding: 3px 6px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drop-zone { display: block; padding: 14px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); text-align: center; cursor: pointer; }
+.drop-zone.over { border-color: var(--accent); color: var(--text); }
+.drop-zone input { display: block; margin: 8px auto 0; color: var(--muted); }
+#ocr-status { margin: 8px 0; }
+.ocr-table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.ocr-table td, .ocr-table th { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.ocr-table .read { font-size: 11px; color: var(--muted); }
+.ocr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
+@media (max-width: 900px) { .import-panel { grid-template-columns: 1fr; } }

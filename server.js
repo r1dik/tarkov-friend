@@ -8,10 +8,13 @@ const { Settings } = require('./lib/settings');
 const { Progress } = require('./lib/progress');
 const { TarkovDev, apiMode } = require('./lib/tarkovdev');
 const { analyzeItem, searchItems } = require('./lib/flea');
-const { LogWatcher, ScreenshotWatcher } = require('./lib/watchers');
+const { LogWatcher, ScreenshotWatcher, findLogsFolder, defaultScreenshotsFolder } = require('./lib/watchers');
+const { scanLogHistory } = require('./lib/history');
+const { missingPrerequisites, matchQuestNames } = require('./lib/quests');
 
 const PUBLIC = path.join(__dirname, 'public');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon' };
+const IMAGE_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.bmp': 'image/bmp', '.webp': 'image/webp' };
+const MIME = { '.gz': 'application/octet-stream', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon' };
 
 function createApp({ settings, progress, td, log = console, startWatchers = true } = {}) {
   const state = {
@@ -102,6 +105,80 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     }
   }
 
+  // Reads every log folder the game kept and brings in quest starts, completions and failures,
+  // per game mode. Events from before a new-season reset (or before the season began) are skipped.
+  async function importLogHistory() {
+    const folder = state.logs.folder || await findLogsFolder(settings.get('logsPath'));
+    if (!folder) return { found: false };
+    const { folders, events } = scanLogHistory(folder);
+    const byMode = new Map();
+    let unknownMode = 0;
+    for (const ev of events) {
+      if (!ev.mode) { unknownMode++; continue; }
+      if (!byMode.has(ev.mode)) byMode.set(ev.mode, []);
+      byMode.get(ev.mode).push(ev);
+    }
+    const modes = {};
+    for (const [mode, evs] of byMode) {
+      const { data: tasks } = await td.getTasks(mode);
+      const byKey = new Map();
+      for (const t of tasks) for (const k of [t.id, t.startMessageId, t.successMessageId, t.failMessageId]) if (k) byKey.set(k, t);
+      let cutoff = Date.parse(progress.resetAt(mode) || '') || 0;
+      if (mode === 'pvp-season') {
+        const season = await td.getSeason().catch(() => null);
+        if (season?.data?.start) cutoff = Math.max(cutoff, season.data.start);
+      }
+      const final = new Map();
+      let skipped = 0, unmatched = 0;
+      for (const ev of evs) {
+        if (ev.t && ev.t < cutoff) { skipped++; continue; }
+        const task = byKey.get(ev.taskId);
+        if (!task) { unmatched++; continue; }
+        const status = { started: 'active', finished: 'done', failed: 'failed' }[ev.status];
+        if (status === 'active' && final.get(task.id) === 'done') continue;
+        final.set(task.id, status);
+      }
+      const current = progress.get(mode);
+      const changes = [];
+      for (const [taskId, status] of final) {
+        if (current[taskId] === status) continue;
+        if (status === 'active' && current[taskId] === 'done') continue;
+        changes.push({ taskId, status });
+      }
+      progress.setMany(mode, changes, 'log-history');
+      const count = s => changes.filter(c => c.status === s).length;
+      modes[mode] = { events: evs.length, changed: changes.length, active: count('active'), done: count('done'), failed: count('failed'), skippedOld: skipped, unmatched };
+      if (changes.length) broadcast('progress', { mode, tasks: progress.get(mode) });
+    }
+    return { found: true, folder, folders, events: events.length, unknownMode, modes };
+  }
+
+  function screenshotsFolder() { return settings.get('screenshotsPath') || defaultScreenshotsFolder(); }
+
+  // Sets a quest and, if asked, the earlier quests it needs.
+  async function setWithPrereqs(mode, items, withPrereqs) {
+    let changes = items.map(i => ({ taskId: String(i.taskId), status: i.status ?? null }));
+    let prereqsMarked = 0;
+    if (withPrereqs) {
+      const { data: tasks } = await td.getTasks(mode);
+      const prog = { ...progress.get(mode) };
+      for (const c of changes) prog[c.taskId] = c.status;
+      const extra = new Map();
+      for (const c of changes) {
+        if (c.status !== 'active' && c.status !== 'done') continue;
+        for (const p of missingPrerequisites(tasks, c.taskId, prog)) {
+          if (changes.some(x => x.taskId === p.id)) continue;
+          if (extra.get(p.id) !== 'done') extra.set(p.id, p.status);
+        }
+      }
+      prereqsMarked = extra.size;
+      changes = changes.concat([...extra].map(([taskId, status]) => ({ taskId, status })));
+    }
+    const tasks = progress.setMany(mode, changes, 'manual');
+    broadcast('progress', { mode, tasks });
+    return { mode, tasks, prereqsMarked };
+  }
+
   let logWatcher, shotWatcher;
   let eventQueue = Promise.resolve();
   function startTracking() {
@@ -149,9 +226,49 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     if (p === '/api/progress' && req.method === 'POST') {
       const body = await readBody(req);
       const mode = body.mode || effectiveMode();
-      const tasks = progress.set(mode, String(body.taskId), body.status ?? null);
-      broadcast('progress', { mode, tasks });
-      return json(res, { mode, tasks });
+      return json(res, await setWithPrereqs(mode, [{ taskId: body.taskId, status: body.status }], body.withPrereqs === true));
+    }
+    if (p === '/api/progress/bulk' && req.method === 'POST') {
+      const body = await readBody(req);
+      const mode = body.mode || effectiveMode();
+      const items = Array.isArray(body.changes) ? body.changes.slice(0, 1000) : [];
+      return json(res, await setWithPrereqs(mode, items, body.withPrereqs === true));
+    }
+    if (p === '/api/prereqs') {
+      const { data: tasks } = await td.getTasks(modeParam);
+      return json(res, { mode: modeParam, missing: missingPrerequisites(tasks, url.searchParams.get('taskId'), progress.get(modeParam)) });
+    }
+    if (p === '/api/quests/match' && req.method === 'POST') {
+      const body = await readBody(req);
+      const mode = body.mode || effectiveMode();
+      const { data: tasks } = await td.getTasks(mode);
+      const prog = progress.get(mode);
+      const matches = matchQuestNames(String(body.text || '').slice(0, 100000), tasks).map(m => ({ ...m, current: prog[m.taskId] || null }));
+      return json(res, { mode, matches });
+    }
+    if (p === '/api/progress/import-logs' && req.method === 'POST') {
+      return json(res, await importLogHistory());
+    }
+    if (p === '/api/screenshots/recent') {
+      const folder = screenshotsFolder();
+      let files = [];
+      try {
+        files = fs.readdirSync(folder)
+          .filter(n => IMAGE_EXT[path.extname(n).toLowerCase()])
+          .map(n => { try { return { name: n, mtime: fs.statSync(path.join(folder, n)).mtimeMs }; } catch { return null; } })
+          .filter(Boolean).sort((a, b) => b.mtime - a.mtime).slice(0, 12);
+      } catch { /* folder missing */ }
+      return json(res, { folder, files });
+    }
+    if (p === '/api/screenshots/file') {
+      const name = url.searchParams.get('name') || '';
+      const type = IMAGE_EXT[path.extname(name).toLowerCase()];
+      if (!type || path.basename(name) !== name) return json(res, { error: 'bad name' }, 400);
+      return fs.readFile(path.join(screenshotsFolder(), name), (err, buf) => {
+        if (err) return json(res, { error: 'not found' }, 404);
+        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+        res.end(buf);
+      });
     }
     if (p === '/api/progress/reset' && req.method === 'POST') {
       const body = await readBody(req);
@@ -195,6 +312,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   });
   server.stopAll = () => { logWatcher?.stop(); shotWatcher?.stop(); for (const c of clients) c.end(); };
   server.onGameEvent = onGameEvent;
+  server.importLogHistory = importLogHistory;
   server.state = state;
   return server;
 }

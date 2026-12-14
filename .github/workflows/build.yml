@@ -29,6 +29,13 @@ jobs:
         with:
           node-version: 22
       - run: node test/live-check.js
+      - name: Read a quest list picture in Chrome
+        run: |
+          npm install --no-save puppeteer-core@23
+          export TF_DATA_DIR="$RUNNER_TEMP/tf" PORT=7399
+          node server.js --no-open &
+          sleep 5
+          node test/browser-ocr.js http://localhost:7399 "$(which google-chrome || which chromium)"
 
   windows:
     needs: test
