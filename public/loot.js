@@ -586,7 +586,7 @@ async function lootScan(img, info) {
   const res = rows.length ? await api('/api/loot/value', { method: 'POST', body: JSON.stringify({ mode: app.mode, items: rows.map(r => ({ id: r.id, count: r.count })) }) }) : { results: [] };
   rows.forEach((r, k) => { r.price = res.results[k]; r.crop = cropOf(a.canvas, r.f); });
   rows.sort((p, q) => (q.price?.perSlot || 0) - (p.price?.perSlot || 0));
-  lootUi.scan = { at: Date.now(), rows, dropped, found: found.length, grids: regions.length, ms: performance.now() - t0, findMs: tFind - t0, W: a.W, H: a.H, hideoutKnown: res.hideoutKnown };
+  lootUi.scan = { at: Date.now(), rows, dropped, found: found.length, boxes: found.map(f => ({ x: Math.round(f.x), y: Math.round(f.y), w: f.w, h: f.h })), grids: regions.length, ms: performance.now() - t0, findMs: tFind - t0, W: a.W, H: a.H, hideoutKnown: res.hideoutKnown };
   setLootStatus(rows.length
     ? `Found ${rows.length} item${rows.length === 1 ? '' : 's'} in ${regions.length} grid${regions.length === 1 ? '' : 's'} in ${(lootUi.scan.ms / 1000).toFixed(1)} s.`
     : "I didn't find any items on that screen. Open the backpack or container so its grid shows, and keep menus off it.");

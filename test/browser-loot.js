@@ -123,7 +123,8 @@ const puppeteer = require('puppeteer-core');
         const g = S.rows.find(r => Math.abs(r.f.x - p.x) < cell / 3 && Math.abs(r.f.y - p.y) < cell / 3);
         if (!g) {
           const dr = S.dropped.find(r => Math.abs(r.f.x - p.x) < cell / 3 && Math.abs(r.f.y - p.y) < cell / 3);
-          const why = dr ? `box ${dr.f.w}x${dr.f.h} found, best match ${stashUi.byId.get(dr.id)?.shortName} too far off (${dr.d.toFixed(3)})` : 'no box found';
+          const near = S.boxes.filter(b => b.x < p.x + p.w * cell && b.x + b.w * cell > p.x && b.y < p.y + p.h * cell && b.y + b.h * cell > p.y).map(b => `${b.w}x${b.h}@${b.x},${b.y}`);
+          const why = dr ? `box ${dr.f.w}x${dr.f.h} found, best match ${stashUi.byId.get(dr.id)?.shortName} too far off (${dr.d.toFixed(3)})` : `no box of its own at ${p.x},${p.y}; boxes over it: ${near.join(' ') || 'none'}`;
           scan.missed.push(`${p.shortName} ${p.w}x${p.h}${p.rot ? ' turned' : ''} in ${p.grid}: ${why}`);
           continue;
         }
@@ -164,7 +165,7 @@ const puppeteer = require('puppeteer-core');
         if (L.result.id === p.id) { hover.right++; if (L.sure) hover.rightSure++; else hover.notes.push(`right, unsure: ${p.shortName}${withTip ? ' (tooltip)' : ''} ${L.why}`); }
         else { if (L.sure) hover.wrongSure++; hover.notes.push(`${L.sure ? 'WRONG, sure' : 'wrong, flagged'}: ${p.shortName}${withTip ? ' (tooltip)' : ''} read as ${L.result.shortName} ${L.why}`); }
       }
-      const shot = seed === 11 ? c.toDataURL('image/jpeg', 0.6).split(',')[1] : null;
+      const shot = seed !== 12 ? c.toDataURL('image/jpeg', 0.9).split(',')[1] : null;
       return { placed: placed.length, scan, hover, shot };
     }, cell, W, H, seed);
     const { scan, hover } = res;
