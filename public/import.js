@@ -9,6 +9,7 @@ const importUi = {
   pending: [], // pictures waiting their turn to be read
   captures: new Map(), // app screenshots in this list: id -> { id, url }
   withPrereqs: true,
+  mode: null, // the character the listed quests will be saved to
 };
 
 $('#import-toggle').addEventListener('click', () => {
@@ -162,7 +163,9 @@ async function readPictures(imgs) {
       const { data } = await worker.recognize(preparePicture(imgs[i]));
       text += '\n' + data.text;
     }
-    const { matches } = await api('/api/quests/match', { method: 'POST', body: JSON.stringify({ mode: app.mode, text }) });
+    // A list started for one character keeps going to that character, even if the mode changes meanwhile.
+    if (!importUi.matches.size) importUi.mode = app.mode;
+    const { matches } = await api('/api/quests/match', { method: 'POST', body: JSON.stringify({ mode: importUi.mode, text }) });
     let added = 0;
     for (const m of matches) if (!importUi.matches.has(m.taskId)) { importUi.matches.set(m.taskId, { ...m, pick: m.current === 'done' ? 'done' : 'active', checked: m.current !== 'done' && m.current !== 'active' }); added++; }
     setOcrStatus(matches.length
@@ -193,7 +196,7 @@ function renderOcrResults() {
     </table>
     <div class="ocr-actions">
       <label class="check"><input type="checkbox" id="ocr-prereqs" ${importUi.withPrereqs ? 'checked' : ''}> Also mark the earlier quests they need as done</label>
-      <button type="button" id="ocr-save" class="primary" ${checked ? '' : 'disabled'}>Save ${checked} quest${checked === 1 ? '' : 's'}</button>
+      <button type="button" id="ocr-save" class="primary" ${checked ? '' : 'disabled'}>Save ${checked} quest${checked === 1 ? '' : 's'} to ${esc(MODE_LABEL[importUi.mode] || importUi.mode)}</button>
       <button type="button" id="ocr-clear">Clear list</button>
     </div>`;
 }
@@ -215,12 +218,12 @@ $('#ocr-results').addEventListener('click', async e => {
   const withPrereqs = importUi.withPrereqs;
   e.target.disabled = true;
   try {
-    const res = await api('/api/progress/bulk', { method: 'POST', body: JSON.stringify({ mode: app.mode, changes, withPrereqs }) });
-    app.progress = res.tasks;
+    const res = await api('/api/progress/bulk', { method: 'POST', body: JSON.stringify({ mode: importUi.mode, changes, withPrereqs }) });
+    if (importUi.mode === app.mode) app.progress = res.tasks;
     importUi.matches.clear();
     renderOcrResults();
     deleteCaptures();
-    setOcrStatus(`Saved ${changes.length} quest${changes.length === 1 ? '' : 's'}${res.prereqsMarked ? `, plus ${res.prereqsMarked} earlier quest${res.prereqsMarked === 1 ? '' : 's'} they need` : ''}.`);
+    setOcrStatus(`Saved ${changes.length} quest${changes.length === 1 ? '' : 's'} to your ${MODE_LABEL[res.mode] || res.mode} character${res.prereqsMarked ? `, plus ${res.prereqsMarked} earlier quest${res.prereqsMarked === 1 ? '' : 's'} they need` : ''}.`);
     renderQuests(); drawOverlays();
   } catch (err) {
     e.target.disabled = false;

@@ -17,7 +17,14 @@
       <button data-tab="settings">Settings</button>
     </nav>
     <div class="status">
-      <span id="mode-badge" class="badge" title="Game mode used for quests and prices"></span>
+      <label class="mode-pick" title="Each mode is its own character, with its own quests, level and prices">
+        <span class="sr-only">Game mode</span>
+        <select id="mode-select" class="badge">
+          <option value="regular">PvP</option>
+          <option value="pvp-season">PvP season</option>
+          <option value="pve">PvE</option>
+        </select>
+      </label>
       <span id="raid-badge" class="badge muted"></span>
       <button type="button" id="update-badge" class="badge update" hidden></button>
       <span id="conn-dot" class="dot" title="Connection to the local app"></span>
@@ -113,17 +120,12 @@
       <form id="settings-form" class="settings">
         <fieldset>
           <legend>Game</legend>
-          <label class="field">Mode for quests and prices
-            <select name="gameMode">
-              <option value="regular">PvP</option>
-              <option value="pvp-season">PvP season</option>
-              <option value="pve">PvE</option>
-            </select>
-          </label>
-          <label class="check"><input type="checkbox" name="followGameMode"> Follow the mode the game reports in its log</label>
-          <label class="field">Your PMC level <input type="number" name="playerLevel" min="1" max="79"></label>
-          <label class="field">Intelligence Center level <input type="number" name="intelCenter" min="0" max="3"></label>
-          <label class="field">Hideout Management skill <input type="number" name="hideoutManagement" min="0" max="51"></label>
+          <p class="muted">Each mode is its own character: PvP, PvP season and PvE keep their own quests, level and hideout. Switch with the menu at the top right.</p>
+          <label class="check"><input type="checkbox" name="followGameMode"> Switch automatically to the mode the game reports in its log</label>
+          <p class="subhead">Your <b id="profile-mode">PvP</b> character</p>
+          <label class="field">PMC level <input type="number" data-profile="playerLevel" min="1" max="79"></label>
+          <label class="field">Intelligence Center level <input type="number" data-profile="intelCenter" min="0" max="3"></label>
+          <label class="field">Hideout Management skill <input type="number" data-profile="hideoutManagement" min="0" max="51"></label>
         </fieldset>
         <fieldset>
           <legend>Tracking (reads files only)</legend>

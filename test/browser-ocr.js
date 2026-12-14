@@ -43,7 +43,23 @@ const puppeteer = require('puppeteer-core');
   const missed = picked.filter(n => !found.includes(n));
   await page.click('#ocr-save');
   await page.waitForFunction(n => n.every(name => app.tasks.some(t => t.name === name && app.progress[t.id])), { timeout: 15000 }, found);
-  console.log(`Saved. Quests now marked: ${await page.evaluate(() => Object.keys(app.progress).length)}`);
+  const pvpMarked = await page.evaluate(() => Object.keys(app.progress).length);
+  console.log(`Saved. Quests now marked: ${pvpMarked}`);
+
+  // Each mode is its own character: switch with the header menu, set a level, switch back.
+  await page.select('#mode-select', 'pve');
+  await page.waitForFunction(() => app.mode === 'pve' && Object.keys(app.progress).length === 0 && app.tasks.length > 100, { timeout: 60000 });
+  await page.evaluate(() => document.querySelector('[data-tab="settings"]').click());
+  const label = await page.$eval('#profile-mode', e => e.textContent);
+  await page.$eval('[data-profile="playerLevel"]', e => { e.value = '33'; });
+  await page.evaluate(() => document.querySelector('#settings-form').requestSubmit());
+  await page.waitForFunction(() => app.settings.profiles.pve.playerLevel === 33, { timeout: 10000 });
+  const saved = await page.evaluate(() => fetch('/api/settings').then(r => r.json()));
+  await page.select('#mode-select', 'regular');
+  await page.waitForFunction(n => app.mode === 'regular' && Object.keys(app.progress).length === n, { timeout: 60000 }, pvpMarked);
+  const regularLevel = await page.$eval('[data-profile="playerLevel"]', e => e.value);
+  console.log(`Mode switch: settings showed "${label}", PvE level ${saved.profiles.pve.playerLevel}, PvP level ${saved.profiles.regular.playerLevel} (field shows ${regularLevel}), PvP quests back: ${pvpMarked}`);
+  if (label !== 'PvE' || saved.profiles.regular.playerLevel !== 1 || regularLevel !== '1') errors.push('mode switch kept the wrong character');
   await browser.close();
   if (errors.length) console.log(`Page errors: ${errors.join(' / ')}`);
   if (missed.length || errors.length) { console.log(`FAIL missed: ${missed.join(', ') || 'none'}`); process.exit(1); }

@@ -116,3 +116,8 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .small-head { margin: 4px 0; }
 .badge.update { background: #2f5d2f; border-color: #4f8f4f; color: #fff; cursor: pointer; }
 .badge.update:disabled { cursor: default; opacity: .85; }
+/* Game mode menu in the header: each mode is its own character. */
+.mode-pick { display: inline-flex; }
+#mode-select.badge { color: inherit; font: inherit; font-size: 12px; cursor: pointer; padding: 2px 6px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.settings .subhead { margin: 10px 0 4px; }

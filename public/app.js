@@ -59,7 +59,10 @@ async function loadModeData() {
 
 function renderHeader() {
   const s = app.state;
-  $('#mode-badge').textContent = MODE_LABEL[app.mode] || app.mode;
+  const sel = $('#mode-select');
+  if (sel.value !== app.mode) sel.value = app.mode;
+  const auto = app.settings.followGameMode && app.state.detectedMode;
+  sel.title = auto === app.mode ? `${MODE_LABEL[app.mode]}: the mode the game is in right now` : 'Each mode is its own character, with its own quests, level and prices';
   const rb = $('#raid-badge');
   if (s.raid && !s.raid.ended) {
     const name = mapName(s.currentMap) || s.mapNameId || 'raid';
@@ -161,10 +164,11 @@ async function showMap(normalizedName, force = false) {
   drawOverlays();
 }
 
+function profile(mode = app.mode) { return app.settings.profiles?.[mode] || {}; }
 function taskStatus(id) { return app.progress[id] || null; }
 function isAvailable(t) {
   if (taskStatus(t.id)) return false;
-  if ((t.minPlayerLevel || 0) > (app.settings.playerLevel || 1)) return false;
+  if ((t.minPlayerLevel || 0) > (profile().playerLevel || 1)) return false;
   return (t.taskRequirements || []).every(r => {
     const st = taskStatus(r.task?.id);
     const want = r.status || [];
@@ -361,6 +365,12 @@ $('#quest-list').addEventListener('click', async e => {
   }
 });
 
+// After a switch to another character: prices follow the mode.
+function onModeChanged() {
+  if ($('#flea-search').value.trim().length >= 2) runFleaSearch();
+  if (typeof renderOcrResults === 'function') renderOcrResults();
+}
+
 // ---------------------------------------------------------------- flea tab
 let fleaTimer = null, fleaSeq = 0;
 $('#flea-search').addEventListener('input', () => { clearTimeout(fleaTimer); fleaTimer = setTimeout(runFleaSearch, 250); });
@@ -409,6 +419,12 @@ function fillSettings() {
     if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
   }
   $('#follow-raid').checked = !!app.settings.followRaidMap;
+  fillProfile();
+}
+function fillProfile() {
+  const p = profile();
+  $('#profile-mode').textContent = MODE_LABEL[app.mode] || app.mode;
+  for (const el of document.querySelectorAll('#settings-form [data-profile]')) el.value = p[el.dataset.profile] ?? '';
 }
 function renderTrackerStatus() {
   const s = app.state;
@@ -421,11 +437,25 @@ async function saveSetting(patch) {
   const res = await api('/api/settings', { method: 'POST', body: JSON.stringify(patch) });
   const oldMode = app.mode;
   app.settings = res.settings;
-  app.mode = (app.settings.followGameMode && app.state.detectedMode) || app.settings.gameMode;
+  if (res.mode) app.mode = res.mode;
   if (oldMode !== app.mode) await loadModeData();
   renderHeader();
+  fillProfile();
   return res;
 }
+// Each mode is its own character. Picking one here switches everything to it.
+async function switchMode(mode) {
+  if (mode === app.mode) return;
+  const res = await api('/api/mode', { method: 'POST', body: JSON.stringify({ mode }) });
+  app.settings = res.settings;
+  app.mode = res.mode;
+  renderHeader();
+  fillProfile();
+  await loadModeData();
+  if (typeof onModeChanged === 'function') onModeChanged();
+  toast(`Switched to your ${MODE_LABEL[app.mode]} character.`);
+}
+$('#mode-select').addEventListener('change', e => switchMode(e.target.value).catch(err => { toast(`Couldn't switch: ${err.message}`, 'warn'); renderHeader(); }));
 $('#settings-form').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target;
@@ -434,6 +464,9 @@ $('#settings-form').addEventListener('submit', async e => {
     if (!el.name) continue;
     patch[el.name] = el.type === 'checkbox' ? el.checked : el.value;
   }
+  const mine = {};
+  for (const el of f.querySelectorAll('[data-profile]')) mine[el.dataset.profile] = el.value;
+  patch.profiles = { [app.mode]: mine };
   const res = await saveSetting(patch);
   $('#settings-saved').textContent = res.restartNeeded ? 'Saved. Restart the app for phone access to change.' : 'Saved.';
   if (res.hotkey && typeof renderCaptureHint === 'function') { app.state.capture = { ...(app.state.capture || {}), hotkey: res.hotkey }; renderCaptureHint(); }
@@ -462,7 +495,11 @@ function connectEvents() {
   es.addEventListener('state', e => {
     const prev = app.state;
     app.state = JSON.parse(e.data);
-    if (app.state.mode && app.state.mode !== app.mode) { app.mode = app.state.mode; loadModeData(); }
+    if (app.state.mode && app.state.mode !== app.mode) {
+      app.mode = app.state.mode;
+      fillProfile();
+      loadModeData().then(() => { if (typeof onModeChanged === 'function') onModeChanged(); });
+    }
     renderHeader();
     renderTrackerStatus();
     if (typeof renderCaptureHint === 'function') renderCaptureHint();

@@ -4,7 +4,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { Settings } = require('./lib/settings');
+const { Settings, VALID_MODES } = require('./lib/settings');
 const { Progress } = require('./lib/progress');
 const { TarkovDev, apiMode } = require('./lib/tarkovdev');
 const { analyzeItem, searchItems } = require('./lib/flea');
@@ -29,7 +29,8 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   capturer = capturer || makeCapturer(settings, log);
   updater = updater || new Updater({ current: VERSION, log });
   const state = {
-    detectedMode: null,
+    detectedMode: null, // what the game's log says this session is
+    modeOverride: null, // a mode picked by hand in the header, until the game reports a different one
     currentMap: null, // tarkov.dev normalizedName
     mapNameId: null,
     raid: null, // { raidId, startedAt, live, ended }
@@ -41,7 +42,10 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   };
   const clients = new Set();
 
-  const effectiveMode = () => (settings.get('followGameMode') && state.detectedMode) ? state.detectedMode : settings.get('gameMode');
+  const effectiveMode = () => state.modeOverride
+    || ((settings.get('followGameMode') && state.detectedMode) ? state.detectedMode : settings.get('gameMode'));
+  // Quest changes from the game's log belong to the mode that session runs in, whatever is on screen.
+  const logMode = () => state.detectedMode || effectiveMode();
 
   function broadcast(type, data) {
     const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -62,7 +66,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   }
 
   async function findTask(ev) {
-    const { data: tasks } = await td.getTasks(effectiveMode());
+    const { data: tasks } = await td.getTasks(logMode());
     return tasks.find(t => t.id === ev.taskId)
       || tasks.find(t => [t.startMessageId, t.successMessageId, t.failMessageId].includes(ev.taskId))
       || null;
@@ -73,8 +77,11 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       switch (ev.type) {
         case 'sessionMode':
           if (ev.mode && ev.mode !== state.detectedMode) {
+            const before = effectiveMode();
             state.detectedMode = ev.mode;
-            if (!ev.replay) note(`Game mode: ${modeLabel(ev.mode)}`);
+            // The game moved to another mode, so a hand pick from before no longer applies.
+            if (!ev.replay && state.modeOverride && state.modeOverride !== ev.mode) state.modeOverride = null;
+            if (!ev.replay) note(effectiveMode() !== before ? `Switched to your ${modeLabel(ev.mode)} character` : `Game mode: ${modeLabel(ev.mode)}`);
           }
           break;
         case 'raidStart': {
@@ -100,9 +107,10 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           const task = await findTask(ev).catch(() => null);
           if (!task) break;
           const status = { started: 'active', finished: 'done', failed: 'failed' }[ev.status];
-          const changed = progress.applyLogEvent(effectiveMode(), task.id, status);
+          const mode = logMode();
+          const changed = progress.applyLogEvent(mode, task.id, status);
           if (changed) {
-            broadcast('progress', { mode: effectiveMode(), tasks: progress.get(effectiveMode()) });
+            broadcast('progress', { mode, tasks: progress.get(mode) });
             if (!ev.replay) note(`${{ active: 'Quest started', done: 'Quest completed', failed: 'Quest failed' }[status]}: ${task.name}`, status === 'failed' ? 'warn' : 'good');
           }
           break;
@@ -265,6 +273,15 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     }
     if (p === '/api/bootstrap') return json(res, { settings: settings.all(), state: publicState(), version: VERSION, update: updater.get() });
     if (p === '/api/version') return json(res, { version: VERSION });
+    if (p === '/api/mode' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!VALID_MODES.includes(body.mode)) return json(res, { error: 'unknown mode' }, 400);
+      settings.update({ gameMode: body.mode });
+      // Picked by hand: stays until the game's log reports a different mode.
+      state.modeOverride = (settings.get('followGameMode') && state.detectedMode && state.detectedMode !== body.mode) ? body.mode : null;
+      broadcast('state', publicState());
+      return json(res, { mode: effectiveMode(), settings: settings.all() });
+    }
     if (p === '/api/maps') {
       const [maps, meta] = await Promise.all([td.getMaps(modeParam), td.getMapsMeta()]);
       return json(res, { maps: maps.data, meta: meta.data, stale: maps.stale || meta.stale, fetchedAt: maps.fetchedAt });
@@ -366,7 +383,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     if (p === '/api/flea/search') {
       const data = await td.getItems(modeParam);
       const results = searchItems(data.data.items, url.searchParams.get('q'), 40)
-        .map(item => ({ item, analysis: analyzeItem(item, data.data.flea, settings.all()) }));
+        .map(item => ({ item, analysis: analyzeItem(item, data.data.flea, settings.profile(modeParam)) }));
       return json(res, { mode: data.mode, requestedMode: modeParam, results, flea: data.data.flea, source: data.data.source, error: data.error || null, stale: data.stale, fetchedAt: data.fetchedAt });
     }
     if (p === '/api/settings') {
@@ -377,7 +394,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         let hotkey = capturer.hotkey;
         if (before.captureHotkey !== after.captureHotkey || before.captureScreen !== after.captureScreen) hotkey = await configureCapture();
         broadcast('state', publicState());
-        return json(res, { settings: after, hotkey, restartNeeded: before.lanAccess !== after.lanAccess || before.port !== after.port });
+        return json(res, { settings: after, mode: effectiveMode(), hotkey, restartNeeded: before.lanAccess !== after.lanAccess || before.port !== after.port });
       }
       return json(res, settings.all());
     }
