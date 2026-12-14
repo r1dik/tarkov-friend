@@ -438,12 +438,12 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       const picks = (Array.isArray(body.items) ? body.items : []).slice(0, 500).filter(x => x && typeof x.id === 'string');
       const idx = loot.needsIndex(tasks?.data || [], progress.get(mode), hideout?.data || []);
       const results = loot.withNeeds(stash.value(data.data.items, data.data.flea, settings.profile(mode), picks), data.data.items, idx);
-      let popup = null;
+      let popup = null, popupWindow = null;
       const at = body.popupAt;
       if (at && Number.isFinite(at.x) && Number.isFinite(at.y) && results[0] && settings.get('lootPopup') && capturer.supported) {
-        popup = await capturer.popup(at.x, at.y, loot.popupText(results[0]), 4000).then(() => 'shown', err => `failed: ${err.message}`);
+        popup = await capturer.popup(at.x, at.y, loot.popupText(results[0]), 4000).then(r => { popupWindow = r?.handle || null; return r?.visible === false ? 'made but not showing' : 'shown'; }, err => `failed: ${err.message}`);
       }
-      return json(res, { mode, pricesFrom: data.mode, results, hideoutKnown: !!hideout, questsKnown: !!tasks, popup, flea: data.data.flea, error: data.error || null, fetchedAt: data.fetchedAt });
+      return json(res, { mode, pricesFrom: data.mode, results, hideoutKnown: !!hideout, questsKnown: !!tasks, popup, popupWindow, flea: data.data.flea, error: data.error || null, fetchedAt: data.fetchedAt });
     }
     if (p === '/api/settings') {
       if (req.method === 'POST') {

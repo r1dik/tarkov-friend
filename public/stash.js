@@ -470,7 +470,16 @@ function textStrip(canvas, x, y, w, h, opts = {}) {
   // Text that starts on the left (a tooltip) is followed the other way.
   let right = c.width - 1, left = 0, gap = 0;
   const maxGap = ih * (opts.fromLeft ? 0.6 : 0.45);
-  if (opts.fromLeft) {
+  if (opts.fromLeft && opts.widest) {
+    // Runs of text split by wide gaps: keep the one with the most ink (a line of text, not a speck).
+    let best = null, cur = null;
+    for (let xx = 0; xx <= c.width; xx++) {
+      const on = xx < c.width && colInk[xx] > 0;
+      if (on) { if (!cur) cur = { l: xx, r: xx, ink: 0 }; cur.r = xx; cur.ink += colInk[xx]; gap = 0; continue; }
+      if (cur && (++gap > maxGap || xx === c.width)) { if (!best || cur.ink > best.ink) best = cur; cur = null; gap = 0; }
+    }
+    if (best) { left = best.l; right = best.r; } else { left = 0; right = 0; }
+  } else if (opts.fromLeft) {
     while (left < c.width - 1 && colInk[left] === 0) left++;
     right = left;
     for (let xx = left; xx < c.width; xx++) {

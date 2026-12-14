@@ -277,12 +277,110 @@ function findLootItems(a, L) {
   // Bigger pieces first; a smaller piece only adds items where nothing was found yet.
   for (const r of regions) {
     for (const f of findItems({ ...a, gx: r.gx, gy: r.gy }, { maxThr: 14 })) {
-      if (f.framed < 0.5) continue; // not drawn like an item: other game UI
+      if (f.framed < 0.5 || f.filled === false) continue; // not drawn like an item (other game UI), or empty cells
       if (found.some(o => overlap(o, f) > 0.3 * Math.min(o.pw * o.ph, f.pw * f.ph))) continue;
       found.push(snapItem(a, f, L));
     }
   }
+  fillGaps(a, regions, found, L);
+  growItems(a, found, L);
+  refitItems(a, found, L);
   return { regions, found };
+}
+
+// Grid cells with something in them that no item covers yet: look for a framed item there on its own.
+function fillGaps(a, regions, found, L) {
+  const inside = (o, x, y) => x >= o.x && x < o.x + o.pw && y >= o.y && y < o.y + o.ph;
+  const overlap = (p, q) => Math.max(0, Math.min(p.x + p.pw, q.x + q.pw) - Math.max(p.x, q.x)) * Math.max(0, Math.min(p.y + p.ph, q.y + q.ph) - Math.max(p.y, q.y));
+  const busy = (x0, y0, x1, y1) => {
+    let n = 0, s = 0, s2 = 0;
+    for (let y = Math.round(y0); y < y1; y += 2) for (let x = Math.round(x0); x < x1; x += 2) { const v = a.g[y * a.W + x]; s += v; s2 += v * v; n++; }
+    return n && Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)) > 10;
+  };
+  let tries = 0;
+  for (const r of regions) {
+    const xs = r.gx.lines, ys = r.gy.lines;
+    for (let j = 0; j + 1 < ys.length; j++) for (let i = 0; i + 1 < xs.length; i++) {
+      const cx = (xs[i] + xs[i + 1]) / 2, cy = (ys[j] + ys[j + 1]) / 2;
+      if (found.some(o => inside(o, cx, cy))) continue;
+      if (!busy(xs[i] + L * 0.15, ys[j] + L * 0.15, xs[i + 1] - L * 0.15, ys[j + 1] - L * 0.15)) continue;
+      if (++tries > 40) return;
+      const f = itemAround(a, { x: cx, y: cy }, L);
+      if (!f) continue;
+      const pad = L * 0.15;
+      const sides = [edgeStrength(a, true, f.y, f.x + pad, f.x + f.pw - pad), edgeStrength(a, true, f.y + f.ph, f.x + pad, f.x + f.pw - pad),
+        edgeStrength(a, false, f.x, f.y + pad, f.y + f.ph - pad), edgeStrength(a, false, f.x + f.pw, f.y + pad, f.y + f.ph - pad)];
+      if (Math.min(...sides) < 15) continue;
+      if (found.some(o => overlap(o, f) > 0.1 * Math.min(o.pw * o.ph, f.pw * f.ph))) continue;
+      found.push(snapItem(a, f, L));
+    }
+  }
+}
+
+// An item with a side much fainter than its others was likely cut wrong (a grid read from too few
+// lines): take the strongest frame around its middle instead, if that one is clearly better drawn.
+function refitItems(a, found, L) {
+  const pad = L * 0.15;
+  const sides = f => [edgeStrength(a, true, f.y, f.x + pad, f.x + f.pw - pad), edgeStrength(a, true, f.y + f.ph, f.x + pad, f.x + f.pw - pad),
+    edgeStrength(a, false, f.x, f.y + pad, f.y + f.ph - pad), edgeStrength(a, false, f.x + f.pw, f.y + pad, f.y + f.ph - pad)];
+  const overlap = (p, q) => Math.max(0, Math.min(p.x + p.pw, q.x + q.pw) - Math.max(p.x, q.x)) * Math.max(0, Math.min(p.y + p.ph, q.y + q.ph) - Math.max(p.y, q.y));
+  for (let k = 0; k < found.length; k++) {
+    const f = found[k], e = sides(f);
+    if (Math.min(...e) >= Math.max(...e) * 0.4) continue;
+    const g = itemAround(a, { x: f.x + f.pw / 2, y: f.y + f.ph / 2 }, L);
+    if (!g || Math.min(...sides(g)) < Math.min(...e) * 1.5) continue;
+    if (found.some(o => o !== f && overlap(o, g) > 0.25 * Math.min(o.pw * o.ph, g.pw * g.ph))) continue;
+    found[k] = snapItem(a, { ...f, ...g, framed: Math.max(f.framed || 0, g.framed) }, L);
+  }
+}
+
+// How strongly a line is drawn: the mean contrast along it, at its best spot within two pixels.
+function edgeStrength(a, horiz, at, from, to) {
+  let best = 0;
+  for (let d = -2; d <= 2; d++) {
+    const q = Math.round(at) + d;
+    if (horiz ? q < 2 || q >= a.H - 2 : q < 2 || q >= a.W - 2) continue;
+    let s = 0, n = 0;
+    const lo = Math.max(2, Math.round(from)), hi = Math.min(horiz ? a.W - 2 : a.H - 2, Math.round(to));
+    for (let k = lo; k < hi; k++) { s += horiz ? a.ry[q * a.W + k] : a.rx[k * a.W + q]; n++; }
+    if (n && s / n > best) best = s / n;
+  }
+  return best;
+}
+
+// Some item pictures show faint cell lines inside them, which can cut a big item into a smaller one.
+// Where an item's bottom or right side is much fainter than the rest of its frame, and its strong
+// sides carry on to a strong line a whole number of cells further, the item is that much bigger.
+function growItems(a, found, L) {
+  const pad = L * 0.15;
+  for (const f of found) {
+    for (let round = 0; round < 2; round++) {
+      const frame = Math.max(edgeStrength(a, true, f.y, f.x + pad, f.x + f.pw - pad), edgeStrength(a, false, f.x, f.y + pad, f.y + f.ph - pad));
+      if (frame < 20) break;
+      let grew = false;
+      for (const down of [true, false]) {
+        const edge = down ? edgeStrength(a, true, f.y + f.ph, f.x + pad, f.x + f.pw - pad) : edgeStrength(a, false, f.x + f.pw, f.y + pad, f.y + f.ph - pad);
+        if (edge >= frame * 0.45) continue;
+        for (let k = 1; k <= 3; k++) {
+          const g = down ? { x: f.x, y: f.y, pw: f.pw, ph: f.ph + k * L } : { x: f.x, y: f.y, pw: f.pw + k * L, ph: f.ph };
+          if (g.x + g.pw > a.W - 2 || g.y + g.ph > a.H - 2) break;
+          const sideA = down ? edgeStrength(a, false, g.x, f.y + f.ph, g.y + g.ph - pad) : edgeStrength(a, true, g.y, f.x + f.pw, g.x + g.pw - pad);
+          const sideB = down ? edgeStrength(a, false, g.x + g.pw, f.y + f.ph, g.y + g.ph - pad) : edgeStrength(a, true, g.y + g.ph, f.x + f.pw, g.x + g.pw - pad);
+          if (sideA < frame * 0.6 || sideB < frame * 0.6) break;
+          const end = down ? edgeStrength(a, true, g.y + g.ph, g.x + pad, g.x + g.pw - pad) : edgeStrength(a, false, g.x + g.pw, g.y + pad, g.y + g.ph - pad);
+          if (end < frame * 0.6) continue;
+          // Pieces found inside the new area were parts of this item.
+          const inside = o => o !== f && o.x >= g.x - 4 && o.y >= g.y - 4 && o.x + o.pw <= g.x + g.pw + 4 && o.y + o.ph <= g.y + g.ph + 4;
+          for (let i = found.length - 1; i >= 0; i--) if (inside(found[i])) found[i].gone = true;
+          if (down) { f.ph = g.ph; f.h += k; } else { f.pw = g.pw; f.w += k; }
+          grew = true;
+          break;
+        }
+      }
+      if (!grew) break;
+    }
+  }
+  for (let i = found.length - 1; i >= 0; i--) if (found[i].gone) found.splice(i, 1);
 }
 
 // The item under the pointer found on its own: the nearest drawn frame around the pointer whose
@@ -294,14 +392,17 @@ function itemAround(a, cur, L) {
     const v = [];
     for (let q = lo; q <= hi; q++) v.push(score(q));
     const out = [];
-    for (let k = 0; k < v.length; k++) if (v[k] >= 0.8 && (k === 0 || v[k] >= v[k - 1]) && (k === v.length - 1 || v[k] > v[k + 1])) out.push(lo + k);
+    for (let k = 0; k < v.length; k++) if (v[k] >= 12 && (k === 0 || v[k] >= v[k - 1]) && (k === v.length - 1 || v[k] > v[k + 1])) out.push(lo + k);
     return out;
   };
+  // Contrast along a short piece of line through the pointer: sharpest at a line's middle pixel.
+  const vStr = (x, y0, y1) => { let t = 0; for (let y = y0; y < y1; y++) t += a.rx[y * a.W + x]; return t / Math.max(1, y1 - y0); };
+  const hStr = (y, x0, x1) => { let t = 0; const r = y * a.W; for (let x = x0; x < x1; x++) t += a.ry[r + x]; return t / Math.max(1, x1 - x0); };
   const xl = Math.max(1, cx - reach), xr = Math.min(a.W - 2, cx + reach), yt = Math.max(1, cy - reach), yb = Math.min(a.H - 2, cy + reach);
   const ya = Math.max(0, cy - band), yz = Math.min(a.H, cy + band), xa = Math.max(0, cx - band), xz = Math.min(a.W, cx + band);
-  const vx = peaks(xl, xr, x => vLine(a, x, ya, yz)), hy = peaks(yt, yb, y => hLine(a, y, xa, xz));
-  const lefts = vx.filter(x => x <= cx).reverse().slice(0, 6), rights = vx.filter(x => x > cx).slice(0, 6);
-  const tops = hy.filter(y => y <= cy).reverse().slice(0, 6), bottoms = hy.filter(y => y > cy).slice(0, 6);
+  const vx = peaks(xl, xr, x => (vLine(a, x, ya, yz) >= 0.8 ? vStr(x, ya, yz) : 0)), hy = peaks(yt, yb, y => (hLine(a, y, xa, xz) >= 0.8 ? hStr(y, xa, xz) : 0));
+  const lefts = vx.filter(x => x <= cx).reverse().slice(0, 14), rights = vx.filter(x => x > cx).slice(0, 14);
+  const tops = hy.filter(y => y <= cy).reverse().slice(0, 14), bottoms = hy.filter(y => y > cy).slice(0, 14);
   const tol = Math.max(3, L * 0.06);
   const spans = (lo, hi) => { const out = []; for (const p of lo) for (const q of hi) { const n = Math.round((q - p) / L); if (n >= 1 && n <= 10 && Math.abs(q - p - n * L) <= tol) out.push({ p, q, n }); } return out; };
   const cand = [];
@@ -311,8 +412,13 @@ function itemAround(a, cur, L) {
     if (cover >= 0.6) cand.push({ x: sx.p, y: sy.p, pw: sx.q - sx.p, ph: sy.q - sy.p, w: sx.n, h: sy.n, cover });
   }
   if (!cand.length) return null;
-  cand.sort((p, q) => p.pw * p.ph - q.pw * q.ph);
-  const c = cand[0];
+  // An item's own frame is drawn brighter than the grid's lines and the faint lines inside some
+  // item pictures: take the box whose weakest side is strongest, the smaller one when it's close.
+  const pad = L * 0.15;
+  for (const c of cand) c.edge = Math.min(edgeStrength(a, true, c.y, c.x + pad, c.x + c.pw - pad), edgeStrength(a, true, c.y + c.ph, c.x + pad, c.x + c.pw - pad),
+    edgeStrength(a, false, c.x, c.y + pad, c.y + c.ph - pad), edgeStrength(a, false, c.x + c.pw, c.y + pad, c.y + c.ph - pad));
+  const top = Math.max(...cand.map(c => c.edge));
+  const c = cand.filter(c => c.edge >= top * 0.85).sort((p, q) => p.pw * p.ph - q.pw * q.ph)[0];
   return { i: 0, j: 0, w: c.w, h: c.h, x: c.x, y: c.y, pw: c.pw, ph: c.ph, filled: true, framed: c.cover, cell: L };
 }
 
@@ -362,34 +468,41 @@ async function readStackCount(a, f, worker) {
 // text just below and to the right of it and match it against full item names.
 async function readTooltip(a, cur, L, worker) {
   const x0 = Math.max(0, Math.round(cur.x + 2)), x1 = Math.min(a.W, Math.round(cur.x + 10 * L));
-  const y0 = Math.max(0, Math.round(cur.y - 0.2 * L)), y1 = Math.min(a.H, Math.round(cur.y + 1.6 * L));
+  const y0 = Math.max(0, Math.round(cur.y - 0.3 * L)), y1 = Math.min(a.H, Math.round(cur.y + 1.6 * L));
   if (x1 - x0 < L || y1 - y0 < L * 0.3) return null;
   const light = (x, y) => { const q = (y * a.W + x) * 4, mx = Math.max(a.px[q], a.px[q + 1], a.px[q + 2]); return mx > 150 && mx - Math.min(a.px[q], a.px[q + 1], a.px[q + 2]) < 55; };
   const rows = [];
   for (let y = y0; y < y1; y++) { let n = 0; for (let x = x0; x < x1; x++) if (light(x, y)) n++; rows.push(n); }
-  // The first run of rows with text, about one line tall.
-  let r0 = -1, r1 = -1;
-  for (let k = 0; k < rows.length; k++) {
-    if (rows[k] >= 3) { if (r0 < 0) r0 = k; r1 = k; } else if (r0 >= 0 && k - r1 > 2) {
-      if (r1 - r0 >= L * 0.08 && r1 - r0 <= L * 0.6) break;
-      r0 = -1; r1 = -1;
+  // Runs of rows with light pixels about one line of text tall; the tooltip's is the widest.
+  const bands = [];
+  let r0 = -1, r1 = -1, ink = 0;
+  for (let k = 0; k <= rows.length; k++) {
+    if (k < rows.length && rows[k] >= 3) { if (r0 < 0) { r0 = k; ink = 0; } r1 = k; ink += rows[k]; continue; }
+    if (r0 >= 0 && (k === rows.length || k - r1 > 2)) {
+      if (r1 - r0 >= L * 0.08 && r1 - r0 <= L * 0.6) bands.push({ r0, r1, ink });
+      r0 = -1;
     }
   }
-  if (r0 < 0 || r1 - r0 < L * 0.08 || r1 - r0 > L * 0.6) return null;
-  const sy = y0 + r0 - 3, sh = r1 - r0 + 7;
-  const strip = textStrip(a.canvas, x0, sy, x1 - x0, sh, { fromLeft: true });
-  if (strip.ink < 30) return null;
-  const text = (await worker.recognize(strip)).data.text.trim();
-  const t = normName(text);
-  if (t.length < 4) return { text, item: null, sim: 0 };
-  let best = null, bestSim = 0;
-  for (const it of stashUi.catalog) {
-    const n = normName(it.name);
-    if (Math.abs(n.length - t.length) > Math.max(4, t.length * 0.4)) continue;
-    const sim = textSim(n, t);
-    if (sim > bestSim) { bestSim = sim; best = it; }
+  bands.sort((p, q) => q.ink - p.ink);
+  let best = null;
+  for (const band of bands.slice(0, 3)) {
+    const sy = y0 + band.r0 - 3, sh = band.r1 - band.r0 + 7;
+    const strip = textStrip(a.canvas, x0, sy, x1 - x0, sh, { fromLeft: true, widest: true });
+    if (strip.ink < 30) continue;
+    const text = (await worker.recognize(strip)).data.text.trim();
+    const t = normName(text);
+    if (t.length < 4) continue;
+    let item = null, sim = 0;
+    for (const it of stashUi.catalog) {
+      const n = normName(it.name);
+      if (Math.abs(n.length - t.length) > Math.max(4, t.length * 0.4)) continue;
+      const v = textSim(n, t);
+      if (v > sim) { sim = v; item = it; }
+    }
+    if (!best || sim > best.sim) best = { text, item, sim };
+    if (sim >= 0.9) break;
   }
-  return { text, item: best, sim: bestSim };
+  return best;
 }
 
 // ------------------------------------------------------------ the item under the mouse
@@ -413,8 +526,8 @@ async function lootCheck(img, info) {
   const tip = await readTooltip(a, cur, L, worker).catch(() => null);
   if (tip?.item && tip.sim >= 0.8) {
     const fits = !f || (tip.item.w === f.w && tip.item.h === f.h) || (tip.item.w === f.h && tip.item.h === f.w);
-    if (fits && (!named || named.id !== tip.item.id)) named = { id: tip.item.id, sure: tip.sim >= 0.9, why: f ? 'Named from the tooltip.' : 'Named from the tooltip only.' };
-    else if (named && named.id === tip.item.id) { named.sure = true; named.why = ''; }
+    if (named && named.id === tip.item.id) { named.sure = true; named.why = ''; }
+    else if (fits || !named?.sure || tip.sim >= 0.95) named = { id: tip.item.id, sure: tip.sim >= 0.9 && (fits || !named?.sure), why: fits ? 'Named from the tooltip.' : "Named from the tooltip; the item's outline didn't match its size." };
   }
   const crop = f ? cropOf(a.canvas, f) : null;
   if (!named?.id) {
@@ -458,11 +571,12 @@ async function lootScan(img, info) {
   const worker = await getStashWorker();
   const rows = [];
   const textUntil = performance.now() + SCAN_TEXT_BUDGET_MS;
+  const dropped = [];
   for (const f of found) {
     const n = await nameItem(a, f, { worker, allowText: performance.now() < textUntil });
     if (!n.id) continue;
     // A weak match is likely not an item at all (a gear slot, a picture on a poster): leave it out.
-    if (!n.sure && n.d != null && n.d > 0.09) continue;
+    if (!n.sure && n.d != null && n.d > 0.09) { dropped.push({ f, id: n.id, d: n.d }); continue; }
     rows.push({ f, ...n, count: n.count || 1 });
   }
   for (const r of rows) {
@@ -472,7 +586,7 @@ async function lootScan(img, info) {
   const res = rows.length ? await api('/api/loot/value', { method: 'POST', body: JSON.stringify({ mode: app.mode, items: rows.map(r => ({ id: r.id, count: r.count })) }) }) : { results: [] };
   rows.forEach((r, k) => { r.price = res.results[k]; r.crop = cropOf(a.canvas, r.f); });
   rows.sort((p, q) => (q.price?.perSlot || 0) - (p.price?.perSlot || 0));
-  lootUi.scan = { at: Date.now(), rows, grids: regions.length, ms: performance.now() - t0, findMs: tFind - t0, W: a.W, H: a.H, hideoutKnown: res.hideoutKnown };
+  lootUi.scan = { at: Date.now(), rows, dropped, found: found.length, grids: regions.length, ms: performance.now() - t0, findMs: tFind - t0, W: a.W, H: a.H, hideoutKnown: res.hideoutKnown };
   setLootStatus(rows.length
     ? `Found ${rows.length} item${rows.length === 1 ? '' : 's'} in ${regions.length} grid${regions.length === 1 ? '' : 's'} in ${(lootUi.scan.ms / 1000).toFixed(1)} s.`
     : "I didn't find any items on that screen. Open the backpack or container so its grid shows, and keep menus off it.");

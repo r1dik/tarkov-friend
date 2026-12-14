@@ -121,34 +121,39 @@ const puppeteer = require('puppeteer-core');
       const scan = { found: S.rows.length, grids: S.grids, ms: scanMs, findMs: S.findMs, right: 0, rightSure: 0, wrongSure: 0, missed: [], wrong: [], extra: 0, ranking: S.rows.slice(0, 5).map(r => `${r.price?.shortName} ${r.price?.perSlot}`) };
       for (const p of placed) {
         const g = S.rows.find(r => Math.abs(r.f.x - p.x) < cell / 3 && Math.abs(r.f.y - p.y) < cell / 3);
-        if (!g) { scan.missed.push(`${p.shortName} ${p.w}x${p.h} in ${p.grid}`); continue; }
+        if (!g) {
+          const dr = S.dropped.find(r => Math.abs(r.f.x - p.x) < cell / 3 && Math.abs(r.f.y - p.y) < cell / 3);
+          const why = dr ? `box ${dr.f.w}x${dr.f.h} found, best match ${stashUi.byId.get(dr.id)?.shortName} too far off (${dr.d.toFixed(3)})` : 'no box found';
+          scan.missed.push(`${p.shortName} ${p.w}x${p.h}${p.rot ? ' turned' : ''} in ${p.grid}: ${why}`);
+          continue;
+        }
         if (g.id === p.id) { scan.right++; if (g.sure) scan.rightSure++; } else { if (g.sure) scan.wrongSure++; scan.wrong.push(`${p.shortName} read as ${stashUi.byId.get(g.id)?.shortName}${g.sure ? ' (SURE)' : ''}`); }
       }
       scan.extra = S.rows.filter(r => !placed.some(p => Math.abs(r.f.x - p.x) < cell / 3 && Math.abs(r.f.y - p.y) < cell / 3)).length;
 
       // ---- single items under the mouse, the way the check hotkey sees them
-      const crop = (cx, cy, withTip, p) => {
-        const w = Math.round(cell * 14), h = Math.round(cell * 8);
-        const left = Math.max(0, Math.min(W - w, cx - Math.floor(w / 2))), top = Math.max(0, Math.min(H - h, cy - Math.floor(h / 2)));
+      // The check hotkey takes the whole monitor the pointer is on, with the game's name tooltip
+      // drawn next to the pointer when the pointer has rested on an item.
+      const withPointer = (cx, cy, withTip, p) => {
         const k = document.createElement('canvas');
-        k.width = w; k.height = h;
+        k.width = W; k.height = H;
         const kx = k.getContext('2d');
-        kx.drawImage(c, left, top, w, h, 0, 0, w, h);
-        if (withTip) { // a name tooltip next to the pointer
+        kx.drawImage(c, 0, 0);
+        if (withTip) {
           kx.font = `${Math.round(cell * 0.21)}px Arial`;
           const tw = kx.measureText(p.name).width + 16, th = Math.round(cell * 0.36);
-          const tx = cx - left + 14, ty = cy - top + 18;
+          const tx = cx + 14, ty = cy + 18;
           kx.fillStyle = 'rgba(16,17,18,.95)'; kx.fillRect(tx, ty, tw, th);
           kx.strokeStyle = '#4a4d50'; kx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, th - 1);
           kx.fillStyle = '#d8d8d8'; kx.textBaseline = 'middle'; kx.fillText(p.name, tx + 8, ty + th / 2);
         }
-        return { url: k.toDataURL('image/png'), cursor: { x: cx - left, y: cy - top } };
+        return { url: k.toDataURL('image/jpeg', 0.9), cursor: { x: cx, y: cy } };
       };
       const hover = { tries: 0, right: 0, rightSure: 0, wrongSure: 0, none: 0, ms: [], notes: [] };
       for (const [k, p] of placed.filter((_, i) => i % 2 === 0).slice(0, 14).entries()) {
         const withTip = k % 2 === 0;
         const cx = Math.round(p.x + p.w * cell * (0.3 + 0.4 * rnd())), cy = Math.round(p.y + p.h * cell * (0.3 + 0.4 * rnd()));
-        const { url, cursor } = crop(cx, cy, withTip, p);
+        const { url, cursor } = withPointer(cx, cy, withTip, p);
         const img = await load(url);
         const t1 = performance.now();
         await lootCheck(img, { cursor, screenSize: `${W}x${H}` });
