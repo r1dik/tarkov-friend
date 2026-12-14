@@ -125,7 +125,8 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .settings .subhead { margin: 10px 0 4px; }
 /* Stash value */
 .toolbar #stash-toggle { margin-left: auto; }
-.stash-panel { margin: 0 0 12px; }
+.import-panel.stash-panel { display: block; margin: 0 12px 12px; }
+.import-panel.stash-panel[hidden] { display: none; }
 .stash-total { font-size: 28px; font-weight: 600; color: var(--good); margin-top: 8px; }
 #stash-preview { display: block; max-width: 100%; margin: 10px 0; border: 1px solid var(--line); border-radius: 6px; }
 #stash-preview[hidden] { display: none; }

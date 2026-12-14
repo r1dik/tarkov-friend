@@ -13,7 +13,7 @@ const puppeteer = require('puppeteer-core');
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  page.on('console', m => { if (m.type() === 'error' && !/Estimating resolution|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  page.on('console', m => { if (m.type() === 'error' && !/Estimating resolution|Failed to load resource|Total count=|Bottom=|Really=/.test(m.text())) errors.push(m.text()); });
   await page.setViewport({ width: 1600, height: 1000 });
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof app !== 'undefined' && app.tasks && app.tasks.length > 100, { timeout: 90000 });
@@ -73,7 +73,8 @@ const puppeteer = require('puppeteer-core');
       for (let j = 0; j <= rows; j++) x.fillRect(sx, sy + j * cell, cols * cell + 1, 1);
       const load = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = src; });
       for (const p of placed) {
-        const im = await load(`/api/stash/icon?id=${p.id}`);
+        let im;
+        try { im = await load(`/api/stash/icon?id=${p.id}`); } catch { p.skip = true; continue; }
         const px = sx + p.i * cell, py = sy + p.j * cell, pw = p.w * cell, ph = p.h * cell;
         x.save();
         if (p.rot) { x.translate(px + pw, py); x.rotate(Math.PI / 2); x.drawImage(im, 0, 0, ph, pw); }
@@ -90,16 +91,18 @@ const puppeteer = require('puppeteer-core');
           x.fillText(String(p.count), px + pw - 4, py + ph - 3); x.textAlign = 'left'; x.textBaseline = 'alphabetic';
         }
       }
+      for (let k = placed.length - 1; k >= 0; k--) if (placed[k].skip) placed.splice(k, 1);
       const img = await load(c.toDataURL('image/jpeg', 0.9));
       // ---- read it
-      stashUi.rows = []; stashUi.pictures = [];
+      stashUi.rows = []; stashUi.pictures = []; stashUi.strips = []; window.__stashDebug = true;
       const tRead = performance.now();
       await readStashPictures([img]);
       while (stashUi.busy) await new Promise(r => setTimeout(r, 200));
       const readMs = performance.now() - tRead;
       const got = stashUi.rows.map(r => ({ i: r.rect.i, j: r.rect.j, w: r.rect.w, h: r.rect.h, id: r.id, sure: r.sure, read: r.read, count: r.count, debug: r.debug, why: r.why, total: r.price?.total || 0 }));
       const gx = stashUi.pictures[0]?.grid.gx;
-      return { placed, got, readMs, gridSize: gx ? gx.size : null, gridCols: gx ? gx.lines.length - 1 : 0, total: stashUi.total, status: $('#stash-status').textContent };
+      const strips = (stashUi.strips || []).slice(0, 8);
+      return { strips, placed, got, readMs, gridSize: gx ? gx.size : null, gridCols: gx ? gx.lines.length - 1 : 0, total: stashUi.total, status: $('#stash-status').textContent };
     }, cell, W, H, seed);
     const { placed, got } = res;
     let right = 0, rightSure = 0, wrongSure = 0, wrong = 0, countsRight = 0, counts = 0;
@@ -111,13 +114,16 @@ const puppeteer = require('puppeteer-core');
       const ok = g.id === p.id;
       if (ok) { right++; if (g.sure) rightSure++; } else { wrong++; if (g.sure) wrongSure++; }
       if (p.count > 1) { counts++; if (g.count === p.count) countsRight++; else lines.push(`  COUNT ${p.shortName}: read ${g.count}, is ${p.count}`); }
-      if (!ok || !g.sure) lines.push(`  ${ok ? 'right, unsure' : g.sure ? 'WRONG, sure' : 'wrong, flagged'}: ${p.shortName}${p.rot ? ' (on its side)' : ''} -> ${got.length && g.id ? g.id : 'none'} read "${g.read}" ${JSON.stringify(g.debug)} ${g.why}`);
+      const truth = g.debug?.ranks?.[p.id];
+      const dbg = g.debug ? { d: g.debug.d, sim: g.debug.sim, iconRank: g.debug.iconRank, iconMargin: g.debug.iconMargin, rightItemRank: truth ? truth[0] : 'over 400', rightItemD: truth ? truth[1] : null } : null;
+      if (!ok || !g.sure) lines.push(`  ${ok ? 'right, unsure' : g.sure ? 'WRONG, sure' : 'wrong, flagged'}: ${p.shortName}${p.rot ? ' (on its side)' : ''} read "${g.read}" ${JSON.stringify(dbg)} ${g.why}`);
     }
     const extra = got.filter(g => !placed.some(p => p.i === g.i && p.j === g.j)).length;
     console.log(`Stash ${W}x${H}, cell ${cell}px: grid found ${res.gridSize?.toFixed(2)}px x ${res.gridCols} columns; ${placed.length} items placed, ${got.length} found (${extra} not real items)`);
     console.log(`  identified right: ${right}/${placed.length} (${rightSure} of them marked sure); wrong: ${wrong} (${wrongSure} wrongly marked sure); stack counts right: ${countsRight}/${counts}; read in ${(res.readMs / 1000).toFixed(1)}s (${((Date.now() - t0) / 1000).toFixed(1)}s with drawing)`);
     console.log(`  total ₽${res.total}; status: ${res.status}`);
     console.log(lines.slice(0, 25).join('\n'));
+    if (seed === 1) res.strips.forEach((u, k) => console.log(`STRIP_${k} ${u.split(',')[1]}`));
     console.log(`  names read: ${got.slice(0, 12).map(g => JSON.stringify(g.read)).join(' ')}`);
     if (right < placed.length * 0.6 || wrongSure > Math.max(1, placed.length * 0.1)) failed = true;
   }

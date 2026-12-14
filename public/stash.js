@@ -328,15 +328,25 @@ function findItems(a) {
       en += rx[k] + ry[k];
     }
     const mean = s / n, sd = Math.sqrt(Math.max(0, s2 / n - mean * mean));
-    cell.push({ i, j, mean, busy: sd + 0.5 * (sat / n) + en / n });
+    // Every item shows its short name in light grey along its top edge; empty cells show nothing there.
+    let ink = 0, tn = 0;
+    for (let y = Math.round(ys[j] + 2); y < Math.round(ys[j] + L * 0.25); y++) for (let x = Math.round(xs[i] + 2); x < Math.round(xs[i + 1] - 2); x++) {
+      const q = (y * W + x) * 4, mx = Math.max(px[q], px[q + 1], px[q + 2]);
+      if (mx > 150 && mx - Math.min(px[q], px[q + 1], px[q + 2]) < 50) ink++;
+      tn++;
+    }
+    cell.push({ i, j, mean, busy: sd + 0.5 * (sat / n) + en / n, ink: ink / tn });
   }
   // Lines between neighbouring cells.
   const vEdge = (i, j) => lineCover(a, true, xs[i], ys[j] + L * 0.1, ys[j + 1] - L * 0.1); // left side of cell i
   const hEdge = (i, j) => lineCover(a, false, ys[j], xs[i] + L * 0.1, xs[i + 1] - L * 0.1); // top side of row j
   const LINE = 0.7;
   // Empty cells are the plain, dark ones; split the cells into two groups by how busy they look.
-  const busyVals = cell.map(c => c.busy);
-  const thr = Math.max(9, otsu(busyVals));
+  // Compare with the plainest cells, which are empty in any stash that has room left.
+  const busyVals = cell.map(c => c.busy).sort((p, q) => p - q);
+  const plain = busyVals[Math.floor(busyVals.length * 0.05)] || 0;
+  const thr = Math.max(6, plain * 2 + 4);
+  const filled = c => c.busy > thr || c.ink > 0.03;
   const parent = cell.map((_, k) => k);
   const find = k => (parent[k] === k ? k : (parent[k] = find(parent[k])));
   const id = (i, j) => j * nx + i;
@@ -349,7 +359,7 @@ function findItems(a) {
   for (const c of cell) { const r = find(id(c.i, c.j)); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(c); }
   const items = [];
   for (const cells of groups.values()) {
-    if (!cells.some(c => c.busy > thr)) continue; // empty stash cells
+    if (!cells.some(filled)) continue; // empty stash cells
     const i0 = Math.min(...cells.map(c => c.i)), i1 = Math.max(...cells.map(c => c.i));
     const j0 = Math.min(...cells.map(c => c.j)), j1 = Math.max(...cells.map(c => c.j));
     const w = i1 - i0 + 1, h = j1 - j0 + 1;
@@ -419,14 +429,18 @@ function textStrip(canvas, x, y, w, h) {
   const d = ctx.getImageData(0, 0, c.width, c.height);
   const p = d.data;
   // The game writes item names in light grey; keep only the bright, colourless pixels as text.
+  let inkCount = 0;
   for (let i = 0; i < p.length; i += 4) {
     const mx = Math.max(p[i], p[i + 1], p[i + 2]), mn = Math.min(p[i], p[i + 1], p[i + 2]);
     const inBorder = (i / 4) % c.width < pad || (i / 4) % c.width >= c.width - pad || i / 4 < pad * c.width || i / 4 >= (c.height - pad) * c.width;
     const ink = !inBorder && mx > 150 && mx - mn < 60;
+    if (ink) inkCount++;
     const v = ink ? Math.max(0, 255 - (mx - 120) * 2.5) : 255;
     p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255;
   }
   ctx.putImageData(d, 0, 0);
+  c.ink = inkCount;
+  if (window.__stashDebug) (stashUi.strips ||= []).push(c.toDataURL('image/png'));
   return c;
 }
 
@@ -501,19 +515,21 @@ async function identify(a, f, worker, picture) {
   let text = '';
   try {
     const strip = textStrip(canvas, f.x + 2, f.y + 1, f.pw - 4, nameH);
-    text = (await worker.recognize(strip)).data.text.trim();
+    if (strip.ink > 20) text = (await worker.recognize(strip)).data.text.trim();
   } catch { /* no text */ }
   const t = normName(text);
   for (const s of scored) {
     s.sim = t.length >= 2 ? textSim(normName(s.it.shortName), t) : 0;
-    s.score = (1 - s.d * 4) + 0.7 * s.sim;
+    // The picture decides; a name read cleanly (most letters right) adds to it.
+    s.score = -s.d * 10 + (s.sim >= 0.75 ? s.sim : 0);
   }
   scored.sort((p, q) => q.score - p.score);
   const best = scored[0];
   const byIcon = [...scored].sort((p, q) => p.d - q.d);
   const iconRank = best ? byIcon.indexOf(best) : -1;
   const margin = scored[1] ? best.score - scored[1].score : 1;
-  let sure = !!best && f.filled && f.framed >= 0.6 && ((best.sim >= 0.85 && iconRank <= 4) || (margin > 0.08 && best.d < 0.14) || (best.sim === 1 && margin > 0.05));
+  const iconMargin = byIcon[1] ? byIcon[1].d - byIcon[0].d : 1;
+  let sure = !!best && f.filled && f.framed >= 0.6 && ((best.sim >= 0.85 && iconRank <= 4) || (iconRank === 0 && iconMargin > 0.006 && best.d < 0.05));
   let why = !best ? 'No item of this size matched.' : !f.filled || f.framed < 0.6 ? "The item's outline wasn't clear." : sure ? '' : 'Picture and name only partly match.';
   // How many, for stacks of ammo and money: the number in the bottom right corner.
   let count = 1;
@@ -521,7 +537,7 @@ async function identify(a, f, worker, picture) {
     try {
       await worker.setParameters({ tessedit_char_whitelist: '0123456789' });
       const strip = textStrip(canvas, f.x + f.pw * 0.25, f.y + f.ph - L * 0.3, f.pw * 0.75 - 2, L * 0.28);
-      const digits = (await worker.recognize(strip)).data.text.replace(/\D/g, '');
+      const digits = strip.ink > 10 ? (await worker.recognize(strip)).data.text.replace(/\D/g, '') : '';
       if (digits) count = Number(digits);
       else { sure = false; why = why || "Couldn't read how many are in the stack."; }
     } catch { /* keep 1 */ } finally { await worker.setParameters({ tessedit_char_whitelist: '' }); }
@@ -533,7 +549,7 @@ async function identify(a, f, worker, picture) {
   return {
     key: stashUi.nextKey++, picture, rect: f, read: text, id: best?.it.id || null, count, sure, why,
     alternatives: scored.slice(0, 5).map(s => s.it.id), crop: crop.toDataURL('image/png'),
-    debug: best ? { d: +best.d.toFixed(3), sim: +best.sim.toFixed(2), margin: +margin.toFixed(3), iconRank } : null,
+    debug: best ? { d: +best.d.toFixed(3), sim: +best.sim.toFixed(2), margin: +margin.toFixed(3), iconRank, iconMargin: +iconMargin.toFixed(4), ranks: Object.fromEntries(byIcon.slice(0, 400).map((x, k) => [x.it.id, [k, +x.d.toFixed(4)]])) } : null,
   };
 }
 
