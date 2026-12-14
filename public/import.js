@@ -274,6 +274,8 @@ $('#capture-now').addEventListener('click', async () => {
 // Called for the button, the hotkey (through the live event stream) and on reopen.
 async function onCapture(item) {
   if (!item?.id || importUi.captures.has(item.id) || (typeof stashUi !== 'undefined' && stashUi.captures.has(item.id))) return;
+  // Loot checks and scans go to the loot checker, which reads them and deletes them at once.
+  if (String(item.purpose || '').startsWith('loot') && typeof lootOnCapture === 'function') return lootOnCapture(item);
   // Stash pictures: asked for by the stash panel, or taken with the hotkey while it's open.
   if (item.purpose === 'stash' || (!item.purpose && typeof stashWants === 'function' && stashWants())) return stashOnCapture(item);
   const url = `/api/captures/file?id=${encodeURIComponent(item.id)}`;
@@ -307,7 +309,7 @@ function deleteCaptures() {
 
 // The hotkey box records the keys you press, like Ctrl+Shift+F9.
 const KEY_NAMES = { Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Delete: 'Delete', Pause: 'Pause', ScrollLock: 'ScrollLock' };
-$('#capture-hotkey').addEventListener('keydown', e => {
+function recordHotkey(e) {
   if (e.key === 'Tab' || e.key === 'Enter') return;
   e.preventDefault();
   const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Win'].filter(Boolean);
@@ -320,4 +322,5 @@ $('#capture-hotkey').addEventListener('keydown', e => {
   else if (KEY_NAMES[e.key]) key = KEY_NAMES[e.key];
   if (!key) return; // only modifiers so far
   e.target.value = [...mods, key].join('+');
-});
+}
+for (const el of document.querySelectorAll('#capture-hotkey, .hotkey-input')) el.addEventListener('keydown', recordHotkey);

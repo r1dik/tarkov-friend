@@ -14,6 +14,7 @@
       <button data-tab="map" class="active">Map</button>
       <button data-tab="quests">Quests</button>
       <button data-tab="flea">Flea market</button>
+      <button data-tab="loot">Loot</button>
       <button data-tab="settings">Settings</button>
     </nav>
     <div class="status">
@@ -144,6 +145,34 @@
       </table>
     </section>
 
+    <section id="tab-loot" class="tab">
+      <div class="loot-head">
+        <p class="muted">Is it worth looting? In a raid, point at an item and press the check key, or press the scan key with a backpack, rig or container open. The app takes a picture of the screen like the Snipping Tool, reads it here, and deletes it straight away. It never touches the game. Keep this tab on your second monitor or phone.</p>
+        <div class="loot-keys">
+          <label class="field">Check the item under the mouse
+            <input type="text" class="hotkey-input" data-setting="lootCheckHotkey" placeholder="press keys, e.g. Ctrl+F1" autocomplete="off" spellcheck="false">
+            <span id="loot-check-status" class="muted small"></span>
+          </label>
+          <label class="field">Scan everything on screen
+            <input type="text" class="hotkey-input" data-setting="lootScanHotkey" placeholder="press keys, e.g. Ctrl+F2" autocomplete="off" spellcheck="false">
+            <span id="loot-scan-status" class="muted small"></span>
+          </label>
+          <label class="check"><input type="checkbox" data-setting="lootPopup"> Also show the price next to the mouse, in a small window of its own (works with the game in Borderless, not Fullscreen)</label>
+          <label class="check"><input type="checkbox" id="loot-follow"> Switch to this tab when a result comes in</label>
+        </div>
+        <p class="muted small">While a hotkey is on, those keys do nothing else, in the game too, so pick keys you don't use in Tarkov. Items you haven't examined yet show a question mark in the game, and can't be priced until you do.</p>
+        <div class="capture-row">
+          <button type="button" id="loot-scan-now">Scan the screen now</button>
+          <label id="loot-drop" class="drop-zone small-drop">or drop a screenshot here <input type="file" id="loot-file" accept="image/*"></label>
+        </div>
+        <div id="loot-status" class="muted"></div>
+      </div>
+      <h3>Last checked</h3>
+      <div id="loot-last"></div>
+      <h3>On screen, best value per slot first</h3>
+      <div id="loot-scan"></div>
+    </section>
+
     <section id="tab-settings" class="tab">
       <form id="settings-form" class="settings">
         <fieldset>
@@ -216,5 +245,6 @@
   <script src="app.js"></script>
   <script src="import.js"></script>
   <script src="stash.js"></script>
+  <script src="loot.js"></script>
 </body>
 </html>

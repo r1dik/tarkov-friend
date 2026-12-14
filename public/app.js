@@ -680,6 +680,7 @@ function connectEvents() {
     renderTrackerStatus();
     if (typeof renderCaptureHint === 'function') renderCaptureHint();
     if (typeof renderStashHint === 'function') renderStashHint();
+    if (typeof lootHotkeyHint === 'function') lootHotkeyHint();
     if (app.settings.followRaidMap && app.state.currentMap && app.state.currentMap !== prev.currentMap && app.state.currentMap !== app.viewMap) showMap(app.state.currentMap);
     const p = app.state.position;
     if (p && JSON.stringify(p) !== JSON.stringify(prev.position)) {

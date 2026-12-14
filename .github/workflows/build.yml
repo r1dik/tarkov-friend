@@ -38,6 +38,7 @@ jobs:
           node test/browser-ocr.js http://localhost:7399 "$(which google-chrome || which chromium)"
           node test/browser-map.js http://localhost:7399 "$(which google-chrome || which chromium)"
           node test/browser-stash.js http://localhost:7399 "$(which google-chrome || which chromium)"
+          node test/browser-loot.js http://localhost:7399 "$(which google-chrome || which chromium)"
 
   windows:
     needs: test
@@ -96,6 +97,36 @@ jobs:
           $list = Invoke-RestMethod -Uri "http://localhost:7398/api/captures"
           Write-Host "Pictures after pressing the hotkey: $($list.items.Count)"
           if ($list.items.Count -lt 2) { Write-Host "::warning::The simulated hotkey press did not take a picture" }
+
+          # Loot checker: the two hotkeys, the picture around the mouse, and the price popup window.
+          $set = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/settings" -Body '{"lootCheckHotkey":"Ctrl+Shift+F10","lootScanHotkey":"Ctrl+Shift+F11","lootPopup":true}'
+          Write-Host "Loot hotkeys: check $($set.hotkeys.lootCheck.label) $($set.hotkeys.lootCheck.status), scan $($set.hotkeys.lootScan.label) $($set.hotkeys.lootScan.status), screenshot $($set.hotkeys.capture.status)"
+          if ($set.hotkeys.lootCheck.status -ne 'on' -or $set.hotkeys.lootScan.status -ne 'on' -or $set.hotkeys.capture.status -ne 'on') { throw "loot hotkeys did not all turn on" }
+          [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(400, 300)
+          [System.Windows.Forms.SendKeys]::SendWait("^+{F10}")
+          Start-Sleep -Seconds 3
+          [System.Windows.Forms.SendKeys]::SendWait("^+{F11}")
+          Start-Sleep -Seconds 3
+          $list = Invoke-RestMethod -Uri "http://localhost:7398/api/captures"
+          $check = @($list.items | Where-Object { $_.purpose -eq 'loot-check' })
+          $scan = @($list.items | Where-Object { $_.purpose -eq 'loot-scan' })
+          Write-Host "Loot pictures: $($check.Count) check, $($scan.Count) scan"
+          if ($check.Count -ge 1) {
+            Invoke-WebRequest -Uri "http://localhost:7398/api/captures/file?id=$($check[0].id)" -OutFile "$env:RUNNER_TEMP\loot-check.png"
+            $img = [System.Drawing.Image]::FromFile("$env:RUNNER_TEMP\loot-check.png")
+            Write-Host "Check picture: $($img.Width)x$($img.Height) (the box around the mouse)"
+            $img.Dispose()
+          } else { Write-Host "::warning::The simulated loot check key did not take a picture" }
+          $v = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/loot/value" -Body '{"items":[{"id":"59faff1d86f7746c51718c9c","count":1}],"popupAt":{"x":400,"y":300}}'
+          Write-Host "Loot value: $($v.results[0].name) $($v.results[0].perSlot) a slot, needs $($v.results[0].needs.Count), hideout known $($v.hideoutKnown), popup $($v.popup)"
+          if ($v.popup -ne 'shown') { throw "the popup did not show" }
+          Add-Type -Namespace TF -Name Win -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);'
+          Start-Sleep -Milliseconds 500
+          $h = [TF.Win]::FindWindow($null, "TarkovFriendPopup")
+          Write-Host "Popup window found: $($h -ne [System.IntPtr]::Zero), visible: $([TF.Win]::IsWindowVisible($h))"
+          if ($h -eq [System.IntPtr]::Zero -or -not [TF.Win]::IsWindowVisible($h)) { throw "popup window missing" }
+          Start-Sleep -Seconds 5
+          Write-Host "Popup still visible after 5 s: $([TF.Win]::IsWindowVisible($h)) (should be False)"
 
           $c = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/captures/clear" -Body "{}"
           $after = @(Get-ChildItem "$data\temp-captures" -Filter "cap-*")

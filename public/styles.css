@@ -149,3 +149,27 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .stash-table .check-note { color: #f0a030; font-size: 12px; margin-top: 3px; }
 .stash-table .small { font-size: 12px; }
 .stash-remove { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; }
+
+/* Loot checker */
+.loot-keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 16px; align-items: start; margin: 8px 0; }
+.loot-keys .check { grid-column: 1 / -1; }
+.small { font-size: 12px; }
+.ok { color: #7fc77f; }
+.warn { color: #e0b050; }
+.small-drop { padding: 6px 10px; }
+.loot-card { display: flex; gap: 14px; align-items: flex-start; padding: 12px; border: 1px solid #3a3d40; border-radius: 6px; background: #17191b; }
+.loot-card.unsure { border-color: #8a6d2b; }
+.loot-card img { max-width: 120px; max-height: 120px; border: 1px solid #333; }
+.loot-name { font-size: 18px; font-weight: 600; }
+.loot-price { font-size: 22px; margin: 4px 0; }
+.loot-price b { color: #e8d28a; }
+.needs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.need { font-size: 12px; padding: 2px 6px; border-radius: 3px; background: #26292c; }
+.need.quest { border-left: 3px solid #d4a72c; }
+.need.quest.active { background: #3a3220; }
+.need.hideout { border-left: 3px solid #4f8fd6; }
+.badge.warn { background: #5a4515; color: #f0d68a; padding: 1px 5px; border-radius: 3px; font-size: 11px; }
+.loot-table tr.unsure td { opacity: 0.85; }
+.loot-thumb { max-width: 64px; max-height: 48px; }
+.tabs button.flash { animation: tf-flash 1.2s ease-out; }
+@keyframes tf-flash { from { background: #6b5a1e; } to { background: transparent; } }

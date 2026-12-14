@@ -310,7 +310,7 @@ function lineCover(a, vertical, at, from, to) {
 }
 
 // Splits the stash into items: cells join into one item where no line runs between them.
-function findItems(a) {
+function findItems(a, opts = {}) {
   const { gx, gy, W, px, rx, ry } = a;
   if (!gx || !gy) return [];
   const xs = gx.lines, ys = gy.lines, nx = xs.length - 1, ny = ys.length - 1;
@@ -348,7 +348,7 @@ function findItems(a) {
   // Compare with the plainest cells, which are empty in any stash that has room left.
   const busyVals = cell.map(c => c.busy).sort((p, q) => p - q);
   const plain = busyVals[Math.floor(busyVals.length * 0.05)] || 0;
-  const thr = Math.max(6, plain * 2 + 4);
+  const thr = Math.min(opts.maxThr ?? Infinity, Math.max(6, plain * 2 + 4));
   const filled = c => c.busy > thr || c.ink > 0.03;
   const parent = cell.map((_, k) => k);
   const find = k => (parent[k] === k ? k : (parent[k] = find(parent[k])));
@@ -441,7 +441,7 @@ function getStashWorker() {
 // A strip of the picture, enlarged and turned into dark text on white for the OCR.
 // Names and stack counts are light grey and right-aligned, so only the light, colourless
 // pixels of the rightmost run of text are kept; bits of the item's picture to the left go.
-function textStrip(canvas, x, y, w, h) {
+function textStrip(canvas, x, y, w, h, opts = {}) {
   const scale = Math.max(2, Math.min(6, 64 / h));
   const pad = 14;
   const iw = Math.round(w * scale), ih = Math.round(h * scale);
@@ -467,12 +467,21 @@ function textStrip(canvas, x, y, w, h) {
   const colInk = new Int32Array(c.width);
   for (let k = 0; k < n; k++) if (lum[k] > cut) colInk[k % c.width]++;
   // From the right: the first column with text, then left while gaps stay shorter than a letter space or two.
-  let right = c.width - 1;
-  while (right > 0 && colInk[right] === 0) right--;
-  let left = right, gap = 0;
-  const maxGap = ih * 0.45;
-  for (let xx = right; xx >= 0; xx--) {
-    if (colInk[xx]) { left = xx; gap = 0; } else if (++gap > maxGap) break;
+  // Text that starts on the left (a tooltip) is followed the other way.
+  let right = c.width - 1, left = 0, gap = 0;
+  const maxGap = ih * (opts.fromLeft ? 0.6 : 0.45);
+  if (opts.fromLeft) {
+    while (left < c.width - 1 && colInk[left] === 0) left++;
+    right = left;
+    for (let xx = left; xx < c.width; xx++) {
+      if (colInk[xx]) { right = xx; gap = 0; } else if (++gap > maxGap) break;
+    }
+  } else {
+    while (right > 0 && colInk[right] === 0) right--;
+    left = right;
+    for (let xx = right; xx >= 0; xx--) {
+      if (colInk[xx]) { left = xx; gap = 0; } else if (++gap > maxGap) break;
+    }
   }
   let inkCount = 0;
   for (let k = 0, i = 0; k < n; k++, i += 4) {

@@ -1,0 +1,612 @@
+/* In-raid loot checker. Two hotkeys (set in Settings or here):
+   - check: the app takes a small picture around the mouse, finds the item under the pointer
+     and shows what it's worth, its price per slot, and which quests or hideout upgrades still want it;
+   - scan: the app takes a picture of the whole screen, finds every open item grid (backpack, rig,
+     pockets, the container or body being looted, the stash) and ranks what it sees by price per slot.
+   Pictures are read here and deleted straight away. Nothing touches the game: the server only
+   copies the screen like the Snipping Tool does. Items are matched with the stash reader's item
+   pictures (stash.js), so the first use fetches them from tarkov.dev once. */
+'use strict';
+
+const lootUi = {
+  busy: false, queue: [], last: null, scan: null, history: [],
+  warming: null, ready: false,
+};
+const LOOT_STALE_MS = 60e3; // a loot picture older than this (left over from before a restart) is just deleted
+
+// ------------------------------------------------------------ getting ready
+// Item pictures for every size, so the first hotkey press in a raid doesn't wait on downloads.
+function warmLoot() {
+  if (lootUi.warming) return lootUi.warming;
+  lootUi.warming = (async () => {
+    setLootStatus('Getting the item list ready...');
+    const items = await loadStashCatalog();
+    await ensureSigs(items, (d, t) => setLootStatus(`Getting item pictures from tarkov.dev, first time only: ${d} of ${t}...`));
+    getStashWorker().catch(() => {}); // start the text reader in the background
+    lootUi.ready = true;
+    setLootStatus(lootReadyText());
+  })().catch(err => { lootUi.warming = null; setLootStatus(`Couldn't get the item list ready: ${err.message}`); throw err; });
+  return lootUi.warming;
+}
+
+function lootReadyText() {
+  const hk = app.state?.capture?.hotkeys || {};
+  const on = k => hk[k]?.status === 'on' ? hk[k].label : null;
+  const parts = [];
+  if (on('lootCheck')) parts.push(`${on('lootCheck')} checks the item under your mouse`);
+  if (on('lootScan')) parts.push(`${on('lootScan')} scans the whole screen`);
+  return parts.length ? `Ready. ${parts.join('; ')}.` : 'Ready. Set the two hotkeys below to use this in a raid.';
+}
+
+function setLootStatus(text) { const el = $('#loot-status'); if (el) el.textContent = text; }
+
+// ------------------------------------------------------------ pictures in
+async function lootOnCapture(item) {
+  if (!item?.id || stashUi.captures.has(item.id)) return;
+  stashUi.captures.set(item.id, item); // keeps the quest and stash readers away from it
+  const url = `/api/captures/file?id=${encodeURIComponent(item.id)}`;
+  if (Date.now() - (item.at || 0) > LOOT_STALE_MS) { deleteLootCapture(item.id); return; }
+  let img;
+  try { img = await loadImage(url); } catch (err) { setLootStatus(`Couldn't open the picture: ${err.message}`); deleteLootCapture(item.id); return; }
+  deleteLootCapture(item.id); // read from memory from here on
+  lootUi.queue.push({ item, img });
+  if (!lootUi.busy) runLootQueue();
+}
+
+function deleteLootCapture(id) {
+  api('/api/captures/clear', { method: 'POST', body: JSON.stringify({ ids: [id] }) }).catch(() => {});
+}
+
+async function runLootQueue() {
+  lootUi.busy = true;
+  try {
+    while (lootUi.queue.length) {
+      // A check waiting behind another check is old news: only the newest of each kind is read.
+      const job = lootUi.queue.shift();
+      if (lootUi.queue.some(q => q.item.purpose === job.item.purpose)) continue;
+      try {
+        if (job.item.purpose === 'loot-check') await lootCheck(job.img, job.item);
+        else await lootScan(job.img, job.item);
+      } catch (err) {
+        console.error(err);
+        setLootStatus(`Couldn't read the picture: ${err.message}`);
+      }
+    }
+  } finally { lootUi.busy = false; }
+}
+
+// ------------------------------------------------------------ finding item grids anywhere on screen
+// The game draws inventory cells at 63 px on a 1080 px tall screen and scales them with the height.
+function cellFor(screenH) { return 63 * screenH / 1080; }
+
+// Light-weight picture analysis: grey levels and the thin-line ridges, no stash-wide grid fit.
+function analyseLootPicture(img) {
+  const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  return { canvas, ...analyseLootPixels(ctx.getImageData(0, 0, W, H).data, W, H) };
+}
+
+function analyseLootPixels(px, W, H) {
+  const N = W * H;
+  const g = new Float32Array(N);
+  for (let i = 0, j = 0; j < N; i += 4, j++) g[j] = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+  const rx = new Float32Array(N), ry = new Float32Array(N);
+  const hx = new Uint8Array(N), hy = new Uint8Array(N);
+  const W2 = 2 * W;
+  for (let y = 2; y < H - 2; y++) {
+    const row = y * W;
+    for (let x = 2; x < W - 2; x++) {
+      const i = row + x, gi = g[i];
+      // A line pixel stands out from the pixels two away and from at least one right next to it,
+      // so the plain pixels beside a thin line don't count as line too.
+      let v = gi - (g[i - 2] + g[i + 2]) * 0.5;
+      if (v < 0) v = -v;
+      rx[i] = v;
+      if (v > 6 && (Math.abs(gi - g[i - 1]) > 3 || Math.abs(gi - g[i + 1]) > 3)) hx[i] = 1;
+      v = gi - (g[i - W2] + g[i + W2]) * 0.5;
+      if (v < 0) v = -v;
+      ry[i] = v;
+      if (v > 6 && (Math.abs(gi - g[i - W]) > 3 || Math.abs(gi - g[i + W]) > 3)) hy[i] = 1;
+    }
+  }
+  // Running counts of line pixels down each column (cx) and along each row (cy), for quick sums over any box.
+  const cx = new Uint16Array((H + 1) * W);
+  for (let y = 0; y < H; y++) { const r0 = y * W, r1 = r0 + W; for (let x = 0; x < W; x++) cx[r1 + x] = cx[r0 + x] + hx[r0 + x]; }
+  const cy = new Uint16Array(H * (W + 1));
+  for (let y = 0; y < H; y++) { const o = y * (W + 1), r = y * W; let acc = 0; for (let x = 0; x < W; x++) { acc += hy[r + x]; cy[o + x + 1] = acc; } }
+  return { W, H, px, g, rx, ry, cx, cy };
+}
+
+// Share of a vertical line at column x between rows y0..y1 that is drawn, and the same for rows.
+const vLine = (a, x, y0, y1) => (a.cx[y1 * a.W + x] - a.cx[y0 * a.W + x]) / Math.max(1, y1 - y0);
+const hLine = (a, y, x0, x1) => (a.cy[y * (a.W + 1) + x1] - a.cy[y * (a.W + 1) + x0]) / Math.max(1, x1 - x0);
+
+// Best phase of lines spaced L apart in a 1D profile f[0..n), with its score and how a phase
+// well away from it typically scores.
+const combScores = new Float32Array(512);
+function combPhase(f, n, L) {
+  const P = Math.floor(L);
+  let best = 0, bestScore = -1;
+  for (let ph = 0; ph < P; ph++) {
+    let s = 0, k = 0;
+    for (let t = ph; t < n; t += L, k++) {
+      const r = (t + 0.5) | 0;
+      let m = f[r];
+      if (r > 0 && f[r - 1] > m) m = f[r - 1];
+      if (r + 1 < n && f[r + 1] > m) m = f[r + 1];
+      s += m;
+    }
+    const sc = k ? s / k : 0;
+    combScores[ph] = sc;
+    if (sc > bestScore) { bestScore = sc; best = ph; }
+  }
+  let sum = 0, cnt = 0;
+  for (let ph = 0; ph < P; ph++) {
+    const d = Math.abs(ph - best), dd = d < P - d ? d : P - d;
+    if (dd > 4) { sum += combScores[ph]; cnt++; }
+  }
+  return { phase: best, score: bestScore, typical: cnt ? sum / cnt : 0 };
+}
+
+const circDiff = (p, q, L) => { const d = Math.abs(p - q) % L; return Math.min(d, L - d); };
+
+// Pieces of the screen that hold item cells: 2x2-cell tiles whose lines repeat every cell,
+// joined together where the lines carry on from one tile to the next.
+function findGridRegions(a, L) {
+  const T = Math.round(2 * L), step = Math.max(8, Math.round(L / 2));
+  const nx = Math.floor((a.W - T) / step) + 1, ny = Math.floor((a.H - T) / step) + 1;
+  const tiles = new Array(Math.max(0, nx * ny)).fill(null);
+  const fx = new Float32Array(T + 2), fy = new Float32Array(T + 2);
+  for (let tj = 0; tj < ny; tj++) for (let ti = 0; ti < nx; ti++) {
+    const x0 = ti * step, y0 = tj * step;
+    for (let t = 0; t <= T && x0 + t < a.W; t++) fx[t] = vLine(a, x0 + t, y0, Math.min(a.H, y0 + T));
+    for (let t = 0; t <= T && y0 + t < a.H; t++) fy[t] = hLine(a, y0 + t, x0, Math.min(a.W, x0 + T));
+    const px = combPhase(fx, T + 1, L), py = combPhase(fy, T + 1, L);
+    const ok = q => q.score >= 0.45 && q.score - q.typical >= 0.3;
+    if (ok(px) && ok(py)) tiles[tj * nx + ti] = { ti, tj, x0, y0, phx: (x0 + px.phase) % L, phy: (y0 + py.phase) % L, sx: px.score, sy: py.score };
+  }
+  // Join neighbouring tiles that agree on where the lines are.
+  const parent = tiles.map((_, k) => k);
+  const find = k => (parent[k] === k ? k : (parent[k] = find(parent[k])));
+  for (let tj = 0; tj < ny; tj++) for (let ti = 0; ti < nx; ti++) {
+    const t = tiles[tj * nx + ti];
+    if (!t) continue;
+    for (const [di, dj] of [[1, 0], [0, 1]]) {
+      const u = tiles[(tj + dj) * nx + ti + di];
+      if (ti + di >= nx || tj + dj >= ny || !u) continue;
+      if (circDiff(t.phx, u.phx, L) <= 2 && circDiff(t.phy, u.phy, L) <= 2) parent[find(tj * nx + ti)] = find((tj + dj) * nx + ti + di);
+    }
+  }
+  const groups = new Map();
+  tiles.forEach((t, k) => { if (!t) return; const r = find(k); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(t); });
+  // A chain of small steps can join two grids whose lines don't agree; split each group by
+  // where its lines are, the most common placement first.
+  const clusters = [];
+  for (const group of groups.values()) {
+    const key = t => `${Math.round(t.phx)},${Math.round(t.phy)}`;
+    const freq = new Map();
+    for (const t of group) freq.set(key(t), (freq.get(key(t)) || 0) + 1);
+    const seeds = [];
+    for (const t of [...group].sort((p, q) => freq.get(key(q)) - freq.get(key(p)))) {
+      let c = seeds.find(c => circDiff(c.phx, t.phx, L) <= 2 && circDiff(c.phy, t.phy, L) <= 2);
+      if (!c) { c = { phx: t.phx, phy: t.phy, tiles: [] }; seeds.push(c); }
+      c.tiles.push(t);
+    }
+    clusters.push(...seeds);
+  }
+  // Pieces of one grid that came out a pixel or two apart go back together.
+  const box = c => [Math.min(...c.tiles.map(t => t.x0)), Math.min(...c.tiles.map(t => t.y0)), Math.max(...c.tiles.map(t => t.x0)) + T, Math.max(...c.tiles.map(t => t.y0)) + T];
+  for (let again = true; again;) {
+    again = false;
+    for (let i = 0; i < clusters.length && !again; i++) for (let j = i + 1; j < clusters.length && !again; j++) {
+      const p = clusters[i], q = clusters[j];
+      if (circDiff(p.phx, q.phx, L) > 2 || circDiff(p.phy, q.phy, L) > 2) continue;
+      const [a0, a1, a2, a3] = box(p), [b0, b1, b2, b3] = box(q);
+      if (a0 > b2 + step || b0 > a2 + step || a1 > b3 + step || b1 > a3 + step) continue;
+      p.tiles.push(...q.tiles); clusters.splice(j, 1); again = true;
+    }
+  }
+  const regions = [];
+  for (const { tiles: ts, phx, phy } of clusters) {
+    const x0 = Math.min(...ts.map(t => t.x0)), y0 = Math.min(...ts.map(t => t.y0));
+    const x1 = Math.min(a.W - 1, Math.max(...ts.map(t => t.x0)) + T), y1 = Math.min(a.H - 1, Math.max(...ts.map(t => t.y0)) + T);
+    // Lines from the strongest one outwards, one cell apart, each settled on the strongest column
+    // close to where it should be. Small gaps between pockets or rig slots are followed this way.
+    const lines = (phase, from, to, prof) => {
+      const near = (pos, reach) => {
+        let bp = Math.round(pos), bv = prof(bp);
+        for (let d = 1; d <= reach; d++) for (const q of [Math.round(pos) - d, Math.round(pos) + d]) { const v = prof(q); if (v > bv + 0.02) { bv = v; bp = q; } }
+        return { at: bp, v: bv };
+      };
+      let anchor = null;
+      for (let k = Math.ceil((from - phase - 3) / L), pos = phase + k * L; pos <= to + 3; k++, pos = phase + k * L) {
+        const c = near(pos, 2);
+        if (!anchor || c.v > anchor.v) anchor = c;
+      }
+      if (!anchor || anchor.v < 0.35) return [];
+      const out = [anchor];
+      for (const dir of [-1, 1]) {
+        let last = anchor.at;
+        for (;;) {
+          const pos = last + dir * L;
+          if (pos < from - 3 || pos > to + 3) break;
+          // Close to where it should be first; a few pixels further only for a clear, full line (a gap between pockets).
+          let c = near(pos, 2);
+          if (c.v < 0.35) { const far = near(pos, 6); if (far.v >= 0.7) c = far; }
+          if (dir < 0) out.unshift(c); else out.push(c);
+          last = c.v >= 0.35 ? c.at : pos;
+        }
+      }
+      // Drop weak lines at the ends; the grid starts and stops at drawn lines.
+      while (out.length && out[0].v < 0.35) out.shift();
+      while (out.length && out[out.length - 1].v < 0.35) out.pop();
+      return out.map(o => o.at);
+    };
+    const xs = lines(phx, x0, x1, x => (x < 1 || x >= a.W - 1 ? 0 : vLine(a, x, y0, y1)));
+    const ys = lines(phy, y0, y1, y => (y < 1 || y >= a.H - 1 ? 0 : hLine(a, y, x0, x1)));
+    if (xs.length < 2 || ys.length < 2) continue;
+    regions.push({ tiles: ts.length, gx: { size: L, lines: xs }, gy: { size: L, lines: ys } });
+  }
+  return regions;
+}
+
+// Moves each side of an item onto its own drawn frame, when a gap between pockets put it a few pixels off.
+function snapItem(a, f, L) {
+  const best = (from, score) => { let bp = from, bv = score(from); for (let d = 1; d <= 6; d++) for (const q of [from - d, from + d]) { const v = score(q); if (v > bv + 0.05) { bv = v; bp = q; } } return bp; };
+  const inX = q => q >= 1 && q < a.W - 1, inY = q => q >= 1 && q < a.H - 1;
+  const y0 = Math.round(f.y + L * 0.15), y1 = Math.round(f.y + f.ph - L * 0.15), x0 = Math.round(f.x + L * 0.15), x1 = Math.round(f.x + f.pw - L * 0.15);
+  const left = best(Math.round(f.x), q => (inX(q) ? vLine(a, q, y0, y1) : 0));
+  const right = best(Math.round(f.x + f.pw), q => (inX(q) ? vLine(a, q, y0, y1) : 0));
+  const top = best(Math.round(f.y), q => (inY(q) ? hLine(a, q, x0, x1) : 0));
+  const bottom = best(Math.round(f.y + f.ph), q => (inY(q) ? hLine(a, q, x0, x1) : 0));
+  // Keep the size a whole number of cells, give or take a few pixels.
+  if (Math.abs((right - left) - f.w * L) <= Math.max(4, L * 0.08) && Math.abs((bottom - top) - f.h * L) <= Math.max(4, L * 0.08)) {
+    return { ...f, x: left, y: top, pw: right - left, ph: bottom - top };
+  }
+  return f;
+}
+
+// Every item in every grid on the picture. Items seen twice (overlapping pieces) count once.
+function findLootItems(a, L) {
+  const regions = findGridRegions(a, L).sort((p, q) => q.tiles - p.tiles);
+  const found = [];
+  const overlap = (p, q) => Math.max(0, Math.min(p.x + p.pw, q.x + q.pw) - Math.max(p.x, q.x)) * Math.max(0, Math.min(p.y + p.ph, q.y + q.ph) - Math.max(p.y, q.y));
+  // Bigger pieces first; a smaller piece only adds items where nothing was found yet.
+  for (const r of regions) {
+    for (const f of findItems({ ...a, gx: r.gx, gy: r.gy }, { maxThr: 14 })) {
+      if (f.framed < 0.5) continue; // not drawn like an item: other game UI
+      if (found.some(o => overlap(o, f) > 0.3 * Math.min(o.pw * o.ph, f.pw * f.ph))) continue;
+      found.push(snapItem(a, f, L));
+    }
+  }
+  return { regions, found };
+}
+
+// The item under the pointer found on its own: the nearest drawn frame around the pointer whose
+// sides are a whole number of cells apart. Used when the pointer's item isn't in a grid found above
+// (a single pocket, a gear slot's contents, a grid cut off at the picture's edge).
+function itemAround(a, cur, L) {
+  const cx = Math.round(cur.x), cy = Math.round(cur.y), reach = Math.round(10 * L), band = Math.round(0.3 * L);
+  const peaks = (lo, hi, score) => {
+    const v = [];
+    for (let q = lo; q <= hi; q++) v.push(score(q));
+    const out = [];
+    for (let k = 0; k < v.length; k++) if (v[k] >= 0.8 && (k === 0 || v[k] >= v[k - 1]) && (k === v.length - 1 || v[k] > v[k + 1])) out.push(lo + k);
+    return out;
+  };
+  const xl = Math.max(1, cx - reach), xr = Math.min(a.W - 2, cx + reach), yt = Math.max(1, cy - reach), yb = Math.min(a.H - 2, cy + reach);
+  const ya = Math.max(0, cy - band), yz = Math.min(a.H, cy + band), xa = Math.max(0, cx - band), xz = Math.min(a.W, cx + band);
+  const vx = peaks(xl, xr, x => vLine(a, x, ya, yz)), hy = peaks(yt, yb, y => hLine(a, y, xa, xz));
+  const lefts = vx.filter(x => x <= cx).reverse().slice(0, 6), rights = vx.filter(x => x > cx).slice(0, 6);
+  const tops = hy.filter(y => y <= cy).reverse().slice(0, 6), bottoms = hy.filter(y => y > cy).slice(0, 6);
+  const tol = Math.max(3, L * 0.06);
+  const spans = (lo, hi) => { const out = []; for (const p of lo) for (const q of hi) { const n = Math.round((q - p) / L); if (n >= 1 && n <= 10 && Math.abs(q - p - n * L) <= tol) out.push({ p, q, n }); } return out; };
+  const cand = [];
+  for (const sx of spans(lefts, rights)) for (const sy of spans(tops, bottoms)) {
+    const m = 3;
+    const cover = Math.min(vLine(a, sx.p, sy.p + m, sy.q - m), vLine(a, sx.q, sy.p + m, sy.q - m), hLine(a, sy.p, sx.p + m, sx.q - m), hLine(a, sy.q, sx.p + m, sx.q - m));
+    if (cover >= 0.6) cand.push({ x: sx.p, y: sy.p, pw: sx.q - sx.p, ph: sy.q - sy.p, w: sx.n, h: sy.n, cover });
+  }
+  if (!cand.length) return null;
+  cand.sort((p, q) => p.pw * p.ph - q.pw * q.ph);
+  const c = cand[0];
+  return { i: 0, j: 0, w: c.w, h: c.h, x: c.x, y: c.y, pw: c.pw, ph: c.ph, filled: true, framed: c.cover, cell: L };
+}
+
+// ------------------------------------------------------------ naming items
+// The item picture decides; the short name is read only when the picture leaves two or more close.
+function iconCandidates(a, f) {
+  const sig = makeSig(a.canvas, f.x, f.y, f.pw, f.ph, f.w, f.h);
+  const scored = [];
+  for (const it of stashUi.bySize.get(`${f.w}x${f.h}`) || []) {
+    const s = stashUi.sigs.get(it.id);
+    if (s) scored.push({ it, d: sigDist(sig, s) });
+  }
+  if (f.w !== f.h) for (const it of stashUi.bySize.get(`${f.h}x${f.w}`) || []) {
+    const s = stashUi.sigs.get(it.id);
+    if (s) scored.push({ it, d: Math.min(sigDist(sig, rotateSig(s, it.w, it.h, true)), sigDist(sig, rotateSig(s, it.w, it.h, false))) });
+  }
+  scored.sort((p, q) => p.d - q.d);
+  return scored;
+}
+
+async function nameItem(a, f, { worker, allowText }) {
+  const byIcon = iconCandidates(a, f);
+  const best = byIcon[0];
+  if (!best) return { id: null, sure: false, why: 'No item of this size matched.' };
+  const next = byIcon.find(s => s.it.name !== best.it.name);
+  const margin = next ? next.d - best.d : 1;
+  const clear = f.filled && f.framed >= 0.6 && best.d < 0.05 && margin > 0.006;
+  if (clear || !allowText || !worker) {
+    return { id: best.it.id, sure: clear, d: best.d, why: clear ? '' : 'The picture matched more than one item.', alternatives: byIcon.slice(0, 5).map(s => s.it.id) };
+  }
+  // Close call: read the short name (the stash reader's full check, name and picture together).
+  const r = await identify(a, f, worker, -1);
+  return { id: r.id, sure: r.sure, d: r.debug?.d, why: r.why, read: r.read, alternatives: r.alternatives, count: r.count };
+}
+
+async function readStackCount(a, f, worker) {
+  try {
+    await worker.setParameters({ tessedit_char_whitelist: '0123456789' });
+    const L = f.cell;
+    const strip = textStrip(a.canvas, f.x + f.pw * 0.25, f.y + f.ph - L * 0.3, f.pw * 0.75 - 2, L * 0.28);
+    const digits = strip.ink > 10 ? (await worker.recognize(strip)).data.text.replace(/\D/g, '') : '';
+    return digits && Number(digits) > 0 ? Number(digits) : null;
+  } catch { return null; } finally { await worker.setParameters({ tessedit_char_whitelist: '' }); }
+}
+
+// The game shows the hovered item's full name next to the pointer. Read the first line of light
+// text just below and to the right of it and match it against full item names.
+async function readTooltip(a, cur, L, worker) {
+  const x0 = Math.max(0, Math.round(cur.x + 2)), x1 = Math.min(a.W, Math.round(cur.x + 10 * L));
+  const y0 = Math.max(0, Math.round(cur.y - 0.2 * L)), y1 = Math.min(a.H, Math.round(cur.y + 1.6 * L));
+  if (x1 - x0 < L || y1 - y0 < L * 0.3) return null;
+  const light = (x, y) => { const q = (y * a.W + x) * 4, mx = Math.max(a.px[q], a.px[q + 1], a.px[q + 2]); return mx > 150 && mx - Math.min(a.px[q], a.px[q + 1], a.px[q + 2]) < 55; };
+  const rows = [];
+  for (let y = y0; y < y1; y++) { let n = 0; for (let x = x0; x < x1; x++) if (light(x, y)) n++; rows.push(n); }
+  // The first run of rows with text, about one line tall.
+  let r0 = -1, r1 = -1;
+  for (let k = 0; k < rows.length; k++) {
+    if (rows[k] >= 3) { if (r0 < 0) r0 = k; r1 = k; } else if (r0 >= 0 && k - r1 > 2) {
+      if (r1 - r0 >= L * 0.08 && r1 - r0 <= L * 0.6) break;
+      r0 = -1; r1 = -1;
+    }
+  }
+  if (r0 < 0 || r1 - r0 < L * 0.08 || r1 - r0 > L * 0.6) return null;
+  const sy = y0 + r0 - 3, sh = r1 - r0 + 7;
+  const strip = textStrip(a.canvas, x0, sy, x1 - x0, sh, { fromLeft: true });
+  if (strip.ink < 30) return null;
+  const text = (await worker.recognize(strip)).data.text.trim();
+  const t = normName(text);
+  if (t.length < 4) return { text, item: null, sim: 0 };
+  let best = null, bestSim = 0;
+  for (const it of stashUi.catalog) {
+    const n = normName(it.name);
+    if (Math.abs(n.length - t.length) > Math.max(4, t.length * 0.4)) continue;
+    const sim = textSim(n, t);
+    if (sim > bestSim) { bestSim = sim; best = it; }
+  }
+  return { text, item: best, sim: bestSim };
+}
+
+// ------------------------------------------------------------ the item under the mouse
+async function lootCheck(img, info) {
+  const t0 = performance.now();
+  await warmLoot();
+  const a = analyseLootPicture(img);
+  const screenH = Number(String(info.screenSize || '').split('x')[1]) || a.H;
+  const L = cellFor(screenH);
+  const cur = info.cursor || { x: a.W / 2, y: a.H / 2 };
+  const { found } = findLootItems(a, L);
+  // The item the pointer is on, or failing that the nearest one within half a cell.
+  let f = found.find(o => cur.x >= o.x && cur.x < o.x + o.pw && cur.y >= o.y && cur.y < o.y + o.ph);
+  if (!f) {
+    const dist = o => Math.hypot(Math.max(o.x - cur.x, 0, cur.x - o.x - o.pw), Math.max(o.y - cur.y, 0, cur.y - o.y - o.ph));
+    f = found.filter(o => dist(o) < L / 2).sort((p, q) => dist(p) - dist(q))[0] || itemAround(a, cur, L);
+  }
+  const worker = await getStashWorker();
+  let named = f ? await nameItem(a, f, { worker, allowText: true }) : null;
+  // The tooltip's full name settles it when it reads cleanly.
+  const tip = await readTooltip(a, cur, L, worker).catch(() => null);
+  if (tip?.item && tip.sim >= 0.8) {
+    const fits = !f || (tip.item.w === f.w && tip.item.h === f.h) || (tip.item.w === f.h && tip.item.h === f.w);
+    if (fits && (!named || named.id !== tip.item.id)) named = { id: tip.item.id, sure: tip.sim >= 0.9, why: f ? 'Named from the tooltip.' : 'Named from the tooltip only.' };
+    else if (named && named.id === tip.item.id) { named.sure = true; named.why = ''; }
+  }
+  const crop = f ? cropOf(a.canvas, f) : null;
+  if (!named?.id) {
+    lootUi.last = { at: Date.now(), crop, none: true, ms: performance.now() - t0, why: f ? named?.why : "I couldn't find an item under the mouse. Hold the pointer still over the item, with nothing dragged." };
+    renderLootLast();
+    flashLoot();
+    return;
+  }
+  let count = named.count || 1;
+  const it = stashUi.byId.get(named.id);
+  if (it?.stack && f && !named.count) count = (await readStackCount(a, f, worker)) || 1;
+  const res = await api('/api/loot/value', { method: 'POST', body: JSON.stringify({ mode: app.mode, items: [{ id: named.id, count }], popupAt: info.screenCursor || null }) });
+  const r = res.results[0];
+  lootUi.last = { at: Date.now(), crop, result: r, sure: named.sure, why: named.why, alternatives: named.alternatives || [], ms: performance.now() - t0, popup: res.popup, hideoutKnown: res.hideoutKnown, pricesFrom: res.pricesFrom };
+  lootUi.history.unshift(lootUi.last);
+  lootUi.history.length = Math.min(lootUi.history.length, 8);
+  renderLootLast();
+  flashLoot();
+}
+
+function cropOf(canvas, f) {
+  const c = document.createElement('canvas');
+  const s = Math.min(1, 120 / Math.max(f.pw, f.ph));
+  c.width = Math.round(f.pw * s); c.height = Math.round(f.ph * s);
+  c.getContext('2d').drawImage(canvas, f.x, f.y, f.pw, f.ph, 0, 0, c.width, c.height);
+  return c.toDataURL('image/png');
+}
+
+// ------------------------------------------------------------ the whole screen
+const SCAN_TEXT_BUDGET_MS = 2500; // name-reading for close calls stops after this; the rest stay "check"
+
+async function lootScan(img, info) {
+  const t0 = performance.now();
+  await warmLoot();
+  setLootStatus('Scanning the screen...');
+  const a = analyseLootPicture(img);
+  const screenH = Number(String(info?.size || '').split('x')[1]) || a.H;
+  const L = cellFor(a.H || screenH);
+  const { regions, found } = findLootItems(a, L);
+  const tFind = performance.now();
+  const worker = await getStashWorker();
+  const rows = [];
+  const textUntil = performance.now() + SCAN_TEXT_BUDGET_MS;
+  for (const f of found) {
+    const n = await nameItem(a, f, { worker, allowText: performance.now() < textUntil });
+    if (!n.id) continue;
+    // A weak match is likely not an item at all (a gear slot, a picture on a poster): leave it out.
+    if (!n.sure && n.d != null && n.d > 0.09) continue;
+    rows.push({ f, ...n, count: n.count || 1 });
+  }
+  for (const r of rows) {
+    const it = stashUi.byId.get(r.id);
+    if (it?.stack && r.count === 1 && performance.now() < textUntil + 1000) r.count = (await readStackCount(a, r.f, worker)) || 1;
+  }
+  const res = rows.length ? await api('/api/loot/value', { method: 'POST', body: JSON.stringify({ mode: app.mode, items: rows.map(r => ({ id: r.id, count: r.count })) }) }) : { results: [] };
+  rows.forEach((r, k) => { r.price = res.results[k]; r.crop = cropOf(a.canvas, r.f); });
+  rows.sort((p, q) => (q.price?.perSlot || 0) - (p.price?.perSlot || 0));
+  lootUi.scan = { at: Date.now(), rows, grids: regions.length, ms: performance.now() - t0, findMs: tFind - t0, W: a.W, H: a.H, hideoutKnown: res.hideoutKnown };
+  setLootStatus(rows.length
+    ? `Found ${rows.length} item${rows.length === 1 ? '' : 's'} in ${regions.length} grid${regions.length === 1 ? '' : 's'} in ${(lootUi.scan.ms / 1000).toFixed(1)} s.`
+    : "I didn't find any items on that screen. Open the backpack or container so its grid shows, and keep menus off it.");
+  renderLootScan();
+  flashLoot();
+}
+
+// ------------------------------------------------------------ showing it
+const rub = n => `₽${Math.round(n || 0).toLocaleString('en-US')}`;
+
+function needsHtml(r) {
+  if (!r?.needs?.length) return '';
+  const q = r.needs.filter(n => n.kind === 'quest'), h = r.needs.filter(n => n.kind === 'hideout');
+  const parts = [];
+  for (const n of q.slice(0, 3)) parts.push(`<span class="need quest${n.active ? ' active' : ''}">${esc(n.task)}: ${n.what} ${n.count}${n.fir ? ' found in raid' : ''}</span>`);
+  if (q.length > 3) parts.push(`<span class="need quest">+${q.length - 3} more quests</span>`);
+  for (const n of h.slice(0, 3)) parts.push(`<span class="need hideout">${esc(n.station)} level ${n.level}: ${n.count}</span>`);
+  if (h.length > 3) parts.push(`<span class="need hideout">+${h.length - 3} more upgrades</span>`);
+  return `<div class="needs">${parts.join('')}</div>`;
+}
+
+function sellWhere(r) {
+  if (r.sellTo === 'flea') return 'Flea, after the fee';
+  if (r.sellTo === 'trader') return `Sell to ${esc(r.trader || 'a trader')}`;
+  if (r.sellTo === 'keep') return esc(r.reason || 'Money');
+  return esc(r.reason || "Can't be sold");
+}
+
+function renderLootLast() {
+  const el = $('#loot-last');
+  const L = lootUi.last;
+  if (!L) { el.innerHTML = '<p class="muted">Nothing checked yet.</p>'; return; }
+  if (L.none) {
+    el.innerHTML = `<div class="loot-card">${L.crop ? `<img src="${L.crop}" alt="">` : ''}<div><b>No item found</b><p class="muted">${esc(L.why || '')}</p></div></div>`;
+    return;
+  }
+  const r = L.result;
+  el.innerHTML = `<div class="loot-card${L.sure ? '' : ' unsure'}">
+    ${L.crop ? `<img src="${L.crop}" alt="">` : ''}
+    <div>
+      <div class="loot-name">${esc(r.name || 'Unknown item')}${r.count > 1 ? ` x${r.count}` : ''}${L.sure ? '' : ' <span class="badge warn">check</span>'}</div>
+      <div class="loot-price"><b>${rub(r.perSlot)}</b> a slot <span class="muted">· ${rub(r.total)} total · ${r.w}x${r.h}</span></div>
+      <div class="muted">${sellWhere(r)}</div>
+      ${needsHtml(r)}
+      ${L.why ? `<div class="muted small">${esc(L.why)}</div>` : ''}
+      <div class="muted small">Read in ${(L.ms / 1000).toFixed(1)} s${L.popup && L.popup !== 'shown' ? ` · popup ${esc(L.popup)}` : ''}</div>
+    </div></div>`;
+}
+
+function renderLootScan() {
+  const el = $('#loot-scan');
+  const S = lootUi.scan;
+  if (!S) { el.innerHTML = ''; return; }
+  if (!S.rows.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<table class="flea-table loot-table"><thead><tr><th></th><th>Item</th><th>₽ a slot</th><th>Total</th><th>Sell</th><th>Wanted for</th></tr></thead><tbody>${
+    S.rows.map(r => `<tr class="${r.sure ? '' : 'unsure'}">
+      <td><img src="${r.crop}" alt="" class="loot-thumb"></td>
+      <td>${esc(r.price?.name || '?')}${r.count > 1 ? ` x${r.count}` : ''}${r.sure ? '' : ' <span class="badge warn">check</span>'}</td>
+      <td><b>${rub(r.price?.perSlot)}</b></td><td>${rub(r.price?.total)}</td>
+      <td class="muted">${r.price ? sellWhere(r.price) : ''}</td>
+      <td>${needsHtml(r.price)}</td></tr>`).join('')
+  }</tbody></table>`;
+}
+
+// A short flash on the tab so a glance at the second monitor shows something new arrived.
+function flashLoot() {
+  const btn = document.querySelector('.tabs button[data-tab="loot"]');
+  if (!btn) return;
+  btn.classList.remove('flash'); void btn.offsetWidth; btn.classList.add('flash');
+  if (!$('#tab-loot').classList.contains('active') && localStorage.getItem('tf-loot-follow') !== '0') showTab('loot');
+}
+
+// ------------------------------------------------------------ the panel's own controls
+function lootHotkeyHint() {
+  const hk = app.state?.capture?.hotkeys || {};
+  for (const [k, sel] of [['lootCheck', '#loot-check-status'], ['lootScan', '#loot-scan-status']]) {
+    const s = hk[k];
+    const el = $(sel);
+    if (!el) continue;
+    el.textContent = !s || s.status === 'off' ? 'Off' : s.status === 'on' ? 'On' : s.error || s.status;
+    el.className = `muted small ${s?.status === 'on' ? 'ok' : s && s.status !== 'off' ? 'warn' : ''}`;
+  }
+  if (lootUi.ready) setLootStatus(lootReadyText());
+}
+
+$('#loot-scan-now')?.addEventListener('click', async () => {
+  const btn = $('#loot-scan-now');
+  btn.disabled = true;
+  try {
+    const item = await api('/api/capture', { method: 'POST', body: JSON.stringify({ purpose: 'loot-scan' }) });
+    await lootOnCapture(item);
+  } catch (err) { setLootStatus(err.message); } finally { btn.disabled = false; }
+});
+
+const ldz = $('#loot-drop');
+ldz?.addEventListener('dragover', e => { e.preventDefault(); ldz.classList.add('over'); });
+ldz?.addEventListener('dragleave', () => ldz.classList.remove('over'));
+ldz?.addEventListener('drop', async e => {
+  e.preventDefault(); ldz.classList.remove('over');
+  const f = [...e.dataTransfer.files].find(x => x.type.startsWith('image/'));
+  if (f) { lootUi.queue.push({ item: { purpose: 'loot-scan', size: '' }, img: await fileToImage(f) }); if (!lootUi.busy) runLootQueue(); }
+});
+$('#loot-file')?.addEventListener('change', async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) { lootUi.queue.push({ item: { purpose: 'loot-scan', size: '' }, img: await fileToImage(f) }); if (!lootUi.busy) runLootQueue(); }
+});
+$('#loot-follow')?.addEventListener('change', e => localStorage.setItem('tf-loot-follow', e.target.checked ? '1' : '0'));
+if ($('#loot-follow')) $('#loot-follow').checked = localStorage.getItem('tf-loot-follow') !== '0';
+
+// Hotkeys and the popup are ordinary settings; this panel just shows and edits them.
+document.querySelectorAll('#tab-loot [data-setting]').forEach(el => {
+  el.addEventListener('change', async () => {
+    const patch = { [el.dataset.setting]: el.type === 'checkbox' ? el.checked : el.value.trim() };
+    try {
+      const res = await api('/api/settings', { method: 'POST', body: JSON.stringify(patch) });
+      if (res.hotkeys) { app.state.capture = { ...(app.state.capture || {}), hotkeys: res.hotkeys }; }
+      const other = document.querySelector(`#settings-form [name="${el.dataset.setting}"]`);
+      if (other) { if (other.type === 'checkbox') other.checked = el.checked; else other.value = el.value; }
+      lootHotkeyHint();
+    } catch (err) { setLootStatus(err.message); }
+  });
+});
+
+function fillLootSettings(s) {
+  for (const el of document.querySelectorAll('#tab-loot [data-setting]')) {
+    const v = s?.[el.dataset.setting];
+    if (el.type === 'checkbox') el.checked = !!v; else if (document.activeElement !== el) el.value = v || '';
+  }
+}
+
+document.querySelector('.tabs button[data-tab="loot"]')?.addEventListener('click', () => {
+  api('/api/settings').then(fillLootSettings).catch(() => {});
+  lootHotkeyHint();
+  warmLoot().catch(() => {});
+});
+renderLootLast();

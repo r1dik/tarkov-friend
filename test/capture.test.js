@@ -32,16 +32,27 @@ function fakeSpawn(record = {}) {
         while ((i = buf.indexOf('\n')) >= 0) {
           const [kind, a, b, c] = buf.slice(0, i).split('\t');
           buf = buf.slice(i + 1);
-          if (kind === 'CAPTURE') { fs.writeFileSync(b, PNG); record.sound = c; say(`CAPTURED\t${a === 'game' ? 'game' : 'primary'}\t2560x1440`); }
-          else if (kind === 'HOTKEY') { record.hotkey = [Number(a), Number(b)]; say(Number(b) === 0x7b ? 'HOTKEY_FAIL' : 'HOTKEY_OK'); }
-          else if (kind === 'NOHOTKEY') { record.hotkey = null; say('NOHOTKEY_OK'); }
+          if (kind === 'CAPTURE' && a === 'cursor') { fs.writeFileSync(b, PNG); record.which = a; say('CAPTURED\tcursor\t1176x672\t588,336\t1300,700\t2560x1440'); }
+          else if (kind === 'CAPTURE') { fs.writeFileSync(b, PNG); record.which = a; record.sound = c; say(`CAPTURED\t${a === 'game' ? 'game' : 'primary'}\t2560x1440`); }
+          else if (kind === 'HOTKEYS') {
+            record.hotkeys = {}; record.hotkey = null;
+            const res = a.split(',').map(part => {
+              const [id, mods, vk] = part.split(':').map(Number);
+              const ok = vk !== 0x7b;
+              if (ok) { record.hotkeys[id] = [mods, vk]; if (id === 1) record.hotkey = [mods, vk]; }
+              return `${id}:${ok ? 'ok' : 'fail'}`;
+            });
+            say(`HOTKEYS\t${res.join(',')}`);
+          }
+          else if (kind === 'POPUP') { record.popup = [Number(a), Number(b), c]; say('POPUP_OK'); }
+          else if (kind === 'NOHOTKEY') { record.hotkey = null; record.hotkeys = {}; say('NOHOTKEY_OK'); }
           else if (kind === 'QUIT') { setImmediate(() => proc.emit('exit', 0)); }
         }
         cb();
       },
     });
     proc.kill = () => proc.emit('exit', 1);
-    proc.press = () => say('PRESSED');
+    proc.press = (id = 1) => say(`PRESSED\t${id}`);
     record.proc = proc;
     setImmediate(() => say('READY\t2560x1440*,1920x1080'));
     return proc;
@@ -66,6 +77,8 @@ test('hotkeys: readable combinations, and keys that would break the game are ref
 test('helper script: desktop capture and a normal hotkey, nothing that touches the game', () => {
   assert.match(HELPER_PS1, /CopyFromScreen/);
   assert.match(HELPER_PS1, /RegisterHotKey/);
+  assert.match(HELPER_PS1, /Cursor\.Position/);
+  assert.match(HELPER_PS1, /ShowWithoutActivation/); // the price popup never takes focus from the game
   assert.match(HELPER_PS1, /"READY`t"/); // PowerShell tab escape survived
   assert.doesNotMatch(HELPER_PS1, /\{\{BT\}\}/);
   for (const bad of ['OpenProcess', 'ReadProcessMemory', 'WriteProcessMemory', 'SetWindowsHookEx', 'SendInput', 'keybd_event', 'CreateRemoteThread', 'PrintWindow']) {
@@ -104,13 +117,18 @@ test('Windows helper: starts PowerShell once, captures, and reports hotkey press
   const script = fs.readFileSync(path.join(dir, 'capture-helper.ps1'), 'utf8');
   assert.match(script, /\r\n/); // Windows line endings
   assert.strictEqual(helper.screens, '2560x1440*,1920x1080');
-  assert.strictEqual(await helper.setHotkey(parseHotkey('Ctrl+F9')), true);
+  assert.deepStrictEqual(await helper.setHotkeys({ 1: parseHotkey('Ctrl+F9'), 2: parseHotkey('F12') }), { 1: true, 2: false });
   assert.deepStrictEqual(rec.hotkey, [2, 0x78]);
-  let pressed = 0;
-  helper.on('pressed', () => pressed++);
+  const pressed = [];
+  helper.on('pressed', id => pressed.push(id));
   rec.proc.press();
+  rec.proc.press(3);
   await sleep(20);
-  assert.strictEqual(pressed, 1);
+  assert.deepStrictEqual(pressed, [1, 3]);
+  const cur = await helper.capture('cursor', out + '3');
+  assert.deepStrictEqual(cur, { picked: 'cursor', size: '1176x672', cursor: { x: 588, y: 336 }, screenCursor: { x: 1300, y: 700 }, screenSize: '2560x1440' });
+  await helper.popup(1300, 700, 'Bitcoin\t₽ 300,000 a slot');
+  assert.deepStrictEqual(rec.popup, [1300, 700, 'Bitcoin ₽ 300,000 a slot']);
   helper.stop();
 });
 
@@ -188,4 +206,35 @@ test('server: off Windows the button explains itself instead of failing', async 
   assert.match((await r.json()).error, /Windows only/);
   const list = await (await fetch(base + '/api/captures')).json();
   assert.strictEqual(list.supported, false);
+});
+
+test('Capturer: three hotkeys, cursor capture for the loot check, and the popup', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-cap-'));
+  const rec = {};
+  const helper = new WindowsHelper({ scriptDir: dir, spawnFn: fakeSpawn(rec), log: { warn() {} } });
+  const capturer = new Capturer({ store: new CaptureStore(path.join(dir, 'caps')), helper, log: { warn() {} } });
+  await capturer.configure({ captureHotkey: 'Ctrl+F9', lootCheckHotkey: 'Ctrl+F1', lootScanHotkey: 'Ctrl+F9' });
+  assert.strictEqual(capturer.hotkeys.capture.status, 'on');
+  assert.strictEqual(capturer.hotkeys.lootCheck.status, 'on');
+  assert.strictEqual(capturer.hotkeys.lootScan.status, 'taken', 'the same keys twice: the second is refused');
+  assert.deepStrictEqual(rec.hotkeys, { 1: [2, 0x78], 2: [2, 0x70] });
+  await capturer.configure({ lootCheckHotkey: 'F12' });
+  assert.strictEqual(capturer.hotkeys.lootCheck.status, 'taken', 'another program has it');
+  assert.strictEqual(capturer.hotkeys.capture.status, 'off');
+  const got = [];
+  capturer.on('captured', it => got.push(it));
+  rec.proc.press(2);
+  await sleep(30);
+  assert.strictEqual(got[0].purpose, 'loot-check');
+  assert.deepStrictEqual(got[0].cursor, { x: 588, y: 336 });
+  assert.strictEqual(rec.which, 'cursor');
+  rec.proc.press(3);
+  await sleep(30);
+  assert.strictEqual(got[1].purpose, 'loot-scan');
+  assert.strictEqual(rec.which, 'game');
+  await capturer.popup(10, 20, 'Hi');
+  assert.deepStrictEqual(rec.popup, [10, 20, 'Hi']);
+  await capturer.configure({});
+  assert.deepStrictEqual(rec.hotkeys, {});
+  helper.stop();
 });

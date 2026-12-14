@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { Settings, VALID_MODES } = require('./lib/settings');
 const stash = require('./lib/stash');
+const loot = require('./lib/loot');
 const { Progress } = require('./lib/progress');
 const { TarkovDev, apiMode } = require('./lib/tarkovdev');
 const { analyzeItem, searchItems } = require('./lib/flea');
@@ -39,7 +40,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     logs: { status: 'off', folder: null, session: null },
     screenshots: { status: 'off', folder: null },
     recent: [],
-    capture: { supported: capturer.supported, hotkey: capturer.hotkey, screen: settings.get('captureScreen') },
+    capture: { supported: capturer.supported, hotkey: capturer.hotkey, hotkeys: capturer.hotkeys, screen: settings.get('captureScreen') },
   };
   const clients = new Set();
   const icons = new stash.IconCache(path.join(settings.dir, 'cache', 'icons'), (...a) => td.fetch(...a));
@@ -225,14 +226,17 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
 
   // --- the app's own screenshots for reading the quest list ---------------
   capturer.on('captured', item => broadcast('capture', item));
-  capturer.on('failed', err => note(`The screenshot hotkey couldn't take a picture: ${err.message}`, 'warn'));
+  capturer.on('failed', err => note(`A hotkey couldn't take a picture: ${err.message}`, 'warn'));
   async function configureCapture() {
-    const hotkey = await capturer.configure({ captureHotkey: settings.get('captureHotkey'), captureScreen: settings.get('captureScreen') });
-    state.capture = { supported: capturer.supported, hotkey, screen: settings.get('captureScreen') };
+    const hotkey = await capturer.configure({
+      captureHotkey: settings.get('captureHotkey'), captureScreen: settings.get('captureScreen'),
+      lootCheckHotkey: settings.get('lootCheckHotkey'), lootScanHotkey: settings.get('lootScanHotkey'),
+    });
+    state.capture = { supported: capturer.supported, hotkey, hotkeys: capturer.hotkeys, screen: settings.get('captureScreen') };
     broadcast('state', publicState());
     return hotkey;
   }
-  if (settings.get('captureHotkey')) configureCapture().catch(err => log.warn?.(`hotkey: ${err.message}`));
+  if (settings.get('captureHotkey') || settings.get('lootCheckHotkey') || settings.get('lootScanHotkey')) configureCapture().catch(err => log.warn?.(`hotkey: ${err.message}`));
 
   // --- updates ------------------------------------------------------------
   const inRaid = () => !!(state.raid && !state.raid.ended);
@@ -354,13 +358,13 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       if (!capturer.supported) return json(res, { error: 'Screen capture works on Windows only. Drop or paste a picture instead.' }, 400);
       try {
         const body = await readBody(req).catch(() => ({}));
-        const purpose = ['stash', 'quests'].includes(body.purpose) ? body.purpose : null;
+        const purpose = ['stash', 'quests', 'loot-scan'].includes(body.purpose) ? body.purpose : null;
         return json(res, await capturer.capture({ which: settings.get('captureScreen'), source: 'button', purpose }));
       } catch (err) {
         return json(res, { error: `Couldn't take the screenshot: ${err.message}` }, 500);
       }
     }
-    if (p === '/api/captures') return json(res, { supported: capturer.supported, hotkey: capturer.hotkey, items: capturer.store.list().map(it => ({ ...it, purpose: capturer.purposes?.get(it.id) || null })) });
+    if (p === '/api/captures') return json(res, { supported: capturer.supported, hotkey: capturer.hotkey, hotkeys: capturer.hotkeys, items: capturer.store.list().map(it => ({ ...it, purpose: capturer.purposes?.get(it.id) || null })) });
     if (p === '/api/captures/file') {
       const file = capturer.store.file(url.searchParams.get('id'));
       if (!file) return json(res, { error: 'bad id' }, 400);
@@ -422,15 +426,34 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       const results = stash.value(data.data.items, data.data.flea, settings.profile(mode), picks);
       return json(res, { mode, pricesFrom: data.mode, results, total: results.reduce((a, r) => a + r.total, 0), flea: data.data.flea, error: data.error || null, fetchedAt: data.fetchedAt });
     }
+    // In-raid loot check: prices like the stash reader, plus price per slot and what still needs the item.
+    if (p === '/api/loot/value' && req.method === 'POST') {
+      const body = await readBody(req);
+      const mode = VALID_MODES.includes(body.mode) ? body.mode : effectiveMode();
+      const [data, tasks, hideout] = await Promise.all([
+        td.getItems(mode),
+        td.getTasks(mode).catch(() => null),
+        td.getHideout(mode).catch(err => { log.warn?.(`hideout: ${err.message}`); return null; }),
+      ]);
+      const picks = (Array.isArray(body.items) ? body.items : []).slice(0, 500).filter(x => x && typeof x.id === 'string');
+      const idx = loot.needsIndex(tasks?.data || [], progress.get(mode), hideout?.data || []);
+      const results = loot.withNeeds(stash.value(data.data.items, data.data.flea, settings.profile(mode), picks), data.data.items, idx);
+      let popup = null;
+      const at = body.popupAt;
+      if (at && Number.isFinite(at.x) && Number.isFinite(at.y) && results[0] && settings.get('lootPopup') && capturer.supported) {
+        popup = await capturer.popup(at.x, at.y, loot.popupText(results[0]), 4000).then(() => 'shown', err => `failed: ${err.message}`);
+      }
+      return json(res, { mode, pricesFrom: data.mode, results, hideoutKnown: !!hideout, questsKnown: !!tasks, popup, flea: data.data.flea, error: data.error || null, fetchedAt: data.fetchedAt });
+    }
     if (p === '/api/settings') {
       if (req.method === 'POST') {
         const before = settings.all();
         const after = settings.update(await readBody(req));
         if (before.logsPath !== after.logsPath || before.screenshotsPath !== after.screenshotsPath) startTracking();
         let hotkey = capturer.hotkey;
-        if (before.captureHotkey !== after.captureHotkey || before.captureScreen !== after.captureScreen) hotkey = await configureCapture();
+        if (['captureHotkey', 'captureScreen', 'lootCheckHotkey', 'lootScanHotkey'].some(k => before[k] !== after[k])) hotkey = await configureCapture();
         broadcast('state', publicState());
-        return json(res, { settings: after, mode: effectiveMode(), hotkey, restartNeeded: before.lanAccess !== after.lanAccess || before.port !== after.port });
+        return json(res, { settings: after, mode: effectiveMode(), hotkey, hotkeys: capturer.hotkeys, restartNeeded: before.lanAccess !== after.lanAccess || before.port !== after.port });
       }
       return json(res, settings.all());
     }

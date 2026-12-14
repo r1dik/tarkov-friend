@@ -27,6 +27,19 @@ const { analyzeItem, searchItems } = require('../lib/flea');
       return `${keyed.length} quests need keys (e.g. ${kSample}); ${data.length} quests, ${withSpots.length} with map spots; e.g. ${d.name} from ${d.trader.name}: ${d.objectives[0]?.description}`;
     });
   }
+  for (const mode of ['regular', 'pvp-season']) {
+    await check(`loot needs: quests and hideout (${mode})`, async () => {
+      const { needsIndex } = require('../lib/loot');
+      const [tasks, hideout] = await Promise.all([td.getTasks(mode), td.getHideout(mode)]);
+      if (hideout.data.length < 20) throw new Error(`only ${hideout.data.length} hideout upgrades`);
+      const types = {};
+      for (const t of tasks.data) for (const o of t.objectives) types[o.type] = (types[o.type] || 0) + 1;
+      const idx = needsIndex(tasks.data, {}, hideout.data);
+      const gp = [...idx.entries()].sort((a, b) => b[1].length - a[1].length)[0];
+      const st = new Set(hideout.data.map(h => h.station));
+      return `${hideout.data.length} hideout upgrades over ${st.size} stations (e.g. ${[...st].slice(0, 3).join(', ')}); ${idx.size} items wanted; most wanted ${gp[0]} by ${gp[1].length}; objective types ${JSON.stringify(types)}`;
+    });
+  }
   for (const mode of ['regular', 'pve', 'pvp-season']) {
     await check(`map extras (${mode})`, async () => {
       const { data } = await td.getMaps(mode);
