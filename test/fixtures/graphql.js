@@ -78,10 +78,10 @@ function makeFetch({ failHosts = [], calls = [] } = {}) {
       if (/^query Tasks/.test(query)) data = { data: { tasks: variables.mode === 'pve' ? tasks.slice(0, 2) : tasks } };
       else if (/^query Maps/.test(query)) data = { data: { maps } };
       else if (/^query Items/.test(query)) data = { data: { items, fleaMarket } };
-      else return { ok: false, status: 400, json: async () => ({}) };
+      else return { ok: false, status: 400, json: async () => ({}), text: async () => '{}' };
     } else if (url.includes('maps.json')) data = metaJson;
-    else return { ok: false, status: 404, json: async () => ({}) };
-    return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(data)) };
+    else return { ok: false, status: 404, json: async () => ({}), text: async () => '{}' };
+    return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(data)), text: async () => JSON.stringify(data) };
   };
 }
 

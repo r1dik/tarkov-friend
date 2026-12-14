@@ -59,6 +59,9 @@ test('season data: translation keys are replaced and traders named', () => {
     translations: ['$.items.*.name', "$.items[*]['shortName']"],
   };
   const items = applyTranslations(raw, { data: { k_name_a: 'Alpha thing', k_short_a: 'Alpha' } });
+  const rooted = applyTranslations({ data: { items: { a: { name: 'k_a', shortName: 'k_as' } } }, translations: ['$.data.items.*.name', '$.data.items.*.shortName'] }, { data: { k_a: 'LEDX Skin Transilluminator', k_as: 'LEDX' } });
+  assert.equal(rooted.items.a.name, 'LEDX Skin Transilluminator');
+  assert.equal(rooted.items.a.shortName, 'LEDX');
   const traders = applyTranslations({ data: { t1: { id: 't1', name: 'k_t1' } }, translations: ['$.*.name'] }, { data: { k_t1: 'Prapor' } });
   const n = normalizeSeasonItems(items, traders);
   assert.strictEqual(n.items[0].name, 'Alpha thing');
