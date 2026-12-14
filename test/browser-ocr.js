@@ -14,8 +14,22 @@ const puppeteer = require('puppeteer-core');
   // Tesseract logs notes like "Estimating resolution" as errors; failed loads are caught below by URL.
   page.on('console', m => { if (m.type() === 'error' && !/Estimating resolution|Failed to load resource/.test(m.text())) errors.push(m.text()); });
   page.on('response', r => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) errors.push(`${r.status()} ${r.url()}`); });
+  await page.setViewport({ width: 2000, height: 1088 }); // Bryan's app window size
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof app !== 'undefined' && app.tasks.length > 100, { timeout: 60000 });
+  // Every checkbox on the map's sidebar sits on the line of its own words.
+  const boxes = await page.evaluate(() => [...document.querySelectorAll('#tab-map .check')].map(l => {
+    const box = l.querySelector('input').getBoundingClientRect(), lab = l.getBoundingClientRect();
+    const mid = box.top + box.height / 2;
+    return { text: l.textContent.trim(), height: Math.round(lab.height), sameLine: mid > lab.top && mid < lab.bottom && box.left < lab.left + 30 };
+  }));
+  console.log(`Map checkboxes: ${boxes.map(b => `${b.text} (${b.height}px${b.sameLine ? '' : ', NOT on its line'})`).join(' | ')}`);
+  if (boxes.some(b => !b.sameLine || b.height > 30)) errors.push('a map checkbox is not on the same line as its words');
+  console.log('SIDEBAR_PNG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: { x: 0, y: 0, width: 320, height: 470 } }));
+  // Clicking the words ticks the box.
+  const before = await page.$eval('#layer-scav', e => e.checked);
+  await page.evaluate(() => [...document.querySelectorAll('#tab-map .check')].find(l => l.textContent.includes('Scav')).click());
+  if ((await page.$eval('#layer-scav', e => e.checked)) === before) errors.push('clicking "Scav extracts" did not tick its box');
   const picked = await page.evaluate(() => {
     const names = app.tasks.map(t => t.name).filter(n => n.split(' ').length >= 2 && n.length < 28 && !/[^A-Za-z0-9 \-']/.test(n));
     const pick = [names[3], names[40], names[90], names[150]].filter(Boolean);
