@@ -481,7 +481,7 @@ async function lootScan(img, info) {
 }
 
 // ------------------------------------------------------------ showing it
-const rub = n => `₽${Math.round(n || 0).toLocaleString('en-US')}`;
+const lootRub = n => `₽${Math.round(n || 0).toLocaleString('en-US')}`;
 
 function needsHtml(r) {
   if (!r?.needs?.length) return '';
@@ -514,7 +514,7 @@ function renderLootLast() {
     ${L.crop ? `<img src="${L.crop}" alt="">` : ''}
     <div>
       <div class="loot-name">${esc(r.name || 'Unknown item')}${r.count > 1 ? ` x${r.count}` : ''}${L.sure ? '' : ' <span class="badge warn">check</span>'}</div>
-      <div class="loot-price"><b>${rub(r.perSlot)}</b> a slot <span class="muted">· ${rub(r.total)} total · ${r.w}x${r.h}</span></div>
+      <div class="loot-price"><b>${lootRub(r.perSlot)}</b> a slot <span class="muted">· ${lootRub(r.total)} total · ${r.w}x${r.h}</span></div>
       <div class="muted">${sellWhere(r)}</div>
       ${needsHtml(r)}
       ${L.why ? `<div class="muted small">${esc(L.why)}</div>` : ''}
@@ -531,7 +531,7 @@ function renderLootScan() {
     S.rows.map(r => `<tr class="${r.sure ? '' : 'unsure'}">
       <td><img src="${r.crop}" alt="" class="loot-thumb"></td>
       <td>${esc(r.price?.name || '?')}${r.count > 1 ? ` x${r.count}` : ''}${r.sure ? '' : ' <span class="badge warn">check</span>'}</td>
-      <td><b>${rub(r.price?.perSlot)}</b></td><td>${rub(r.price?.total)}</td>
+      <td><b>${lootRub(r.price?.perSlot)}</b></td><td>${lootRub(r.price?.total)}</td>
       <td class="muted">${r.price ? sellWhere(r.price) : ''}</td>
       <td>${needsHtml(r.price)}</td></tr>`).join('')
   }</tbody></table>`;
