@@ -188,9 +188,14 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
     }
     groups = out;
   }
+  // Every building gets its own key, even when two share a name, so each picker changes only its own.
+  const used = new Set();
   const blds = groups.map(g => {
     const floors = [...g.floors];
-    const key = g.names[0] || `${Math.round(g.box.x0)},${Math.round(g.box.z0)}`;
+    const base = g.names[0] || `${Math.round(g.box.x0)},${Math.round(g.box.z0)}`;
+    let key = base;
+    for (let n = 2; used.has(key); n++) key = `${base} #${n}`;
+    used.add(key);
     return { key, name: g.names[0] || null, names: [...new Set(g.names)], box: g.box, floors, order: floorOrder(meta, floors), parts: g.parts };
   });
   if (wide.size) { const floors = [...wide]; blds.push({ key: '*', whole: true, floors, order: floorOrder(meta, floors), parts: [] }); }
@@ -282,7 +287,7 @@ function applyFloorDrawing() {
   const drawing = inner || mapView.ghostSvg;
   const drawnFloors = new Set();
   if (drawing) {
-    for (const g of [...drawing.children].filter(c => c.nodeName === 'g' && c.id)) {
+    for (const g of [...drawing.children].filter(c => c.nodeName === 'g' && c.id && c.id !== 'tf-veils')) {
       const keep = g.dataset.keepWithGroup;
       const fi = ls.findIndex(l => l.svgLayer && (g.id === l.svgLayer || keep === l.svgLayer));
       if (fi < 0) { g.classList.toggle('tf-hidden-layer', !inner || !(g.id === meta.svgLayer || keep === meta.svgLayer)); continue; }

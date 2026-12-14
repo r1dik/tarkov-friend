@@ -122,7 +122,8 @@ const puppeteer = require('puppeteer-core');
             const svgShapes = (mapView.svgEls || []).filter(e => e.key === b.key && e.floor === f && e.el.isConnected && !e.el.classList.contains('tf-hidden-layer') && !e.el.closest('.tf-ghost')).length;
             const otherShapes = (mapView.svgEls || []).filter(e => e.key !== b.key && e.el.isConnected && !e.el.classList.contains('tf-hidden-layer')).length;
             const group = !mapView.svgEls && mapView.svgInner && [...mapView.svgInner.children].some(g => l.svgLayer && (g.id === l.svgLayer || g.dataset.keepWithGroup === l.svgLayer) && !g.classList.contains('tf-hidden-layer') && g.querySelector('path,rect,polygon,polyline'));
-            out.push({ b: b.key, f: l.name, other: otherShapes, img: svgShapes ? `drawing (${svgShapes})` : group ? 'drawing' : mapView.floorTiles.length ? 'tiles' : '' });
+            const byKey = (mapView.svgEls || []).filter(e => e.floor === f).reduce((o, e) => { o[e.key] = (o[e.key] || 0) + 1; return o; }, {});
+            out.push({ b: b.key, f: l.name, other: otherShapes, byKey: JSON.stringify(byKey), img: svgShapes ? `drawing (${svgShapes})` : group ? 'drawing' : mapView.floorTiles.length ? 'tiles' : '' });
           }
           setBuildingFloor(b.key, -1);
         }
@@ -131,7 +132,40 @@ const puppeteer = require('puppeteer-core');
       const missing = res.out.filter(x => !x.img);
       for (const x of res.out.filter(x => x.other)) errors.push(`${name} ${res.style}: picking ${x.f} in ${x.b} also showed ${x.other} shapes of other buildings`);
       summary.push(`${name} (${res.style}): ${res.out.length} floor picks, ${missing.length} with no picture`);
-      for (const x of missing) noImage.push(`${name} ${res.style} ${x.b}: ${x.f}`);
+      for (const x of missing) noImage.push(`${name} ${res.style} ${x.b}: ${x.f} (shapes of this floor by building: ${x.byKey})`);
+    }
+  }
+  // Two buildings on different floors at once: each picker changes only its own building.
+  for (const name of ['customs', 'shoreline', 'streets-of-tarkov', 'reserve']) {
+    for (const style of ['svg', 'tile']) {
+      await page.select('#map-select', name);
+      if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', style);
+      await page.waitForFunction(() => mapView.buildings?.length && (!mapView.svgInner || mapView.svgEls), { timeout: 30000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 800));
+      const r = await page.evaluate(() => {
+        const keys = mapView.buildings.map(b => b.key);
+        const dup = keys.filter((k, i) => keys.indexOf(k) !== i);
+        const bs = mapView.buildings.filter(b => !b.whole && b.order.some(i => i >= 0)).slice(0, 10);
+        const bad = [];
+        let pairs = 0;
+        for (let a = 0; a < bs.length; a++) for (let c = a + 1; c < bs.length; c++) {
+          const A = bs[a], B = bs[c];
+          const before = new Map(mapView.floorSel);
+          const fa = A.order.find(i => i >= 0), fb = B.order.filter(i => i >= 0).find(i => i !== fa) ?? B.order.find(i => i >= 0);
+          setBuildingFloor(A.key, fa); setBuildingFloor(B.key, fb); pairs++;
+          if (mapView.floorSel.get(A.key) !== fa) bad.push(`${B.key} moved ${A.key}`);
+          const others = mapView.buildings.filter(x => x !== A && x !== B && mapView.floorSel.get(x.key) !== before.get(x.key)).map(x => x.key);
+          if (others.length) bad.push(`${A.key}+${B.key} moved ${others.join(',')}`);
+          const shown = (mapView.svgEls || []).filter(e => e.el.isConnected && !e.el.classList.contains('tf-hidden-layer') && !e.el.closest('.tf-ghost') && e.key !== A.key && e.key !== B.key).length;
+          if (shown) bad.push(`${A.key}+${B.key} showed ${shown} shapes of other buildings`);
+          setBuildingFloor(A.key, before.get(A.key)); setBuildingFloor(B.key, before.get(B.key));
+        }
+        return { style: mapView.svgInner ? 'drawing' : 'pictures', buildings: bs.length, pairs, dup, bad: bad.slice(0, 6) };
+      });
+      console.log(`Two buildings at once on ${name} (${r.style}): ${r.buildings} buildings, ${r.pairs} pairs, ${r.bad.length ? r.bad.join(' | ') : 'all independent'}`);
+      if (r.dup.length) errors.push(`${name}: buildings sharing a key: ${r.dup.join(', ')}`);
+      if (r.bad.length) errors.push(`${name} ${r.style}: ${r.bad.join(' | ')}`);
+      if (style === 'svg' && !(await page.$eval('#style-field', e => !e.hidden))) break;
     }
   }
   console.log(`Floor pictures: ${summary.join(' | ')}`);
