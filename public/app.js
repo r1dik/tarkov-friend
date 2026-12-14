@@ -75,7 +75,7 @@ function renderHeader() {
 }
 
 // ---------------------------------------------------------------- map
-const mapView = { map: null, layers: {}, metaKey: null, markersByTask: {}, placed: [], svgInner: null, floorTiles: [], floorSel: new Map(), buildings: [], svgEls: null, pickers: null, wholePicker: null, ghost: null, ghostSvg: null };
+const mapView = { map: null, layers: {}, metaKey: null, markersByTask: {}, placed: [], svgInner: null, floorTiles: [], floorSel: new Map(), buildings: [], svgEls: null, veils: [], pickers: null, wholePicker: null, ghost: null, ghostSvg: null };
 
 function metaFor(normalizedName) {
   const groups = app.meta || [];
@@ -278,6 +278,7 @@ function applyFloorDrawing() {
       if (on) drawnFloors.add(fi);
     }
     for (const e of mapView.svgEls || []) e.el.classList.toggle('tf-hidden-layer', e.key == null || mapView.floorSel.get(e.key) !== e.floor);
+    drawSvgVeils(meta, inner);
   }
   // Floor pictures (tiles) for floors with no drawing, cut to the building's outline.
   for (const l of mapView.floorTiles || []) l.remove();
@@ -292,7 +293,52 @@ function applyFloorDrawing() {
     const bounds = b.whole ? toBounds(meta.bounds) : L.latLngBounds([b.box.z0 - 4, b.box.x0 - 4], [b.box.z1 + 4, b.box.x1 + 4]);
     mapView.floorTiles.push(L.tileLayer(layer.tilePath, { pane, tileSize: meta.tileSize || 256, bounds, maxNativeZoom: meta.maxZoom, maxZoom: map.getMaxZoom() }).addTo(map));
   });
+  // In the picture style, the ground pictures under a building fade while one of its floors is shown.
+  for (const v of mapView.veils || []) v.remove();
+  mapView.veils = [];
+  if (!inner) {
+    if (!map.getPane('tf-veil')) map.createPane('tf-veil').style.zIndex = 420;
+    for (const b of mapView.buildings) {
+      if (mapView.floorSel.get(b.key) === -1) continue;
+      const bounds = b.whole ? toBounds(meta.bounds) : L.latLngBounds([b.box.z0 - 4, b.box.x0 - 4], [b.box.z1 + 4, b.box.x1 + 4]);
+      mapView.veils.push(L.rectangle(bounds, { pane: 'tf-veil', stroke: false, fillColor: '#0b0c0d', fillOpacity: VEIL, interactive: false }).addTo(map));
+    }
+  }
   clipFloorTiles();
+}
+// How much the ground level fades under a building while one of its other floors is picked.
+const VEIL = 0.75;
+// A building's outline in the drawing's own coordinates (needs the map on screen once).
+function svgBoxOf(inner, b) {
+  if (b.svgBox) return b.svgBox;
+  if (b.whole) { const v = inner.viewBox?.baseVal; return v?.width ? (b.svgBox = { x: v.x, y: v.y, w: v.width, h: v.height }) : null; }
+  const map = mapView.map, rect = map.getContainer().getBoundingClientRect(), ctm = inner.getScreenCTM();
+  if (!rect.width || !ctm) return null;
+  const inv = ctm.inverse();
+  const pts = [[b.box.z0 - 4, b.box.x0 - 4], [b.box.z1 + 4, b.box.x1 + 4]].map(ll => { const c = map.latLngToContainerPoint(ll); return new DOMPoint(c.x + rect.left, c.y + rect.top).matrixTransform(inv); });
+  return (b.svgBox = { x: Math.min(pts[0].x, pts[1].x), y: Math.min(pts[0].y, pts[1].y), w: Math.abs(pts[0].x - pts[1].x), h: Math.abs(pts[0].y - pts[1].y) });
+}
+// Floors are drawn above the ground level, with a dark veil between them over each building that
+// shows another floor, so a floor below ground (Factory's tunnels) isn't hidden under the ground.
+function drawSvgVeils(meta, inner) {
+  const ls = floorsOf(meta);
+  const floorGroups = [...inner.children].filter(c => c.nodeName === 'g' && c.id && ls.some(l => l.svgLayer && (c.id === l.svgLayer || c.dataset.keepWithGroup === l.svgLayer)));
+  let veils = inner.querySelector(':scope > g#tf-veils');
+  if (!veils) {
+    for (const g of floorGroups) inner.appendChild(g);
+    veils = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    veils.id = 'tf-veils';
+    inner.insertBefore(veils, floorGroups[0] || null);
+  }
+  veils.replaceChildren();
+  for (const b of mapView.buildings) {
+    if (mapView.floorSel.get(b.key) === -1) continue;
+    const r = svgBoxOf(inner, b);
+    if (!r) continue;
+    const el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    for (const [k, v] of Object.entries({ x: r.x, y: r.y, width: r.w, height: r.h, fill: '#0b0c0d', 'fill-opacity': VEIL })) el.setAttribute(k, v);
+    veils.appendChild(el);
+  }
 }
 function clipFloorTiles() {
   const map = mapView.map;
@@ -399,7 +445,7 @@ async function showMap(normalizedName, force = false) {
   if (newMap) mapView.floorSel = new Map();
 
   if (mapView.map) { mapView.map.remove(); mapView.map = null; }
-  mapView.svgInner = null; mapView.floorTiles = []; mapView.svgEls = null; mapView.ghost = null; mapView.ghostSvg = null;
+  mapView.svgInner = null; mapView.floorTiles = []; mapView.veils = []; mapView.svgEls = null; mapView.ghost = null; mapView.ghostSvg = null;
   mapView.pickers = null; mapView.wholePicker = null;
   // Floors drawn with no outline wait for the drawing to be measured; the rest are ready now.
   const pending = svgFloorsOf(meta);

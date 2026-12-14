@@ -104,6 +104,45 @@ const puppeteer = require('puppeteer-core');
   await page.evaluate(() => mapView.map.fitBounds(L.latLngBounds([[100, 140], [215, 270]])));
   await new Promise(r => setTimeout(r, 2500));
   console.log('MAP_DORMS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 330, y: 60, width: 1100, height: 800 } }));
+  // Every map's floor pickers: each floor should bring up its own picture (a drawing or tiles).
+  const noImage = [], summary = [];
+  for (const style of ['svg', 'tile']) {
+    const maps = await page.evaluate(() => app.maps.map(m => m.normalizedName).filter(n => floorsOf(metaFor(n)).length));
+    for (const name of maps) {
+      await page.select('#map-select', name);
+      if (await page.$eval('#style-field', e => e.hidden)) { if (style === 'tile') continue; } else await page.select('#map-style', style);
+      await page.waitForFunction(() => { const m = metaFor(app.viewMap); const tile = !mapView.svgInner && (!m.svgPath || $('#map-style').value === 'tile'); return (!svgFloorsOf(m).size || mapView.svgEls) && (tile || mapView.svgInner); }, { timeout: 20000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 400));
+      const res = await page.evaluate(async () => {
+        const meta = metaFor(app.viewMap), out = [];
+        for (const b of [...mapView.buildings]) {
+          for (const f of b.order.filter(i => i >= 0)) {
+            setBuildingFloor(b.key, f);
+            const l = floorsOf(meta)[f];
+            const svgShapes = (mapView.svgEls || []).filter(e => e.key === b.key && e.floor === f && !e.el.classList.contains('tf-hidden-layer')).length;
+            const group = mapView.svgInner && [...mapView.svgInner.children].some(g => l.svgLayer && (g.id === l.svgLayer || g.dataset.keepWithGroup === l.svgLayer) && !g.classList.contains('tf-hidden-layer') && g.querySelector('path,rect,polygon,polyline'));
+            out.push({ b: b.key, f: l.name, img: svgShapes ? `drawing (${svgShapes})` : group ? 'drawing' : mapView.floorTiles.length ? 'tiles' : '' });
+          }
+          setBuildingFloor(b.key, -1);
+        }
+        return { style: mapView.svgInner ? 'drawing' : 'pictures', out };
+      });
+      const missing = res.out.filter(x => !x.img);
+      summary.push(`${name} (${res.style}): ${res.out.length} floor picks, ${missing.length} with no picture`);
+      for (const x of missing) noImage.push(`${name} ${res.style} ${x.b}: ${x.f}`);
+    }
+  }
+  console.log(`Floor pictures: ${summary.join(' | ')}`);
+  console.log(`Floors with no picture of their own: ${noImage.join(' | ') || 'none'}`);
+  // Factory's tunnels, as Bryan saw them.
+  await page.select('#map-select', 'factory');
+  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+  const tun = await page.evaluate(() => { const meta = metaFor(app.viewMap); const b = mapView.buildings[0]; const f = b?.order.find(i => i >= 0 && /tunnel/i.test(floorsOf(meta)[i].name)); if (f == null) return null; setBuildingFloor(b.key, f); mapView.map.fitBounds(toBounds(meta.bounds)); return { b: b.key, veils: mapView.svgInner?.querySelectorAll('#tf-veils rect').length }; });
+  console.log(`Factory tunnels: ${JSON.stringify(tun)}`);
+  if (!tun) errors.push('no Tunnels button on Factory');
+  await new Promise(r => setTimeout(r, 2000));
+  console.log('MAP_TUNNELS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   if (pictures404.length) console.log(`Missing pictures (${pictures404.length}): ${pictures404.slice(0, 5).join(' | ')}`);
   await browser.close();
   if (errors.length) { console.log(`FAIL ${errors.join(' | ')}`); process.exit(1); }
