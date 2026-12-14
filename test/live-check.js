@@ -28,6 +28,9 @@ const { analyzeItem, searchItems } = require('../lib/flea');
   for (const mode of ['regular', 'pve', 'pvp-season']) {
     await check(`flea (${mode})`, async () => {
       const res = await td.getItems(mode);
+      const sample = res.data.items.find(i => i.id === '5c0530ee86f774697952d952') || res.data.items[0];
+      console.log(`     sample item: ${JSON.stringify(sample).slice(0, 600)}`);
+      console.log(`     flea settings: ${JSON.stringify(res.data.flea)}`);
       const ledx = searchItems(res.data.items, 'ledx')[0];
       const a = ledx && analyzeItem(ledx, res.data.flea, { playerLevel: 30 });
       return `${res.data.items.length} items from ${res.data.source}${res.error ? ` (NOTE: ${res.error})` : ''}; LEDX flea ₽${a?.fleaPrice}, fee ₽${a?.fee}, best trader ${a?.bestTrader?.trader} ₽${a?.bestTrader?.priceRUB}, sell to ${a?.verdict.sellTo}`;
