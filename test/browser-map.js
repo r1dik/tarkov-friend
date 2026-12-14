@@ -54,7 +54,11 @@ const puppeteer = require('puppeteer-core');
   const svgShown = await page.evaluate(() => [...(mapView.svgInner?.children || [])].filter(g => g.id && !g.classList.contains('tf-hidden-layer')).map(g => g.id));
   console.log(`Dimmed markers: ground level ${ground.dim} of ${ground.all}, 2nd Floor ${second.dim} of ${second.all}; drawing groups shown: ${svgShown.join(', ')}`);
   if (!ground.dim || ground.dim === second.dim) errors.push('switching floors did not change which markers are dimmed');
-  if (!svgShown.includes('Second_Floor')) errors.push("the 2nd floor drawing isn't shown");
+  if (!svgShown.includes('Second_Floor')) {
+    // tarkov.dev's map pictures sometimes fail on their side; that's not this app's fault.
+    if (pictures404.some(u => /^5\d\d .*Shoreline\.svg/.test(u))) console.log("::warning::tarkov.dev couldn't send the Shoreline drawing just now, so the floor drawing wasn't checked");
+    else errors.push("the 2nd floor drawing isn't shown");
+  }
   // Pictures: the Resort on the 2nd floor, and the whole map with bosses.
   await page.evaluate(() => mapView.map.fitBounds(L.latLngBounds([[-175, -275], [-55, -120]])));
   await new Promise(r => setTimeout(r, 2500));
