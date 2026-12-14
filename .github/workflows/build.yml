@@ -114,7 +114,7 @@ jobs:
           if ($check.Count -ge 1) {
             Invoke-WebRequest -Uri "http://localhost:7398/api/captures/file?id=$($check[0].id)" -OutFile "$env:RUNNER_TEMP\loot-check.png"
             $img = [System.Drawing.Image]::FromFile("$env:RUNNER_TEMP\loot-check.png")
-            Write-Host "Check picture: $($img.Width)x$($img.Height) (the box around the mouse)"
+            Write-Host "Check picture: $($img.Width)x$($img.Height) (the monitor the mouse is on)"
             $img.Dispose()
           } else { Write-Host "::warning::The simulated loot check key did not take a picture" }
           $v = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/loot/value" -Body '{"items":[{"id":"59faff1d86f7746c51718c9c","count":1}],"popupAt":{"x":400,"y":300}}'
