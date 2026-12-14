@@ -282,9 +282,12 @@ function findLootItems(a, L) {
       found.push(snapItem(a, f, L));
     }
   }
-  fillGaps(a, regions, found, L);
-  growItems(a, found, L);
   refitItems(a, found, L);
+  growItems(a, found, L);
+  keepBestDrawn(a, found, L);
+  const before = found.length;
+  fillGaps(a, regions, found, L);
+  if (found.length > before) { growItems(a, found, L); keepBestDrawn(a, found, L); }
   return { regions, found };
 }
 
@@ -292,28 +295,45 @@ function findLootItems(a, L) {
 function fillGaps(a, regions, found, L) {
   const inside = (o, x, y) => x >= o.x && x < o.x + o.pw && y >= o.y && y < o.y + o.ph;
   const overlap = (p, q) => Math.max(0, Math.min(p.x + p.pw, q.x + q.pw) - Math.max(p.x, q.x)) * Math.max(0, Math.min(p.y + p.ph, q.y + q.ph) - Math.max(p.y, q.y));
-  const busy = (x0, y0, x1, y1) => {
+  const busy = (x0, y0, x1, y1, min = 10) => {
     let n = 0, s = 0, s2 = 0;
-    for (let y = Math.round(y0); y < y1; y += 2) for (let x = Math.round(x0); x < x1; x += 2) { const v = a.g[y * a.W + x]; s += v; s2 += v * v; n++; }
-    return n && Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)) > 10;
+    for (let y = Math.max(0, Math.round(y0)); y < Math.min(a.H, y1); y += 2) for (let x = Math.max(0, Math.round(x0)); x < Math.min(a.W, x1); x += 2) { const v = a.g[y * a.W + x]; s += v; s2 += v * v; n++; }
+    return n && Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)) > min;
   };
   let tries = 0;
+  const tryAt = (cx, cy) => {
+    if (found.some(o => inside(o, cx, cy))) return;
+    if (!busy(cx - L * 0.35, cy - L * 0.35, cx + L * 0.35, cy + L * 0.35)) return;
+    if (++tries > 60) return;
+    const f = itemAround(a, { x: cx, y: cy }, L);
+    if (!f) return;
+    // Something must be drawn inside the frame itself, not just lines near the starting point.
+    if (!busy(f.x + L * 0.18, f.y + L * 0.18, f.x + f.pw - L * 0.18, f.y + f.ph - L * 0.18, 6)) return;
+    const pad = L * 0.15;
+    const sides = [edgeStrength(a, true, f.y, f.x + pad, f.x + f.pw - pad), edgeStrength(a, true, f.y + f.ph, f.x + pad, f.x + f.pw - pad),
+      edgeStrength(a, false, f.x, f.y + pad, f.y + f.ph - pad), edgeStrength(a, false, f.x + f.pw, f.y + pad, f.y + f.ph - pad)];
+    const weakest = Math.min(...sides);
+    if (weakest < 15) return;
+    // A frame around several items has their frames running through it.
+    for (let k = 1; k < f.w; k++) if (edgeStrength(a, false, f.x + k * L, f.y + pad, f.y + f.ph - pad) >= weakest * 0.6) return;
+    for (let k = 1; k < f.h; k++) if (edgeStrength(a, true, f.y + k * L, f.x + pad, f.x + f.pw - pad) >= weakest * 0.6) return;
+    // It may only push aside pieces whose own frame is drawn much less clearly.
+    const hits = found.filter(o => overlap(o, f) > 0.1 * Math.min(o.pw * o.ph, f.pw * f.ph));
+    if (hits.some(o => frameScore(a, o, L) >= weakest * 0.5)) return;
+    for (const o of hits) found.splice(found.indexOf(o), 1);
+    found.push(snapItem(a, f, L));
+  };
   for (const r of regions) {
     const xs = r.gx.lines, ys = r.gy.lines;
-    for (let j = 0; j + 1 < ys.length; j++) for (let i = 0; i + 1 < xs.length; i++) {
-      const cx = (xs[i] + xs[i + 1]) / 2, cy = (ys[j] + ys[j + 1]) / 2;
-      if (found.some(o => inside(o, cx, cy))) continue;
-      if (!busy(xs[i] + L * 0.15, ys[j] + L * 0.15, xs[i + 1] - L * 0.15, ys[j + 1] - L * 0.15)) continue;
-      if (++tries > 40) return;
-      const f = itemAround(a, { x: cx, y: cy }, L);
-      if (!f) continue;
-      const pad = L * 0.15;
-      const sides = [edgeStrength(a, true, f.y, f.x + pad, f.x + f.pw - pad), edgeStrength(a, true, f.y + f.ph, f.x + pad, f.x + f.pw - pad),
-        edgeStrength(a, false, f.x, f.y + pad, f.y + f.ph - pad), edgeStrength(a, false, f.x + f.pw, f.y + pad, f.y + f.ph - pad)];
-      if (Math.min(...sides) < 15) continue;
-      if (found.some(o => overlap(o, f) > 0.1 * Math.min(o.pw * o.ph, f.pw * f.ph))) continue;
-      found.push(snapItem(a, f, L));
-    }
+    for (let j = 0; j + 1 < ys.length; j++) for (let i = 0; i + 1 < xs.length; i++) tryAt((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2);
+  }
+  // A small grid filled by one item (a rig slot holding a plate) shows no grid lines of its own; such
+  // slots sit in a row beside other small grids, so look along that row too.
+  for (const r of regions) {
+    const xs = r.gx.lines, ys = r.gy.lines;
+    if (xs.length > 4 || ys.length > 4) continue;
+    const cy = (ys[0] + ys[1]) / 2;
+    for (let d = 0.5; d <= 3; d += 0.5) { tryAt(xs[xs.length - 1] + d * L, cy); tryAt(xs[0] - d * L, cy); }
   }
 }
 
@@ -332,6 +352,22 @@ function refitItems(a, found, L) {
     if (found.some(o => o !== f && overlap(o, g) > 0.25 * Math.min(o.pw * o.ph, g.pw * g.ph))) continue;
     found[k] = snapItem(a, { ...f, ...g, framed: Math.max(f.framed || 0, g.framed) }, L);
   }
+}
+
+// Where two found items overlap, keep the one whose frame is drawn most clearly all round.
+function frameScore(a, f, L) {
+  const pad = L * 0.15;
+  return Math.min(edgeStrength(a, true, f.y, f.x + pad, f.x + f.pw - pad), edgeStrength(a, true, f.y + f.ph, f.x + pad, f.x + f.pw - pad),
+    edgeStrength(a, false, f.x, f.y + pad, f.y + f.ph - pad), edgeStrength(a, false, f.x + f.pw, f.y + pad, f.y + f.ph - pad));
+}
+function keepBestDrawn(a, found, L) {
+  const score = f => frameScore(a, f, L);
+  const overlap = (p, q) => Math.max(0, Math.min(p.x + p.pw, q.x + q.pw) - Math.max(p.x, q.x)) * Math.max(0, Math.min(p.y + p.ph, q.y + q.ph) - Math.max(p.y, q.y));
+  const ranked = found.map(f => ({ f, s: score(f) })).sort((p, q) => q.s - p.s);
+  const kept = [];
+  for (const { f } of ranked) if (!kept.some(o => overlap(o, f) > 0.1 * Math.min(o.pw * o.ph, f.pw * f.ph))) kept.push(f);
+  found.length = 0;
+  found.push(...kept);
 }
 
 // How strongly a line is drawn: the mean contrast along it, at its best spot within two pixels.
