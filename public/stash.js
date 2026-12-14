@@ -329,12 +329,15 @@ function findItems(a) {
     }
     const mean = s / n, sd = Math.sqrt(Math.max(0, s2 / n - mean * mean));
     // Every item shows its short name in light grey along its top edge; empty cells show nothing there.
-    let ink = 0, tn = 0;
+    const lums = [];
     for (let y = Math.round(ys[j] + 2); y < Math.round(ys[j] + L * 0.25); y++) for (let x = Math.round(xs[i] + 2); x < Math.round(xs[i + 1] - 2); x++) {
       const q = (y * W + x) * 4, mx = Math.max(px[q], px[q + 1], px[q + 2]);
-      if (mx > 150 && mx - Math.min(px[q], px[q + 1], px[q + 2]) < 50) ink++;
-      tn++;
+      lums.push(mx - Math.min(px[q], px[q + 1], px[q + 2]) < 50 ? mx : 0);
     }
+    const bg = [...lums].sort((p, q) => p - q)[Math.floor(lums.length / 2)] || 0;
+    let ink = 0;
+    for (const v of lums) if (v > bg + 60 && v > 110) ink++;
+    const tn = lums.length || 1;
     cell.push({ i, j, mean, busy: sd + 0.5 * (sat / n) + en / n, ink: ink / tn });
   }
   // Lines between neighbouring cells.
@@ -354,6 +357,24 @@ function findItems(a) {
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     if (i + 1 < nx) { const v = vEdge(i + 1, j); edgeV.set(id(i, j), v); if (v < LINE) parent[find(id(i, j))] = find(id(i + 1, j)); }
     if (j + 1 < ny) { const v = hEdge(i, j + 1); edgeH.set(id(i, j), v); if (v < LINE) parent[find(id(i, j))] = find(id(i, j + 1)); }
+  }
+  // Every item shows its name in its top right cell. A filled part with no name there is the
+  // left or lower part of a bigger item whose dividing line was misread: join it to that item.
+  const byCell = (i, j) => cell[id(i, j)];
+  for (let round = 0; round < 3; round++) {
+    const groupsNow = new Map();
+    for (const c of cell) { const r = find(id(c.i, c.j)); if (!groupsNow.has(r)) groupsNow.set(r, []); groupsNow.get(r).push(c); }
+    let joined = 0;
+    for (const [r, cells] of groupsNow) {
+      if (!cells.some(filled)) continue;
+      const i1 = Math.max(...cells.map(c => c.i)), j0 = Math.min(...cells.map(c => c.j));
+      const top = byCell(i1, j0);
+      if (top.ink > 0.03) continue;
+      const right = i1 + 1 < nx ? byCell(i1 + 1, j0) : null, up = j0 > 0 ? byCell(i1, j0 - 1) : null;
+      const target = [right, up].find(c => c && filled(c) && find(id(c.i, c.j)) !== r);
+      if (target) { parent[find(r)] = find(id(target.i, target.j)); joined++; }
+    }
+    if (!joined) break;
   }
   const groups = new Map();
   for (const c of cell) { const r = find(id(c.i, c.j)); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(c); }
@@ -418,24 +439,47 @@ function getStashWorker() {
 }
 
 // A strip of the picture, enlarged and turned into dark text on white for the OCR.
+// Names and stack counts are light grey and right-aligned, so only the light, colourless
+// pixels of the rightmost run of text are kept; bits of the item's picture to the left go.
 function textStrip(canvas, x, y, w, h) {
   const scale = Math.max(2, Math.min(6, 64 / h));
-  const pad = 12;
+  const pad = 14;
+  const iw = Math.round(w * scale), ih = Math.round(h * scale);
   const c = document.createElement('canvas');
-  c.width = Math.round(w * scale) + pad * 2; c.height = Math.round(h * scale) + pad * 2;
+  c.width = iw + pad * 2; c.height = ih + pad * 2;
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(canvas, x, y, w, h, pad, pad, c.width - pad * 2, c.height - pad * 2);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(canvas, x, y, w, h, pad, pad, iw, ih);
   const d = ctx.getImageData(0, 0, c.width, c.height);
-  const p = d.data;
-  // The game writes item names in light grey; keep only the bright, colourless pixels as text.
-  let inkCount = 0;
-  for (let i = 0; i < p.length; i += 4) {
+  const p = d.data, n = c.width * c.height;
+  const lum = new Float32Array(n);
+  const vals = [];
+  for (let k = 0, i = 0; k < n; k++, i += 4) {
     const mx = Math.max(p[i], p[i + 1], p[i + 2]), mn = Math.min(p[i], p[i + 1], p[i + 2]);
-    const inBorder = (i / 4) % c.width < pad || (i / 4) % c.width >= c.width - pad || i / 4 < pad * c.width || i / 4 >= (c.height - pad) * c.width;
-    const ink = !inBorder && mx > 150 && mx - mn < 60;
-    if (ink) inkCount++;
-    const v = ink ? Math.max(0, 255 - (mx - 120) * 2.5) : 255;
+    lum[k] = mx - mn < 55 ? mx : 0;
+    const xx = k % c.width, yy = (k / c.width) | 0;
+    if (xx >= pad && xx < pad + iw && yy >= pad && yy < pad + ih) vals.push(lum[k]);
+  }
+  vals.sort((a, b) => a - b);
+  const bg = vals[Math.floor(vals.length / 2)] || 0;
+  const cut = Math.max(105, bg + 55);
+  const colInk = new Int32Array(c.width);
+  for (let k = 0; k < n; k++) if (lum[k] > cut) colInk[k % c.width]++;
+  // From the right: the first column with text, then left while gaps stay shorter than a letter space or two.
+  let right = c.width - 1;
+  while (right > 0 && colInk[right] === 0) right--;
+  let left = right, gap = 0;
+  const maxGap = ih * 0.45;
+  for (let xx = right; xx >= 0; xx--) {
+    if (colInk[xx]) { left = xx; gap = 0; } else if (++gap > maxGap) break;
+  }
+  let inkCount = 0;
+  for (let k = 0, i = 0; k < n; k++, i += 4) {
+    const xx = k % c.width;
+    const on = lum[k] > cut * 0.8 && xx >= left - 2 && xx <= right + 2;
+    const v = on ? Math.max(0, Math.min(255, 255 - ((lum[k] - cut * 0.8) / Math.max(1, 255 - cut * 0.8)) * 400)) : 255;
+    if (on && lum[k] > cut) inkCount++;
     p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255;
   }
   ctx.putImageData(d, 0, 0);
