@@ -1,0 +1,265 @@
+'use strict';
+// Tarkov Friend: local server for the map, quests, flea market and log-based tracking.
+// Open http://localhost:7270 on any screen.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { Settings } = require('./lib/settings');
+const { Progress } = require('./lib/progress');
+const { TarkovDev, apiMode } = require('./lib/tarkovdev');
+const { analyzeItem, searchItems } = require('./lib/flea');
+const { LogWatcher, ScreenshotWatcher } = require('./lib/watchers');
+
+const PUBLIC = path.join(__dirname, 'public');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon' };
+
+function createApp({ settings, progress, td, log = console, startWatchers = true } = {}) {
+  const state = {
+    detectedMode: null,
+    currentMap: null, // tarkov.dev normalizedName
+    mapNameId: null,
+    raid: null, // { raidId, startedAt, live, ended }
+    position: null,
+    logs: { status: 'off', folder: null, session: null },
+    screenshots: { status: 'off', folder: null },
+    recent: [],
+  };
+  const clients = new Set();
+
+  const effectiveMode = () => (settings.get('followGameMode') && state.detectedMode) ? state.detectedMode : settings.get('gameMode');
+
+  function broadcast(type, data) {
+    const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of clients) res.write(msg);
+  }
+  function publicState() { return { ...state, mode: effectiveMode() }; }
+  function note(text, kind = 'info') {
+    const item = { text, kind, at: new Date().toISOString() };
+    state.recent.unshift(item);
+    state.recent.length = Math.min(state.recent.length, 30);
+    broadcast('toast', item);
+  }
+
+  async function mapByNameId(nameId) {
+    const { data: maps } = await td.getMaps(effectiveMode());
+    const id = String(nameId).toLowerCase();
+    return maps.find(m => (m.nameId || '').toLowerCase() === id) || null;
+  }
+
+  async function findTask(ev) {
+    const { data: tasks } = await td.getTasks(effectiveMode());
+    return tasks.find(t => t.id === ev.taskId)
+      || tasks.find(t => [t.startMessageId, t.successMessageId, t.failMessageId].includes(ev.taskId))
+      || null;
+  }
+
+  async function onGameEvent(ev) {
+    try {
+      switch (ev.type) {
+        case 'sessionMode':
+          if (ev.mode && ev.mode !== state.detectedMode) {
+            state.detectedMode = ev.mode;
+            if (!ev.replay) note(`Game mode: ${modeLabel(ev.mode)}`);
+          }
+          break;
+        case 'raidStart': {
+          const map = await mapByNameId(ev.mapNameId).catch(() => null);
+          state.mapNameId = ev.mapNameId;
+          state.currentMap = map ? map.normalizedName : null;
+          state.raid = { raidId: ev.raidId, startedAt: ev.at, live: false, ended: false, online: ev.online };
+          state.position = null;
+          if (!ev.replay) note(`Loading into ${map ? map.name : ev.mapNameId}`);
+          break;
+        }
+        case 'raidLive':
+          if (state.raid) state.raid.live = true;
+          break;
+        case 'matchCancelled':
+          if (state.raid && !state.raid.live) state.raid = null;
+          break;
+        case 'raidEnd':
+          if (state.raid) { state.raid.ended = true; state.raid.live = false; }
+          if (!ev.replay) note('Raid over');
+          break;
+        case 'task': {
+          const task = await findTask(ev).catch(() => null);
+          if (!task) break;
+          const status = { started: 'active', finished: 'done', failed: 'failed' }[ev.status];
+          const changed = progress.applyLogEvent(effectiveMode(), task.id, status);
+          if (changed) {
+            broadcast('progress', { mode: effectiveMode(), tasks: progress.get(effectiveMode()) });
+            if (!ev.replay) note(`${{ active: 'Quest started', done: 'Quest completed', failed: 'Quest failed' }[status]}: ${task.name}`, status === 'failed' ? 'warn' : 'good');
+          }
+          break;
+        }
+        case 'fleaSold':
+          if (!ev.replay) note(`Flea sale${ev.buyer ? ` to ${ev.buyer}` : ''}`, 'good');
+          break;
+      }
+      broadcast('state', publicState());
+    } catch (err) {
+      log.warn?.(`event ${ev.type} failed: ${err.message}`);
+    }
+  }
+
+  let logWatcher, shotWatcher;
+  let eventQueue = Promise.resolve();
+  function startTracking() {
+    logWatcher?.stop(); shotWatcher?.stop();
+    logWatcher = new LogWatcher({ logsPath: settings.get('logsPath') });
+    logWatcher.on('status', s => { state.logs = s; broadcast('state', publicState()); });
+    // One event at a time, in order: a raid start must finish before the raid goes live.
+    logWatcher.on('event', ev => { eventQueue = eventQueue.then(() => onGameEvent(ev)); });
+    logWatcher.on('error', err => log.warn?.(`log watcher: ${err.message}`));
+    logWatcher.start();
+
+    shotWatcher = new ScreenshotWatcher({ folder: settings.get('screenshotsPath') });
+    shotWatcher.on('status', s => { state.screenshots = s; broadcast('state', publicState()); });
+    shotWatcher.on('position', pos => {
+      state.position = { ...pos, map: state.currentMap };
+      broadcast('state', publicState());
+    });
+    shotWatcher.start();
+  }
+  if (startWatchers) startTracking();
+
+  // --- HTTP -------------------------------------------------------------
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://localhost');
+    const p = url.pathname;
+    const modeParam = url.searchParams.get('mode') || effectiveMode();
+
+    if (p === '/api/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.write(`event: state\ndata: ${JSON.stringify(publicState())}\n\n`);
+      clients.add(res);
+      const ping = setInterval(() => res.write(': ping\n\n'), 25e3);
+      req.on('close', () => { clients.delete(res); clearInterval(ping); });
+      return;
+    }
+    if (p === '/api/bootstrap') return json(res, { settings: settings.all(), state: publicState() });
+    if (p === '/api/maps') {
+      const [maps, meta] = await Promise.all([td.getMaps(modeParam), td.getMapsMeta()]);
+      return json(res, { maps: maps.data, meta: meta.data, stale: maps.stale || meta.stale, fetchedAt: maps.fetchedAt });
+    }
+    if (p === '/api/tasks') {
+      const tasks = await td.getTasks(modeParam);
+      return json(res, { mode: modeParam, tasks: tasks.data, progress: progress.get(modeParam), stale: tasks.stale, fetchedAt: tasks.fetchedAt });
+    }
+    if (p === '/api/progress' && req.method === 'POST') {
+      const body = await readBody(req);
+      const mode = body.mode || effectiveMode();
+      const tasks = progress.set(mode, String(body.taskId), body.status ?? null);
+      broadcast('progress', { mode, tasks });
+      return json(res, { mode, tasks });
+    }
+    if (p === '/api/progress/reset' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (body.confirm !== true) return json(res, { error: 'confirm required' }, 400);
+      const mode = body.mode || effectiveMode();
+      progress.reset(mode);
+      broadcast('progress', { mode, tasks: {} });
+      return json(res, { mode, tasks: {} });
+    }
+    if (p === '/api/flea/search') {
+      const data = await td.getItems(modeParam);
+      const results = searchItems(data.data.items, url.searchParams.get('q'), 40)
+        .map(item => ({ item, analysis: analyzeItem(item, data.data.flea, settings.all()) }));
+      return json(res, { mode: data.mode, requestedMode: modeParam, results, flea: data.data.flea, source: data.data.source, error: data.error || null, stale: data.stale, fetchedAt: data.fetchedAt });
+    }
+    if (p === '/api/settings') {
+      if (req.method === 'POST') {
+        const before = settings.all();
+        const after = settings.update(await readBody(req));
+        if (before.logsPath !== after.logsPath || before.screenshotsPath !== after.screenshotsPath) startTracking();
+        broadcast('state', publicState());
+        return json(res, { settings: after, restartNeeded: before.lanAccess !== after.lanAccess || before.port !== after.port });
+      }
+      return json(res, settings.all());
+    }
+    if (p === '/api/refresh' && req.method === 'POST') {
+      const m = effectiveMode();
+      await Promise.allSettled([td.getTasks(m, { force: true }), td.getMaps(m, { force: true }), td.getItems(m, { force: true }), td.getMapsMeta({ force: true })]);
+      return json(res, { ok: true });
+    }
+    if (p.startsWith('/api/')) return json(res, { error: 'not found' }, 404);
+    return serveStatic(p, res);
+  }
+
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch(err => {
+      log.warn?.(`${req.url}: ${err.message}`);
+      if (!res.headersSent) json(res, { error: err.message }, 502);
+      else res.end();
+    });
+  });
+  server.stopAll = () => { logWatcher?.stop(); shotWatcher?.stop(); for (const c of clients) c.end(); };
+  server.onGameEvent = onGameEvent;
+  server.state = state;
+  return server;
+}
+
+// Opens the UI in its own Edge window (app mode), or the default browser if Edge is missing.
+function openAppWindow(url) {
+  const { spawn } = require('child_process');
+  const opts = { windowsHide: true, stdio: 'ignore', windowsVerbatimArguments: true };
+  const edge = spawn('cmd', ['/c', `start "" msedge --app=${url}`], opts);
+  edge.on('exit', code => { if (code !== 0) spawn('cmd', ['/c', `start "" ${url}`], opts); });
+}
+
+function modeLabel(m) { return { regular: 'PvP', pve: 'PvE', 'pvp-season': 'PvP season' }[m] || m; }
+
+function json(res, data, code = 200) {
+  const body = JSON.stringify(data);
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', c => { raw += c; if (raw.length > 1e6) { reject(new Error('body too large')); req.destroy(); } });
+    req.on('end', () => { try { resolve(raw ? JSON.parse(raw) : {}); } catch { reject(new Error('bad JSON')); } });
+    req.on('error', reject);
+  });
+}
+
+function serveStatic(p, res) {
+  const rel = p === '/' ? 'index.html' : decodeURIComponent(p).replace(/^\/+/, '');
+  const file = path.normalize(path.join(PUBLIC, rel));
+  if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); return res.end(); }
+  fs.readFile(file, (err, buf) => {
+    if (err) { res.writeHead(404); return res.end('Not found'); }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.end(buf);
+  });
+}
+
+if (require.main === module) {
+  const settings = new Settings();
+  const progress = new Progress(settings.dir);
+  const td = new TarkovDev({ cacheDir: path.join(settings.dir, 'cache') });
+  const server = createApp({ settings, progress, td });
+  const host = settings.get('lanAccess') ? '0.0.0.0' : '127.0.0.1';
+  const port = Number(process.env.PORT) || settings.get('port');
+  server.on('error', err => {
+    if (err.code === 'EADDRINUSE') console.error(`Port ${port} is already in use. Is Tarkov Friend already running? Open http://localhost:${port}`);
+    else console.error(err);
+    process.exit(1);
+  });
+  server.listen(port, host, () => {
+    console.log(`Tarkov Friend is running: http://localhost:${port}`);
+    if (host === '0.0.0.0') console.log('Phone access is on: open http://<this PC\'s IP>:' + port + ' on your phone.');
+    console.log(`Data folder: ${settings.dir}`);
+    console.log('Keep this window open while you play. Close it to stop Tarkov Friend.');
+    if (process.platform === 'win32' && !process.argv.includes('--no-open')) openAppWindow(`http://localhost:${port}`);
+    // Warm the cache so the first screen opens fast.
+    const m = apiMode(settings.get('gameMode'));
+    Promise.allSettled([td.getMapsMeta(), td.getMaps(m), td.getTasks(m)]).then(r => {
+      const failed = r.filter(x => x.status === 'rejected');
+      if (failed.length) console.warn(`Couldn't reach tarkov.dev yet: ${failed[0].reason.message}`);
+    });
+  });
+}
+
+module.exports = { createApp };

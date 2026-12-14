@@ -1,0 +1,23 @@
+{
+  "name": "tarkov-friend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Escape from Tarkov companion: live map with quest markers, quest tracker, flea market and log-based tracking.",
+  "main": "server.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\"",
+    "build:win": "npx --yes @yao-pkg/pkg@6.26.3 . --targets node22-win-x64 --output dist/TarkovFriend.exe"
+  },
+  "license": "MIT",
+  "bin": "server.js",
+  "pkg": {
+    "assets": [
+      "public/**/*"
+    ]
+  }
+}

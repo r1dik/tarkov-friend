@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tarkov Friend</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Tarkov Friend</div>
+    <nav class="tabs" role="tablist">
+      <button data-tab="map" class="active">Map</button>
+      <button data-tab="quests">Quests</button>
+      <button data-tab="flea">Flea market</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+    <div class="status">
+      <span id="mode-badge" class="badge" title="Game mode used for quests and prices"></span>
+      <span id="raid-badge" class="badge muted"></span>
+      <span id="conn-dot" class="dot" title="Connection to the local app"></span>
+    </div>
+  </header>
+
+  <main>
+    <section id="tab-map" class="tab active">
+      <aside class="sidebar" id="map-sidebar">
+        <label class="field">Map
+          <select id="map-select"></select>
+        </label>
+        <label class="check"><input type="checkbox" id="follow-raid"> Switch to my raid's map</label>
+        <label class="field" id="style-field" hidden>Style
+          <select id="map-style"><option value="svg">Drawing</option><option value="tile">Satellite</option></select>
+        </label>
+        <div class="field">Show
+          <label class="check"><input type="checkbox" id="layer-quests" checked> Quest objectives</label>
+          <label class="check sub"><input type="checkbox" id="layer-available"> Include quests I could take</label>
+          <label class="check"><input type="checkbox" id="layer-pmc" checked> PMC extracts</label>
+          <label class="check"><input type="checkbox" id="layer-scav"> Scav extracts</label>
+          <label class="check"><input type="checkbox" id="layer-transits" checked> Transits</label>
+          <label class="check"><input type="checkbox" id="layer-me" checked> My position</label>
+        </div>
+        <h3>Quests on this map</h3>
+        <div id="map-quest-list" class="map-quest-list"></div>
+        <p class="hint" id="position-hint">Press your screenshot key in raid to drop your position on the map.</p>
+      </aside>
+      <div id="map" class="map"></div>
+    </section>
+
+    <section id="tab-quests" class="tab">
+      <div class="toolbar">
+        <input id="quest-search" type="search" placeholder="Search quests or items">
+        <select id="quest-trader"><option value="">All traders</option></select>
+        <select id="quest-map"><option value="">All maps</option></select>
+        <select id="quest-status">
+          <option value="open">Active + available</option>
+          <option value="active">Active</option>
+          <option value="available">Available to take</option>
+          <option value="done">Done</option>
+          <option value="all">All</option>
+        </select>
+        <label class="check"><input type="checkbox" id="quest-kappa"> Kappa only</label>
+        <span id="quest-count" class="muted"></span>
+      </div>
+      <div id="quest-list" class="quest-list"></div>
+    </section>
+
+    <section id="tab-flea" class="tab">
+      <div class="toolbar">
+        <input id="flea-search" type="search" placeholder="Search an item, e.g. LEDX, Bitcoin, M995" autocomplete="off">
+        <span id="flea-meta" class="muted"></span>
+      </div>
+      <div id="flea-banner" class="banner" hidden></div>
+      <table class="flea-table">
+        <thead><tr>
+          <th>Item</th><th>Flea (lowest)</th><th>Flea fee</th><th>You keep</th><th>Best trader</th><th>Sell to</th><th>₽ per slot</th><th>Buy cheapest</th>
+        </tr></thead>
+        <tbody id="flea-results"><tr><td colspan="8" class="muted">Type at least 2 letters.</td></tr></tbody>
+      </table>
+    </section>
+
+    <section id="tab-settings" class="tab">
+      <form id="settings-form" class="settings">
+        <fieldset>
+          <legend>Game</legend>
+          <label class="field">Mode for quests and prices
+            <select name="gameMode">
+              <option value="regular">PvP</option>
+              <option value="pvp-season">PvP season</option>
+              <option value="pve">PvE</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" name="followGameMode"> Follow the mode the game reports in its log</label>
+          <label class="field">Your PMC level <input type="number" name="playerLevel" min="1" max="79"></label>
+          <label class="field">Intelligence Center level <input type="number" name="intelCenter" min="0" max="3"></label>
+          <label class="field">Hideout Management skill <input type="number" name="hideoutManagement" min="0" max="51"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Tracking (reads files only)</legend>
+          <p class="muted">The app reads the game's log files and the names of your screenshots. It never touches the game itself.</p>
+          <label class="field">Logs folder (leave empty to find it automatically)
+            <input type="text" name="logsPath" placeholder="e.g. C:\Battlestate Games\EFT\Logs">
+          </label>
+          <div id="logs-status" class="muted"></div>
+          <label class="field">Screenshots folder (leave empty for the default)
+            <input type="text" name="screenshotsPath" placeholder="Documents\Escape From Tarkov\Screenshots">
+          </label>
+          <div id="shots-status" class="muted"></div>
+        </fieldset>
+        <fieldset>
+          <legend>App</legend>
+          <label class="check"><input type="checkbox" name="lanAccess"> Let my phone open this app on my home network (restart the app after changing)</label>
+          <button type="button" id="refresh-data">Refresh data from tarkov.dev</button>
+        </fieldset>
+        <fieldset>
+          <legend>New season</legend>
+          <p class="muted">Clears your quest progress for the selected mode. Prices and quests always come fresh from tarkov.dev.</p>
+          <button type="button" id="reset-progress" class="danger">Start fresh for a new season</button>
+        </fieldset>
+        <button type="submit" class="primary">Save settings</button>
+        <span id="settings-saved" class="muted"></span>
+      </form>
+      <p class="credits muted">Data and maps: <a href="https://tarkov.dev" target="_blank" rel="noopener">tarkov.dev</a> (community, open source). Map drawings by their listed authors.</p>
+    </section>
+  </main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

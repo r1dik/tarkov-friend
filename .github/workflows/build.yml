@@ -1,0 +1,72 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+
+  live-data:
+    # Checks the app's queries against the real tarkov.dev. A tarkov.dev outage shouldn't block a release.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node test/live-check.js
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build TarkovFriend.exe
+        run: npm run build:win
+      - name: Smoke test the exe
+        shell: pwsh
+        run: |
+          $env:TF_DATA_DIR = "$env:RUNNER_TEMP\tf"
+          $env:PORT = "7399"
+          $p = Start-Process -FilePath "dist\TarkovFriend.exe" -ArgumentList "--no-open" -PassThru
+          Start-Sleep -Seconds 6
+          $r = Invoke-WebRequest -Uri "http://localhost:7399/" -UseBasicParsing
+          if ($r.Content -notmatch "Tarkov Friend") { throw "UI not served" }
+          $t = Invoke-RestMethod -Uri "http://localhost:7399/api/tasks"
+          Write-Host "Quests loaded from tarkov.dev: $($t.tasks.Count)"
+          Stop-Process -Id $p.Id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TarkovFriend-exe
+          path: dist/TarkovFriend.exe
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = (Get-Content package.json | ConvertFrom-Json).version
+          $tag = "v$ver"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag "dist/TarkovFriend.exe" --clobber
+          } else {
+            gh release create $tag "dist/TarkovFriend.exe" --title "Tarkov Friend $ver" --notes "Download TarkovFriend.exe and run it. It opens in its own window; keep the console window open while you play."
+          }
