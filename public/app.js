@@ -171,8 +171,9 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
       else if (!drawnFloors.has(i) && !svgPending.has(i)) wide.add(i);
     }
   });
-  // Join parts that touch or sit a few metres apart; repeat until no two buildings touch.
-  const GAP = 6;
+  // Join parts less than 20 m apart (the Resort's wings and middle are one building); repeat until
+  // no two buildings are that close.
+  const GAP = 20;
   let groups = parts.map(p => ({ box: { ...p.box }, floors: new Set([p.floor]), names: p.name ? [p.name] : [], parts: p.part != null ? [p.part] : [] }));
   for (let changed = true; changed;) {
     changed = false;
