@@ -6,13 +6,15 @@ const importUi = {
   worker: null, workerLoading: null,
   matches: new Map(), // taskId -> match (kept across several pictures)
   busy: false,
+  pending: [], // pictures waiting their turn to be read
+  captures: new Map(), // app screenshots in this list: id -> { id, url }
   withPrereqs: true,
 };
 
 $('#import-toggle').addEventListener('click', () => {
   const panel = $('#import-panel');
   panel.hidden = !panel.hidden;
-  if (!panel.hidden) loadRecentShots();
+  if (!panel.hidden) { loadRecentShots(); syncCaptures(); renderCaptureHint(); }
 });
 
 // ---------------------------------------------------------------- game logs
@@ -148,7 +150,8 @@ function getWorker() {
 function setOcrStatus(text) { $('#ocr-status').textContent = text; }
 
 async function readPictures(imgs) {
-  if (importUi.busy || !imgs.length) return;
+  if (!imgs.length) return;
+  if (importUi.busy) { importUi.pending.push(...imgs); setOcrStatus(`Reading... ${importUi.pending.length} more picture${importUi.pending.length === 1 ? '' : 's'} waiting.`); return; }
   importUi.busy = true;
   try {
     setOcrStatus('Getting the text reader ready...');
@@ -170,6 +173,7 @@ async function readPictures(imgs) {
     setOcrStatus(`Couldn't read the picture: ${err.message}`);
   } finally {
     importUi.busy = false;
+    if (importUi.pending.length) readPictures(importUi.pending.splice(0));
   }
 }
 
@@ -205,7 +209,7 @@ $('#ocr-results').addEventListener('change', e => {
 });
 
 $('#ocr-results').addEventListener('click', async e => {
-  if (e.target.id === 'ocr-clear') { importUi.matches.clear(); renderOcrResults(); setOcrStatus(''); return; }
+  if (e.target.id === 'ocr-clear') { importUi.matches.clear(); renderOcrResults(); setOcrStatus(''); deleteCaptures(); return; }
   if (e.target.id !== 'ocr-save') return;
   const changes = [...importUi.matches.values()].filter(m => m.checked).map(m => ({ taskId: m.taskId, status: m.pick }));
   const withPrereqs = importUi.withPrereqs;
@@ -215,10 +219,98 @@ $('#ocr-results').addEventListener('click', async e => {
     app.progress = res.tasks;
     importUi.matches.clear();
     renderOcrResults();
+    deleteCaptures();
     setOcrStatus(`Saved ${changes.length} quest${changes.length === 1 ? '' : 's'}${res.prereqsMarked ? `, plus ${res.prereqsMarked} earlier quest${res.prereqsMarked === 1 ? '' : 's'} they need` : ''}.`);
     renderQuests(); drawOverlays();
   } catch (err) {
     e.target.disabled = false;
     setOcrStatus(`Couldn't save: ${err.message}`);
   }
+});
+
+// ------------------------------------------------- the app's own screenshots
+// Pictures taken by the button or the hotkey wait in the app's temp folder and are
+// read as they arrive. They're deleted when the list is saved or cleared.
+function renderCaptureHint() {
+  const c = app.state?.capture || {};
+  const hk = c.hotkey || {};
+  const row = $('#capture-row');
+  if (!row) return;
+  $('#capture-now').disabled = c.supported === false;
+  let hint;
+  if (c.supported === false) hint = 'Taking screenshots works when Tarkov Friend runs on Windows. You can still drop or paste a picture.';
+  else if (hk.status === 'on') hint = `Hotkey ${hk.label} is on: open your Tasks list in the game and press it. Take more as you scroll.`;
+  else if (hk.error) hint = `Hotkey ${hk.label || ''}: ${hk.error}`;
+  else hint = 'With one monitor, pick "in 5 seconds" and switch to the game, or set a hotkey in Settings to take one while you play.';
+  $('#capture-hint').textContent = hint;
+  const st = $('#hotkey-status');
+  if (st) st.textContent = hk.status === 'on' ? `On. Press ${hk.label} in the game to read your quest list.` : (hk.error || '');
+  const n = importUi.captures.size;
+  $('#capture-list').innerHTML = n
+    ? [...importUi.captures.values()].map(x => `<span class="cap"><img src="${x.url}" alt=""></span>`).join('') + `<span class="muted cap-note">${n} screenshot${n === 1 ? '' : 's'} kept until you save or clear the list.</span>`
+    : '';
+}
+
+$('#capture-now').addEventListener('click', async () => {
+  const btn = $('#capture-now');
+  const delay = Number($('#capture-delay').value) || 0;
+  btn.disabled = true;
+  try {
+    for (let s = delay; s > 0; s--) { btn.textContent = `Taking it in ${s}...`; await new Promise(r => setTimeout(r, 1000)); }
+    btn.textContent = 'Taking it...';
+    const item = await api('/api/capture', { method: 'POST', body: '{}' });
+    await onCapture(item);
+  } catch (err) {
+    setOcrStatus(err.message);
+  } finally {
+    btn.textContent = 'Take a screenshot';
+    btn.disabled = app.state?.capture?.supported === false;
+  }
+});
+
+// Called for the button, the hotkey (through the live event stream) and on reopen.
+async function onCapture(item) {
+  if (!item?.id || importUi.captures.has(item.id)) return;
+  const url = `/api/captures/file?id=${encodeURIComponent(item.id)}`;
+  importUi.captures.set(item.id, { id: item.id, url });
+  if ($('#import-panel').hidden) { showTab('quests'); $('#import-panel').hidden = false; loadRecentShots(); }
+  if (item.source === 'hotkey') toast('Screenshot taken. Reading your quest list...');
+  renderCaptureHint();
+  try { readPictures([await loadImage(url)]); }
+  catch (err) { setOcrStatus(`Couldn't open the screenshot: ${err.message}`); }
+}
+
+async function syncCaptures() {
+  try {
+    const { items } = await api('/api/captures');
+    for (const it of items) await onCapture(it);
+  } catch { /* server busy */ }
+}
+
+function onCapturesCleared() {
+  importUi.captures.clear();
+  renderCaptureHint();
+}
+
+function deleteCaptures() {
+  importUi.captures.clear();
+  renderCaptureHint();
+  api('/api/captures/clear', { method: 'POST', body: '{}' }).catch(() => {});
+}
+
+// The hotkey box records the keys you press, like Ctrl+Shift+F9.
+const KEY_NAMES = { Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Delete: 'Delete', Pause: 'Pause', ScrollLock: 'ScrollLock' };
+$('#capture-hotkey').addEventListener('keydown', e => {
+  if (e.key === 'Tab' || e.key === 'Enter') return;
+  e.preventDefault();
+  const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Win'].filter(Boolean);
+  if ((e.key === 'Backspace' || e.key === 'Escape') && !mods.length) { e.target.value = ''; return; }
+  let key = null;
+  if (/^F([1-9]|1\d|2[0-4])$/.test(e.key)) key = e.key;
+  else if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
+  else if (/^Digit[0-9]$/.test(e.code)) key = e.code.slice(5);
+  else if (/^Numpad[0-9]$/.test(e.code)) key = 'Num' + e.code.slice(6);
+  else if (KEY_NAMES[e.key]) key = KEY_NAMES[e.key];
+  if (!key) return; // only modifiers so far
+  e.target.value = [...mods, key].join('+');
 });

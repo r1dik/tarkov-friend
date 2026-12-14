@@ -436,6 +436,7 @@ $('#settings-form').addEventListener('submit', async e => {
   }
   const res = await saveSetting(patch);
   $('#settings-saved').textContent = res.restartNeeded ? 'Saved. Restart the app for phone access to change.' : 'Saved.';
+  if (res.hotkey && typeof renderCaptureHint === 'function') { app.state.capture = { ...(app.state.capture || {}), hotkey: res.hotkey }; renderCaptureHint(); }
   setTimeout(() => ($('#settings-saved').textContent = ''), 4000);
   renderQuests(); drawOverlays();
 });
@@ -464,6 +465,7 @@ function connectEvents() {
     if (app.state.mode && app.state.mode !== app.mode) { app.mode = app.state.mode; loadModeData(); }
     renderHeader();
     renderTrackerStatus();
+    if (typeof renderCaptureHint === 'function') renderCaptureHint();
     if (app.settings.followRaidMap && app.state.currentMap && app.state.currentMap !== prev.currentMap && app.state.currentMap !== app.viewMap) showMap(app.state.currentMap);
     const p = app.state.position;
     if (p && JSON.stringify(p) !== JSON.stringify(prev.position)) {
@@ -479,6 +481,8 @@ function connectEvents() {
     renderQuests(); drawOverlays();
   });
   es.addEventListener('toast', e => { const d = JSON.parse(e.data); toast(d.text, d.kind); });
+  es.addEventListener('capture', e => { if (typeof onCapture === 'function') onCapture(JSON.parse(e.data)); });
+  es.addEventListener('captures-cleared', e => { if (typeof onCapturesCleared === 'function') onCapturesCleared(JSON.parse(e.data)); });
 }
 
 // ---------------------------------------------------------------- start

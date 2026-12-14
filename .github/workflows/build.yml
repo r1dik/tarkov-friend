@@ -59,6 +59,55 @@ jobs:
           $t = Invoke-RestMethod -Uri "http://localhost:7399/api/tasks"
           Write-Host "Quests loaded from tarkov.dev: $($t.tasks.Count)"
           Stop-Process -Id $p.Id
+      - name: Try the screenshot button and hotkey on this Windows machine
+        id: capture
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $data = "$env:RUNNER_TEMP\tf-cap"
+          New-Item -ItemType Directory -Force "$data\temp-captures" | Out-Null
+          Set-Content "$data\temp-captures\cap-1765700000000-1.png" "left over from last time"
+          $env:TF_DATA_DIR = $data
+          $env:PORT = "7398"
+          $game = Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File test\windows\fake-game-window.ps1" -PassThru
+          $p = Start-Process -FilePath "dist\TarkovFriend.exe" -ArgumentList "--no-open" -PassThru
+          Start-Sleep -Seconds 6
+          $left = @(Get-ChildItem "$data\temp-captures" -Filter "cap-*")
+          Write-Host "Pictures left from before start: $($left.Count)"
+          if ($left.Count -ne 0) { throw "old pictures were not deleted on start" }
+
+          $shot = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/capture" -Body "{}"
+          Write-Host "Button: took $($shot.id) from the $($shot.screen) screen, $($shot.size)"
+          Invoke-WebRequest -Uri "http://localhost:7398/api/captures/file?id=$($shot.id)" -OutFile "$env:RUNNER_TEMP\button-capture.png"
+          Add-Type -AssemblyName System.Drawing
+          $img = [System.Drawing.Image]::FromFile("$env:RUNNER_TEMP\button-capture.png")
+          Write-Host "Picture size: $($img.Width)x$($img.Height)"
+          $img.Dispose()
+          if ($shot.screen -ne 'game') { Write-Host "Note: didn't find the game-titled window, used the main monitor" }
+
+          $set = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/settings" -Body '{"captureHotkey":"Ctrl+Shift+F9"}'
+          Write-Host "Hotkey: $($set.hotkey.label) is $($set.hotkey.status) $($set.hotkey.error)"
+          if ($set.hotkey.status -ne 'on') { throw "hotkey did not turn on" }
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.SendKeys]::SendWait("^+{F9}")
+          Start-Sleep -Seconds 4
+          $list = Invoke-RestMethod -Uri "http://localhost:7398/api/captures"
+          Write-Host "Pictures after pressing the hotkey: $($list.items.Count)"
+          if ($list.items.Count -lt 2) { Write-Host "::warning::The simulated hotkey press did not take a picture" }
+
+          $c = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/captures/clear" -Body "{}"
+          $after = @(Get-ChildItem "$data\temp-captures" -Filter "cap-*")
+          Write-Host "Deleted $($c.removed); left in the temp folder: $($after.Count)"
+          if ($after.Count -ne 0) { throw "pictures were not deleted" }
+          Stop-Process -Id $p.Id
+          Stop-Process -Id $game.Id -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: capture-test-picture
+          path: ${{ runner.temp }}/button-capture.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: TarkovFriend-exe

@@ -11,12 +11,20 @@ const { analyzeItem, searchItems } = require('./lib/flea');
 const { LogWatcher, ScreenshotWatcher, findLogsFolder, defaultScreenshotsFolder } = require('./lib/watchers');
 const { scanLogHistory } = require('./lib/history');
 const { missingPrerequisites, matchQuestNames } = require('./lib/quests');
+const { Capturer, CaptureStore, WindowsHelper } = require('./lib/capture');
 
 const PUBLIC = path.join(__dirname, 'public');
 const IMAGE_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.bmp': 'image/bmp', '.webp': 'image/webp' };
 const MIME = { '.gz': 'application/octet-stream', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon' };
 
-function createApp({ settings, progress, td, log = console, startWatchers = true } = {}) {
+function makeCapturer(settings, log) {
+  const store = new CaptureStore(path.join(settings.dir, 'temp-captures'));
+  const helper = process.platform === 'win32' ? new WindowsHelper({ scriptDir: settings.dir, log }) : null;
+  return new Capturer({ store, helper, log });
+}
+
+function createApp({ settings, progress, td, log = console, startWatchers = true, capturer = null } = {}) {
+  capturer = capturer || makeCapturer(settings, log);
   const state = {
     detectedMode: null,
     currentMap: null, // tarkov.dev normalizedName
@@ -26,6 +34,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     logs: { status: 'off', folder: null, session: null },
     screenshots: { status: 'off', folder: null },
     recent: [],
+    capture: { supported: capturer.supported, hotkey: capturer.hotkey, screen: settings.get('captureScreen') },
   };
   const clients = new Set();
 
@@ -200,6 +209,17 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   }
   if (startWatchers) startTracking();
 
+  // --- the app's own screenshots for reading the quest list ---------------
+  capturer.on('captured', item => broadcast('capture', item));
+  capturer.on('failed', err => note(`The screenshot hotkey couldn't take a picture: ${err.message}`, 'warn'));
+  async function configureCapture() {
+    const hotkey = await capturer.configure({ captureHotkey: settings.get('captureHotkey'), captureScreen: settings.get('captureScreen') });
+    state.capture = { supported: capturer.supported, hotkey, screen: settings.get('captureScreen') };
+    broadcast('state', publicState());
+    return hotkey;
+  }
+  if (settings.get('captureHotkey')) configureCapture().catch(err => log.warn?.(`hotkey: ${err.message}`));
+
   // --- HTTP -------------------------------------------------------------
   async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
@@ -270,6 +290,31 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         res.end(buf);
       });
     }
+    if (p === '/api/capture' && req.method === 'POST') {
+      if (!capturer.supported) return json(res, { error: 'Screen capture works on Windows only. Drop or paste a picture instead.' }, 400);
+      try {
+        return json(res, await capturer.capture({ which: settings.get('captureScreen'), source: 'button' }));
+      } catch (err) {
+        return json(res, { error: `Couldn't take the screenshot: ${err.message}` }, 500);
+      }
+    }
+    if (p === '/api/captures') return json(res, { supported: capturer.supported, hotkey: capturer.hotkey, items: capturer.store.list() });
+    if (p === '/api/captures/file') {
+      const file = capturer.store.file(url.searchParams.get('id'));
+      if (!file) return json(res, { error: 'bad id' }, 400);
+      return fs.readFile(file, (err, buf) => {
+        if (err) return json(res, { error: 'not found' }, 404);
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+        res.end(buf);
+      });
+    }
+    if (p === '/api/captures/clear' && req.method === 'POST') {
+      const body = await readBody(req);
+      const ids = Array.isArray(body.ids) ? body.ids.filter(x => typeof x === 'string') : null;
+      const r = capturer.store.clear(ids);
+      broadcast('captures-cleared', { ids });
+      return json(res, r);
+    }
     if (p === '/api/progress/reset' && req.method === 'POST') {
       const body = await readBody(req);
       if (body.confirm !== true) return json(res, { error: 'confirm required' }, 400);
@@ -289,8 +334,10 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         const before = settings.all();
         const after = settings.update(await readBody(req));
         if (before.logsPath !== after.logsPath || before.screenshotsPath !== after.screenshotsPath) startTracking();
+        let hotkey = capturer.hotkey;
+        if (before.captureHotkey !== after.captureHotkey || before.captureScreen !== after.captureScreen) hotkey = await configureCapture();
         broadcast('state', publicState());
-        return json(res, { settings: after, restartNeeded: before.lanAccess !== after.lanAccess || before.port !== after.port });
+        return json(res, { settings: after, hotkey, restartNeeded: before.lanAccess !== after.lanAccess || before.port !== after.port });
       }
       return json(res, settings.all());
     }
@@ -310,7 +357,8 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       else res.end();
     });
   });
-  server.stopAll = () => { logWatcher?.stop(); shotWatcher?.stop(); for (const c of clients) c.end(); };
+  server.stopAll = () => { logWatcher?.stop(); shotWatcher?.stop(); capturer.stop(); for (const c of clients) c.end(); };
+  server.capturer = capturer;
   server.onGameEvent = onGameEvent;
   server.importLogHistory = importLogHistory;
   server.state = state;

@@ -74,6 +74,17 @@
         <div class="import-col">
           <h3>From pictures of your quest list</h3>
           <p class="muted">In the game, open your Tasks list and take a screenshot. Take more as you scroll if the list is long. Then pick them below, or drop or paste a picture here. The pictures are read on this PC and nothing is uploaded.</p>
+          <div id="capture-row" class="capture-row">
+            <button type="button" id="capture-now" class="primary">Take a screenshot</button>
+            <select id="capture-delay" aria-label="When to take it">
+              <option value="0">now</option>
+              <option value="3">in 3 seconds</option>
+              <option value="5">in 5 seconds</option>
+            </select>
+            <div id="capture-hint" class="muted"></div>
+            <div id="capture-list" class="shot-list captures"></div>
+          </div>
+          <p class="muted small-head">Or pick one of your game screenshots:</p>
           <div id="shot-list" class="shot-list"></div>
           <label id="drop-zone" class="drop-zone">Drop or paste a picture here, or choose files <input type="file" id="shot-file" accept="image/*" multiple></label>
           <div id="ocr-status" class="muted"></div>
@@ -124,6 +135,24 @@
             <input type="text" name="screenshotsPath" placeholder="Documents\Escape From Tarkov\Screenshots">
           </label>
           <div id="shots-status" class="muted"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Screenshots for reading your quest list</legend>
+          <p class="muted">The app takes a picture of the whole monitor, the same way the Snipping Tool does. It never touches the game. The picture stays in the app's own temp folder until you save or clear the quest list, then it's deleted.</p>
+          <label class="field">Hotkey (press the keys here; leave empty for off)
+            <input type="text" name="captureHotkey" id="capture-hotkey" placeholder="e.g. Ctrl+Shift+F9" autocomplete="off" spellcheck="false">
+          </label>
+          <div id="hotkey-status" class="muted"></div>
+          <label class="field">Which monitor
+            <select name="captureScreen">
+              <option value="game">The one the game is on</option>
+              <option value="primary">My main monitor</option>
+              <option value="1">Monitor 1</option>
+              <option value="2">Monitor 2</option>
+              <option value="3">Monitor 3</option>
+            </select>
+          </label>
+          <p class="muted">While the hotkey is on, that key does nothing else, in the game too. If the game is set to Fullscreen, the picture may come out black; Borderless works.</p>
         </fieldset>
         <fieldset>
           <legend>App</legend>
