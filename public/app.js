@@ -261,7 +261,9 @@ function measureFloors() {
   // Shapes of outlined floors belong to the building around them that has that floor.
   const near = (p, floor) => {
     const c = { x: (p.box.x0 + p.box.x1) / 2, z: (p.box.z0 + p.box.z1) / 2 };
-    return mapView.buildings.find(b => !b.whole && b.floors.includes(floor) && inBox(c, b.box, 3))?.key;
+    const dist = b => Math.hypot(Math.max(b.box.x0 - c.x, 0, c.x - b.box.x1), Math.max(b.box.z0 - c.z, 0, c.z - b.box.z1));
+    // The building around the shape, or else the nearest one that has that floor.
+    return mapView.buildings.filter(b => !b.whole && b.floors.includes(floor)).sort((a, b) => dist(a) - dist(b))[0]?.key;
   };
   got.parts.forEach((p, i) => { if (!partBld.has(i)) { const k = near(p, p.floor); if (k) partBld.set(i, k); } });
   mapView.svgEls = got.els.map(e => ({ ...e, key: partBld.get(e.part) ?? null }));

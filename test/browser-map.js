@@ -162,6 +162,19 @@ const puppeteer = require('puppeteer-core');
   await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
   const tun = await page.evaluate(() => { const meta = metaFor(app.viewMap); const b = mapView.buildings[0]; const f = b?.order.find(i => i >= 0 && /tunnel/i.test(floorsOf(meta)[i].name)); if (f == null) return null; setBuildingFloor(b.key, f); mapView.map.fitBounds(toBounds(meta.bounds)); return { b: b.key, veils: mapView.svgInner?.querySelectorAll('#tf-veils rect').length }; });
   console.log(`Factory tunnels: ${JSON.stringify(tun)}`);
+  console.log('Factory drawing: ' + JSON.stringify(await page.evaluate(() => {
+    const meta = metaFor(app.viewMap), inner = mapView.svgInner;
+    if (!inner) return null;
+    const vis = e => { const r = e.getBoundingClientRect(); return `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}${e.classList.contains('tf-hidden-layer') ? ' hidden' : ''}`; };
+    return {
+      inner: inner.nodeName, viewBox: inner.getAttribute('viewBox'), groundLayer: meta.svgLayer,
+      floors: floorsOf(meta).map(l => ({ name: l.name, svg: l.svgLayer, ext: (l.extents || []).length, tile: !!l.tilePath })),
+      buildings: mapView.buildings.map(b => ({ key: b.key, whole: !!b.whole, box: b.box, floors: b.floors, sel: mapView.floorSel.get(b.key), svgBox: b.svgBox })),
+      groups: [...inner.children].map(g => `${g.nodeName}#${g.id || ''} ${vis(g)}`),
+      veil: [...inner.querySelectorAll('#tf-veils rect')].map(r => [...r.attributes].map(a => `${a.name}=${a.value}`).join(' ') + ' screen ' + vis(r)),
+      els: Object.entries((mapView.svgEls || []).reduce((o, e) => { const k = `${e.floor}/${e.key}/${e.el.classList.contains('tf-hidden-layer') ? 'off' : 'on'}`; o[k] = (o[k] || 0) + 1; return o; }, {})),
+    };
+  })));
   if (!tun) errors.push('no Tunnels button on Factory');
   await new Promise(r => setTimeout(r, 2000));
   console.log('MAP_TUNNELS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
