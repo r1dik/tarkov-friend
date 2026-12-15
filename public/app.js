@@ -375,6 +375,15 @@ function offFloor(meta, p) {
   const { b, f } = floorAt(meta, p);
   return !!b && f !== mapView.floorSel.get(b.key);
 }
+// Reserve's Underground view (Bryan, Dec 15): with the map-wide Underground button on, only the tunnels,
+// bunkers and what is in them show; every surface building, its picker, name and markers are hidden.
+function undergroundView() {
+  const b = mapView.buildings.find(x => x.whole && x.names?.includes('Underground'));
+  const sel = b ? mapView.floorSel.get(b.key) : undefined;
+  return b && sel != null && sel >= 0 ? { b, sel } : null;
+}
+// The floor a building shows: surface buildings show nothing of their own while the Underground view is on.
+function shownFloor(b, ug = undergroundView()) { return ug && !b.whole ? -1 : mapView.floorSel.get(b.key); }
 function setBuildingFloor(key, i) {
   mapView.floorSel.set(key, i);
   applyFloorDrawing();
@@ -455,12 +464,13 @@ function applyFloorDrawing() {
       if (fi < 0) { g.classList.toggle('tf-hidden-layer', !inner || !(g.id === meta.svgLayer || keep === meta.svgLayer)); continue; }
       const measured = mapView.svgEls && svgFloorsOf(meta).has(fi);
       // Measured drawings show shape by shape; outlined floors show when any of their buildings picks them.
-      const on = measured || mapView.buildings.some(b => b.floors.includes(fi) && mapView.floorSel.get(b.key) === fi);
+      const on = measured || mapView.buildings.some(b => b.floors.includes(fi) && shownFloor(b) === fi);
       g.classList.toggle('tf-hidden-layer', !on);
       if (on) drawnFloors.add(fi);
     }
     const pictured = key => { const b = mapView.buildings.find(x => x.key === key); return b && !b.whole && (b.drawn?.[mapView.floorSel.get(key)] || 0) < FLOOR_MIN_AREA; };
-    for (const e of mapView.svgEls || []) e.el.classList.toggle('tf-hidden-layer', e.key == null || mapView.floorSel.get(e.key) !== e.floor || ((!inner || pictured(e.key)) && !!ls[e.floor].tilePath));
+    const selOf = key => { const b = mapView.buildings.find(x => x.key === key); return b ? shownFloor(b) : mapView.floorSel.get(key); };
+    for (const e of mapView.svgEls || []) e.el.classList.toggle('tf-hidden-layer', e.key == null || selOf(e.key) !== e.floor || ((!inner || pictured(e.key)) && !!ls[e.floor].tilePath));
     if (inner) drawSvgVeils(meta, inner);
   }
   // Floor pictures (tiles) for floors with no drawing, cut to the building's outline.
@@ -468,7 +478,7 @@ function applyFloorDrawing() {
   mapView.floorTiles = [];
   if (!map) return;
   mapView.buildings.forEach((b, n) => {
-    const sel = mapView.floorSel.get(b.key);
+    const sel = shownFloor(b);
     const layer = ls[sel];
     // In the Drawing style a floor's picture fills in where the drawing has nothing for this building.
     if (inner && handFloorOf(b, sel)) return;
@@ -485,7 +495,7 @@ function applyFloorDrawing() {
   if (!inner && !mapView.drawnOnly) {
     if (!map.getPane('tf-veil')) map.createPane('tf-veil').style.zIndex = 420;
     for (const b of mapView.buildings) {
-      if (mapView.floorSel.get(b.key) === -1) continue;
+      if (shownFloor(b) === -1) continue;
       const bounds = b.whole || coversMap(b) ? toBounds(meta.bounds) : L.latLngBounds([b.box.z0 - 4, b.box.x0 - 4], [b.box.z1 + 4, b.box.x1 + 4]);
       mapView.veils.push(L.rectangle(bounds, { pane: 'tf-veil', stroke: false, fillColor: '#0b0c0d', fillOpacity: VEIL, interactive: false }).addTo(map));
     }
@@ -594,7 +604,7 @@ function drawSvgVeils(meta, inner) {
   }
   veils.replaceChildren();
   for (const b of mapView.buildings) {
-    if (mapView.floorSel.get(b.key) === -1) continue;
+    if (shownFloor(b) === -1) continue;
     const r = svgBoxOf(inner, b);
     if (!r) continue;
     const el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -701,7 +711,10 @@ function drawHandFloors() {
   // One-floor buildings drawn from a community map, shown without a picker (Reserve, Bryan Dec 15).
   const always = (window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.always)
     .map(t => ({ slabs: t.shapes, fills: t.walls || [], dark: t.dark || [], flights: t.flights || [], marks: t.stairs || [], bare: t.bare }));
-  for (const f of [...always, ...mapView.buildings.map(b => handFloorOf(b, mapView.floorSel.get(b.key)))]) {
+  const ug = undergroundView();
+  const shown = ug ? mapView.buildings.filter(b => b.whole).map(b => handFloorOf(b, mapView.floorSel.get(b.key)))
+    : [...always, ...mapView.buildings.map(b => handFloorOf(b, mapView.floorSel.get(b.key)))];
+  for (const f of shown) {
     if (!f) continue;
     // bare: plans whose outer walls are drawn as walls, so their door gaps show (no outline around the floor).
     for (const sl of f.slabs || []) L.polygon(Array.isArray(sl[0][0]) ? sl.map(ll) : ll(sl), { ...o, stroke: !f.bare, color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
@@ -839,10 +852,15 @@ const OFF_FLOOR = 0.12;
 function applyFloorDim() {
   const meta = metaFor(app.viewMap);
   if (!floorsOf(meta).length) return;
+  const ug = undergroundView();
   for (const { m, p } of mapView.placed) {
     const off = offFloor(meta, p);
-    m.setOpacity(off ? OFF_FLOOR : 1);
-    m.setZIndexOffset(off ? -500 : m.options.baseZ || 0);
+    // In the Underground view, markers above ground are hidden, not just faded.
+    let gone = false;
+    if (ug) { const { b, f } = floorAt(meta, p); gone = !(b && b.key === ug.b.key && f === ug.sel); }
+    m.setOpacity(gone ? 0 : off ? OFF_FLOOR : 1);
+    m.getElement()?.classList.toggle('tf-gone', gone);
+    m.setZIndexOffset(off || gone ? -500 : m.options.baseZ || 0);
   }
   for (const { shape, p } of mapView.storeShapes || []) {
     const off = offFloor(meta, p);
@@ -861,7 +879,9 @@ function drawFloorPickers() {
   if (mapView.wholePicker) { mapView.wholePicker.remove(); mapView.wholePicker = null; }
   if (!map) return;
   const g = L.layerGroup();
+  const ug = undergroundView();
   for (const b of mapView.buildings) {
+    if (ug && !b.whole) continue;
     if (b.whole) {
       const c = L.control({ position: 'topright' });
       c.onAdd = () => { const d = L.DomUtil.create('div', 'fp fp-whole leaflet-bar'); d.innerHTML = pickerHtml(meta, b); L.DomEvent.disableClickPropagation(d); return d; };
@@ -1318,6 +1338,9 @@ function showFloorsOf(markers) {
     const { b, f } = floorAt(meta, p);
     if (b && !want.has(b.key) && b.order.includes(f)) want.set(b.key, f);
   }
+  // A marker above ground leaves the Underground view.
+  const ug = undergroundView();
+  if (ug && !want.has(ug.b.key) && [...want.keys()].some(k => k !== ug.b.key)) want.set(ug.b.key, -1);
   let changed = false;
   for (const [k, f] of want) if (mapView.floorSel.get(k) !== f) { mapView.floorSel.set(k, f); changed = true; }
   if (!changed) return;

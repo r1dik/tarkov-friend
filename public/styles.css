@@ -106,6 +106,7 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .fp button.on { background: var(--blue); color: #111; }
 .fp-whole { margin: 0; } .fp-whole button { font-size: 12px; text-align: left; padding: 4px 8px; }
 .fp-tiny { display: none; }
+.leaflet-marker-icon.tf-gone { display: none; }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel); color: var(--text); }
 .leaflet-popup-content { margin: 10px 12px; }
 .leaflet-popup-content h4 { margin: 0 0 4px; }
