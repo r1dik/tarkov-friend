@@ -1,4 +1,6 @@
 # Trace captured floor pictures (magenta background, walls left see-through) into floor shapes and walls.
+# Pictures come from tools/capture-floors.js (run trace.yml with capture=yes): pixel (u, v) is game z = z0 + u/K, x = x0 + v/K.
+# Needs numpy, pillow, scipy and scikit-image. Used offline to build public/drawn-maps.js for maps tarkov.dev has only as pictures.
 import numpy as np, json, sys
 from PIL import Image
 from scipy import ndimage
