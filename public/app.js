@@ -86,7 +86,9 @@ function metaFor(normalizedName) {
 }
 function apiMapFor(normalizedName) { return app.maps.find(m => m.normalizedName === normalizedName); }
 // Maps shown as another map (Bryan, Dec 15: Night Factory is Factory, with Tagilla's night chance on his marker).
-const SAME_MAP = { 'night-factory': 'factory' };
+const SAME_MAP = { 'night-factory': 'factory', 'the-lab-dark': 'the-lab' };
+// What each kind of raid is called on a merged map, for boss odds: [the map's own, the other's].
+const RAID_WORDS = { factory: ['day', 'night'], 'the-lab': ['regular', 'Labs Dark'] };
 const viewOf = n => SAME_MAP[n] || n;
 // The map itself plus the maps shown as it.
 const mapsOf = n => [apiMapFor(n), ...Object.keys(SAME_MAP).filter(k => SAME_MAP[k] === n).map(apiMapFor)].filter(Boolean);
@@ -186,7 +188,7 @@ const GAP = 20, NEAR = 12, SPLIT_GAP = 8, FLOOR_MIN_AREA = 20, HUGE = 160;
 // Places whose floors tarkov.dev outlines but that have no real upstairs or downstairs (Bryan, Dec 15).
 // Extracts tarkov.dev lists that aren't extracts in the game (Bryan, Dec 15: Factory's Gate 2 is only a door).
 const EXTRACT_FIXES = { factory: { drop: ['gate 2'] } };
-const FLOOR_FIXES = { customs: { drop: ['zb-1012', 'chemical warehouse sniper scav', 'old gas'] } };
+const FLOOR_FIXES = { customs: { drop: ['zb-1012', 'chemical warehouse sniper scav', 'old gas'] }, reserve: { drop: ['towers'] } };
 // Buildings set by hand, each with its own picker and name on the map (Bryan, Dec 15: Reserve by chess
 // piece, as on Jindouz's community map). from: tarkov.dev outline names whose floors it takes;
 // box (game metres x0, z0, x1, z1) where one outline holds two buildings, from where tarkov.dev's floor
@@ -202,7 +204,7 @@ const BUILDING_PLAN = {
     { name: 'Black Knight', from: ['knights'], box: [-2, -34, 31, 13] },
     { name: 'Dome', from: ['dome', 'dome tunnels'] },
     { name: 'Underground South', from: ['command bunkers', 'D2'], label: false },
-    { name: 'Underground North', from: ['storage bunker', 'bunker hermetic door bunkers', 'bunkers'], label: false },
+    { name: 'Underground North', from: ['storage bunker', 'bunker hermetic door bunkers', 'bunkers'], label: false, check: false },
   ],
 };
 const shapeCentre = sh => { const o = Array.isArray(sh[0][0]) ? sh[0] : sh; return { x: o.reduce((t, q) => t + q[0], 0) / o.length, z: o.reduce((t, q) => t + q[1], 0) / o.length }; };
@@ -220,8 +222,8 @@ function plannedBuildings(meta) {
     ls.forEach((l, i) => { for (const e of l.extents || []) for (const b of e.bounds || []) if (p.from.includes(b[2])) bounds.push({ i, r: rectOf(b) }); });
     if (!bounds.length) continue;
     const box = p.box ? { x0: p.box[0], z0: p.box[1], x1: p.box[2], z1: p.box[3] } : bounds.map(b => b.r).reduce(joinBox);
-    const floors = new Set(bounds.filter(b => overlapArea(b.r, box) > 0 && tracedShows(ls[b.i].name, box)).map(b => b.i));
-    if (floors.size) out.push({ box, floors, names: [p.name], parts: [], outline: true, label: p.label !== false });
+    const floors = new Set(bounds.filter(b => overlapArea(b.r, box) > 0 && (p.check === false || tracedShows(ls[b.i].name, box))).map(b => b.i));
+    if (floors.size) out.push({ box, floors, names: [p.name], parts: [], outline: true, label: p.label !== false, under: p.label === false });
   }
   return out;
 }
@@ -273,7 +275,9 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
     const idx = g.parts;
     const root = idx.map((_, k) => k);
     const find = k => (root[k] === k ? k : (root[k] = find(root[k])));
-    for (let a = 0; a < idx.length; a++) for (let b = a + 1; b < idx.length; b++) if (boxesNear(svgParts[idx[a]].box, svgParts[idx[b]].box, SPLIT_GAP)) root[find(a)] = find(b);
+    // Floors below ground (a parking garage under a block) don't tie the buildings above together.
+    const low = k => BELOW.test(ls[svgParts[idx[k]].floor]?.name || '');
+    for (let a = 0; a < idx.length; a++) for (let b = a + 1; b < idx.length; b++) if (low(a) === low(b) && boxesNear(svgParts[idx[a]].box, svgParts[idx[b]].box, SPLIT_GAP)) root[find(a)] = find(b);
     const byRoot = new Map();
     idx.forEach((i, k) => { const r = find(k); (byRoot.get(r) || byRoot.set(r, []).get(r)).push(i); });
     let clusters = [...byRoot.values()].map(list => ({ list, box: list.map(i => svgParts[i].box).reduce(joinBox), size: list.reduce((t, i) => t + boxArea(svgParts[i].box), 0) }));
@@ -308,7 +312,8 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   });
   // 4. Neighbours with the same floors share a picker.
   const sameFloors = (a, b) => a.floors.size === b.floors.size && [...a.floors].every(f => b.floors.has(f));
-  groups = settle(groups, (a, b) => sameFloors(a, b) && boxesNear(a.box, b.box, NEAR));
+  const sprawls = b => b.x1 - b.x0 > HUGE || b.z1 - b.z0 > HUGE;
+  groups = settle(groups, (a, b) => sameFloors(a, b) && boxesNear(a.box, b.box, NEAR) && !sprawls(joinBox(a.box, b.box)));
   groups = [...plannedBuildings(meta), ...groups];
   mapView.droppedBuildings = dropped;
   // Every building gets its own key, even when two share a name, so each picker changes only its own.
@@ -321,7 +326,7 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
     used.add(key);
     const drawn = {};
     for (const i of g.parts) { const sp = svgParts[i]; if (sp) drawn[sp.floor] = (drawn[sp.floor] || 0) + boxArea(sp.box); }
-    return { key, name: g.names[0] || null, names: [...new Set(g.names)], box: g.box, floors, order: floorOrder(meta, floors), parts: g.parts, drawn, label: !!g.label, planned: g.label != null };
+    return { key, name: g.names[0] || null, names: [...new Set(g.names)], box: g.box, floors, order: floorOrder(meta, floors), parts: g.parts, drawn, label: !!g.label, planned: g.label != null, under: !!g.under };
   });
   if (wide.size) { const floors = [...wide]; blds.push({ key: '*', whole: true, floors, order: floorOrder(meta, floors), parts: [] }); }
   for (const b of blds) {
@@ -751,7 +756,8 @@ function placeFloorPickers() {
     const b = m.tfBuilding;
     if (!b) return;
     const pts = [[b.box.z0, b.box.x0], [b.box.z1, b.box.x1]].map(c => map.latLngToLayerPoint(c));
-    const x = Math.max(pts[0].x, pts[1].x), y = Math.min(pts[0].y, pts[1].y);
+    // Underground areas that hold buildings above them (Reserve) keep their picker at the far corner.
+    const x = b.under ? Math.min(pts[0].x, pts[1].x) - 30 : Math.max(pts[0].x, pts[1].x), y = b.under ? Math.max(pts[0].y, pts[1].y) : Math.min(pts[0].y, pts[1].y);
     const wide = Math.abs(pts[0].x - pts[1].x), tall = Math.abs(pts[0].y - pts[1].y);
     m.setLatLng(map.layerPointToLatLng([x, y]));
     m.getElement()?.classList.toggle('fp-tiny', Math.max(wide, tall) < 24);
@@ -1052,8 +1058,9 @@ function drawBosses(map, entries, layerKey) {
     const popup = here.map(s => {
       const zones = [...s.zones].map(([n, c]) => `${esc(n)} (${pct(c)} of the time when ${esc(s.boss.name)} spawns)`).join('<br>');
       const guards = s.escorts.length ? `<p>Guards: ${s.escorts.map(x => `${x.min === x.max ? x.min : `${x.min} to ${x.max}`} ${esc(x.name)}`).join(', ')}</p>` : '';
+      const rw = RAID_WORDS[app.viewMap] || ['day', 'night'];
       const when = s.night == null ? `Spawns in ${pct(s.chance)} of raids${layerKey === 'cultists' ? ', at night only' : ''}.`
-        : s.day == null ? `Spawns in ${pct(s.night)} of night raids only.` : `Spawns in ${pct(s.day)} of day raids and ${pct(s.night)} of night raids.`;
+        : s.day == null ? `Spawns in ${pct(s.night)} of ${rw[1]} raids only.` : `Spawns in ${pct(s.day)} of ${rw[0]} raids and ${pct(s.night)} of ${rw[1]} raids.`;
       return `<h4>${esc(s.boss.name)}</h4><p>${when}</p><p class="muted">${zones}</p>${guards}`;
     }).join('');
     place(g, a.p, icon, popup, { title: here.map(s => `${s.boss.name} ${pct(s.chance)}`).join(', '), zIndexOffset: 400 });

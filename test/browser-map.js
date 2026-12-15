@@ -308,6 +308,23 @@ const puppeteer = require('puppeteer-core');
       await snap('RESCHESS', -60, -190, 110, 105);
     }
   }
+  // Lab: Woods bunker loot, to fit the bunker drawing around it.
+  await page.select('#map-select', 'woods');
+  await new Promise(r => setTimeout(r, 1500));
+  console.log('Woods bunker loot: ' + JSON.stringify(await page.evaluate(async () => {
+    const m = apiMapFor('woods'), near = p => p && Math.hypot(p.x + 276, p.z + 415) < 45;
+    const r = v => Math.round(v * 10) / 10;
+    const v = await fetch(`/api/maps/valuables?mode=${app.mode || 'regular'}&map=woods&min=1`).then(x => x.json()).catch(() => null);
+    return {
+      containers: (m.loot || []).filter(c => near(c.position)).map(c => [c.name || c.kind, r(c.position.x), r(c.position.y), r(c.position.z)]),
+      loose: (v?.spots || []).filter(s => near(s.position)).map(s => [r(s.position.x), r(s.position.y), r(s.position.z), s.items[0]?.shortName]),
+      doors: (m.locks || []).filter(l => near(l.position)).map(l => [l.key?.name, r(l.position.x), r(l.position.z)]),
+      extracts: (m.extracts || []).filter(e => near(e.position)).map(e => e.name),
+    };
+  })));
+  await page.evaluate(() => mapView.map.fitBounds(L.latLngBounds([-450, -310], [-380, -240])));
+  await new Promise(r => setTimeout(r, 2000));
+  console.log('MAP_WOODSBUNKER_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 75, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   // Streets: every block its own picker (Bryan, Dec 15). Picture the blocks by Stylobate and Pinewood.
   await page.select('#map-select', 'streets-of-tarkov');
   await page.select('#map-style', 'svg');
@@ -329,6 +346,7 @@ const puppeteer = require('puppeteer-core');
   // Night Factory is shown as Factory, with Tagilla's night chance on his marker.
   const opts = await page.$$eval('#map-select option', o => o.map(x => x.value));
   if (opts.includes('night-factory')) errors.push('Night Factory is still its own map in the list');
+  if (opts.includes('the-lab-dark')) errors.push('Labs Dark is still its own map in the list');
   await page.evaluate(() => showMap('night-factory'));
   await new Promise(r => setTimeout(r, 1500));
   const nf = await page.evaluate(() => ({ view: app.viewMap, popups: [...mapView.layers.bosses?.getLayers() || []].map(m => { const c = m.getPopup?.()?.getContent?.(); return String((typeof c === 'function' ? c(m) : c) || ''); }).map(h => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()) }));
