@@ -28,7 +28,7 @@ jobs:
           node server.js --no-open &
           sleep 5
           if [ "${{ inputs.capture }}" = svg ]; then
-            mkdir -p captures && for m in ${{ inputs.maps }}; do curl -sfL "https://assets.tarkov.dev/maps/svg/$m.svg" -o "captures/$m.svg"; echo "SVG $m $(gzip -9c "captures/$m.svg" | base64 -w0)"; done; ls -la captures
+            mkdir -p captures && for m in ${{ inputs.maps }}; do curl -sfL "https://assets.tarkov.dev/maps/svg/$m.svg" -o "captures/$m.svg"; gzip -9c "captures/$m.svg" | base64 -w 30000 | sed "s/^/SVG $m /"; done; ls -la captures
           elif [ "${{ inputs.capture }}" = shots ] || [ "${{ inputs.capture }}" = floorshots ]; then
             SHOT_FLOORS="${{ inputs.capture == 'floorshots' && '1' || '' }}" SHOT_MAPS="${{ inputs.maps }}" node tools/building-shots.js http://localhost:7399 "$(which google-chrome || which chromium)"
           elif [ "${{ inputs.capture }}" = yes ]; then
