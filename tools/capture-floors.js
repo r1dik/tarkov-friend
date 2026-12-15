@@ -29,11 +29,15 @@ const WIN = [60, 40];    // metres per screenshot (along z, along x)
   for (const name of (process.env.TRACE_MAPS || 'the-lab,the-labyrinth').split(',')) {
     await page.select('#map-select', name);
     await new Promise(r => setTimeout(r, 1500));
-    const floors = await page.evaluate(() => {
+    // CAPTURE_BOXES (JSON) limits a map to some floors and boxes: {"reserve": [{"floors": ["2nd Floor"], "box": [x0, z0, x1, z1]}]}.
+    const limits = JSON.parse(process.env.CAPTURE_BOXES || '{}')[name] || null;
+    const floors = await page.evaluate(limits => {
       const meta = metaFor(app.viewMap), box = rectOf(meta.bounds);
-      return [{ floor: 'ground', tilePath: meta.tilePath }, ...floorsOf(meta).filter(l => l.tilePath).map(l => ({ floor: l.name, tilePath: l.tilePath }))]
-        .map(f => ({ ...f, map: app.viewMap, box: { x0: box.x0 - 3, x1: box.x1 + 3, z0: box.z0 - 3, z1: box.z1 + 3 }, tileSize: meta.tileSize || 256, maxZoom: meta.maxZoom }));
-    });
+      const all = [{ floor: 'ground', tilePath: meta.tilePath }, ...floorsOf(meta).filter(l => l.tilePath).map(l => ({ floor: l.name, tilePath: l.tilePath }))];
+      const out = (f, b) => ({ ...f, map: app.viewMap, box: b, tileSize: meta.tileSize || 256, maxZoom: meta.maxZoom });
+      if (!limits) return all.map(f => out(f, { x0: box.x0 - 3, x1: box.x1 + 3, z0: box.z0 - 3, z1: box.z1 + 3 }));
+      return limits.flatMap(l => all.filter(f => l.floors.includes(f.floor)).map(f => out(f, { x0: l.box[0], z0: l.box[1], x1: l.box[2], z1: l.box[3] })));
+    }, limits);
     for (const f of floors) {
       const W = Math.ceil((f.box.z1 - f.box.z0) * K), H = Math.ceil((f.box.x1 - f.box.x0) * K);
       await page.evaluate((f, W, H) => {
@@ -98,7 +102,7 @@ const WIN = [60, 40];    // metres per screenshot (along z, along x)
         shots++;
       }
       const data = await page.evaluate(() => window._out.toDataURL('image/png').split(',')[1]);
-      const file = `${f.map}--${f.floor.replace(/[^a-z0-9]+/gi, '_')}.png`;
+      const file = `${f.map}--${f.floor.replace(/[^a-z0-9]+/gi, '_')}${limits ? `--${Math.round(f.box.x0)}_${Math.round(f.box.z0)}` : ''}.png`;
       fs.writeFileSync(path.join(outDir, file), Buffer.from(data, 'base64'));
       // Artifacts may be out of reach, so the picture also goes to the log in pieces.
       if (process.env.CAPTURE_LOG) for (let i = 0, n = 0; i < data.length; i += 900000, n++) console.log(`CAP ${file} ${n} ${data.slice(i, i + 900000)}`);

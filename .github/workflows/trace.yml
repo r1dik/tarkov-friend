@@ -8,8 +8,11 @@ on:
         description: Picture-only maps (comma list)
         default: ''
       capture:
-        description: Save floor pictures instead of tracing (yes/no)
+        description: Save floor pictures instead of tracing (yes/no), or shots for building screenshots
         default: 'no'
+      boxes:
+        description: Capture boxes per map (JSON), optional
+        default: ''
 jobs:
   trace:
     runs-on: ubuntu-latest
@@ -24,8 +27,10 @@ jobs:
           export TF_DATA_DIR="$RUNNER_TEMP/tf" PORT=7399
           node server.js --no-open &
           sleep 5
-          if [ "${{ inputs.capture }}" = yes ]; then
-            CAPTURE_LOG=1 TRACE_MAPS="${{ inputs.maps }}" node tools/capture-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" captures
+          if [ "${{ inputs.capture }}" = shots ]; then
+            SHOT_MAPS="${{ inputs.maps }}" node tools/building-shots.js http://localhost:7399 "$(which google-chrome || which chromium)"
+          elif [ "${{ inputs.capture }}" = yes ]; then
+            CAPTURE_BOXES='${{ inputs.boxes }}' CAPTURE_LOG=1 TRACE_MAPS="${{ inputs.maps }}" node tools/capture-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" captures
           else
             TRACE_MAPS="${{ inputs.maps }}" node tools/trace-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" traced.json
           fi

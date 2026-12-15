@@ -236,6 +236,8 @@ const overlapArea = (a, b) => boxArea({ x0: Math.max(a.x0, b.x0), x1: Math.min(a
 const mostlyOver = (a, b) => { const small = Math.min(boxArea(a), boxArea(b)); return small > 0 && overlapArea(a, b) >= 0.3 * small; };
 // Maps whose floors all cover most of the map: one floor picker for the whole map (Labs: 2F, 1F, Tech).
 const ONE_PICKER = new Set(['the-lab']);
+// Maps whose sprawling groups split into blocks, with garages below not tying blocks together.
+const SPLIT_BY_LEVEL = new Set(['streets-of-tarkov']);
 function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   const ls = floorsOf(meta);
   const free = freeSvgFloorsOf(meta);
@@ -276,13 +278,16 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   // 2b. One outline around several separate drawn buildings splits into them; scraps join the nearest.
   groups = groups.flatMap(g => {
     // Free-floor groups split too when they sprawl (Streets' blocks chained into one, Bryan Dec 15).
-    const huge = g.box.x1 - g.box.x0 > HUGE || g.box.z1 - g.box.z0 > HUGE;
+    // Only Streets splits this way; elsewhere (Ground Zero, the Resort, Customs) a building's floors above
+    // and below ground stay on one picker, as before v0.12.0 (Bryan, Dec 15).
+    const streets = SPLIT_BY_LEVEL.has(app.viewMap);
+    const huge = streets && (g.box.x1 - g.box.x0 > HUGE || g.box.z1 - g.box.z0 > HUGE);
     if (!(g.outline || huge) || g.parts.length < 2) return [g];
     const idx = g.parts;
     const root = idx.map((_, k) => k);
     const find = k => (root[k] === k ? k : (root[k] = find(root[k])));
     // Floors below ground (a parking garage under a block) don't tie the buildings above together.
-    const low = k => BELOW.test(ls[svgParts[idx[k]].floor]?.name || '');
+    const low = k => streets && BELOW.test(ls[svgParts[idx[k]].floor]?.name || '');
     for (let a = 0; a < idx.length; a++) for (let b = a + 1; b < idx.length; b++) if (low(a) === low(b) && boxesNear(svgParts[idx[a]].box, svgParts[idx[b]].box, SPLIT_GAP)) root[find(a)] = find(b);
     const byRoot = new Map();
     idx.forEach((i, k) => { const r = find(k); (byRoot.get(r) || byRoot.set(r, []).get(r)).push(i); });
@@ -769,12 +774,6 @@ function yellowRamps(svg) {
 }
 // Places tarkov.dev's map leaves out, placed by hand from Bryan's screenshots (game metres, [x, z]).
 const HAND_PLACES = {
-  // Bryan: the outside area east of Gate 2 doesn't open into the hallway; it's a one-way entrance.
-  factory: [{
-    name: 'One-way', small: true, at: { x: 42.5, y: 0, z: -58.6 },
-    note: 'This way between the outside area and the hallway is one-way only. Drawn by hand, may need nudging.',
-    walls: [[[41.2, -55.4], [41.2, -62.0]]],
-  }],
   woods: [{
     name: 'Bunker', at: { x: -273, y: 0, z: -412.8 },
     note: 'Bunker built into the rock, east of the middle road. Its stairs go up to the entrance on the north-east side. Rooms drawn from the wiki\'s Woods map and fitted around the loot tarkov.dev lists inside; may need nudging.',
