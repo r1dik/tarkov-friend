@@ -166,12 +166,12 @@ function floorOrder(meta, floors) {
 //     a building they mostly overlap, or one with the same name nearby; outlines that only sit close
 //     stay apart, so a 4-floor building next to a 1-floor bunker gets its own picker.
 //  2. Shapes of outlined floors go to the building around them.
-//  3. A building whose floors show nothing of their own in the drawing loses its picker; its markers
+//  3. A building whose floors show nothing of their own (in the drawing, or in the Pictures style no picture either) loses its picker; its markers
 //     count as ground level. So do places on the map's FLOOR_FIXES list.
 //  4. Buildings less than 20 m apart with the same floors share one picker.
 const GAP = 20, FLOOR_MIN_AREA = 20;
 // Places whose floors tarkov.dev outlines but that have no real upstairs or downstairs (Bryan, Dec 15).
-const FLOOR_FIXES = { customs: { drop: ['zb-1012', 'old gas'] } };
+const FLOOR_FIXES = { customs: { drop: ['zb-1012', 'chemical warehouse sniper scav', 'old gas'] } };
 const boxArea = b => Math.max(0, b.x1 - b.x0) * Math.max(0, b.z1 - b.z0);
 const overlapArea = (a, b) => boxArea({ x0: Math.max(a.x0, b.x0), x1: Math.min(a.x1, b.x1), z0: Math.max(a.z0, b.z0), z1: Math.min(a.z1, b.z1) });
 const mostlyOver = (a, b) => { const small = Math.min(boxArea(a), boxArea(b)); return small > 0 && overlapArea(a, b) >= 0.3 * small; };
@@ -216,7 +216,8 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   const dropped = [];
   groups = groups.filter(g => {
     const named = (fix.drop || []).find(n => g.names.some(x => x.toLowerCase() === n));
-    const shows = !svgParts.length || [...g.floors].some(f => !drawnFloors.has(f) || (area.get(g).get(f) || 0) >= FLOOR_MIN_AREA);
+    // In the Pictures style a floor with its own picture shows that picture, so it counts.
+    const shows = !svgParts.length || [...g.floors].some(f => !drawnFloors.has(f) || (area.get(g).get(f) || 0) >= FLOOR_MIN_AREA || (!mapView.svgInner && ls[f].tilePath));
     if (named || !shows) { dropped.push({ names: [...new Set(g.names)], at: `${Math.round((g.box.x0 + g.box.x1) / 2)},${Math.round((g.box.z0 + g.box.z1) / 2)}`, why: named ? 'on the fix list' : 'nothing of its own drawn' }); return false; }
     return true;
   });
