@@ -2,9 +2,10 @@ name: Trace floor pictures
 # Run by hand: traces the floors tarkov.dev only has pictures for into shapes for the Drawing style.
 on:
   workflow_dispatch:
-  push:
-    branches: [floors-lab]
-    paths: ['tools/**', '.github/workflows/trace.yml']
+    inputs:
+      maps:
+        description: Picture-only maps to trace whole (comma list)
+        default: ''
 jobs:
   trace:
     runs-on: ubuntu-latest
@@ -19,4 +20,4 @@ jobs:
           export TF_DATA_DIR="$RUNNER_TEMP/tf" PORT=7399
           node server.js --no-open &
           sleep 5
-          node tools/trace-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" traced.json
+          TRACE_MAPS="${{ inputs.maps }}" node tools/trace-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" traced.json

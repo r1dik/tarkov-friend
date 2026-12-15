@@ -31,7 +31,20 @@ const MIN_HOLE = 3;        // m², smaller holes are filled
   const maps = await page.evaluate(() => { window.TRACED_FLOORS = []; return app.maps.map(m => m.normalizedName).filter(n => { const meta = metaFor(n); return meta && meta.svgPath && meta.tilePath && n !== 'ground-zero-tutorial'; }); });
   console.log(`Maps with both styles: ${maps.join(', ')}`);
   const entries = [];
-  for (const name of maps) {
+  // Maps tarkov.dev has only pictures for (Labs, Labyrinth): every floor is traced whole, ground included.
+  const only = (process.env.TRACE_MAPS || '').split(',').filter(Boolean);
+  for (const name of only) {
+    await page.select('#map-select', name);
+    await new Promise(r => setTimeout(r, 1500));
+    const list = await page.evaluate(() => {
+      const meta = metaFor(app.viewMap), box = rectOf(meta.bounds);
+      return [{ floor: 'ground', tilePath: meta.tilePath }, ...floorsOf(meta).filter(l => l.tilePath).map(l => ({ floor: l.name, tilePath: l.tilePath }))]
+        .map(f => ({ map: app.viewMap, key: 'whole', names: [], floor: f.floor, fi: -1, whole: true, box, tilePath: f.tilePath, tileSize: meta.tileSize || 256, maxZoom: meta.maxZoom }));
+    });
+    console.log(`${name}: ${list.map(e => e.floor).join(', ')} [${[list[0].box.x0, list[0].box.z0, list[0].box.x1, list[0].box.z1].map(Math.round)}]`);
+    entries.push(...list);
+  }
+  for (const name of only.length ? [] : maps) {
     await page.select('#map-select', name);
     await page.select('#map-style', 'svg');
     await page.waitForFunction(() => mapView.svgEls, { timeout: 30000 }).catch(() => {});
@@ -252,6 +265,12 @@ const MIN_HOLE = 3;        // m², smaller holes are filled
     }, e, CELL, MIN_PART, MIN_HOLE);
     console.log(`Traced ${e.map} ${e.key} ${e.floor}: ${shots} shots, ${JSON.stringify(res.stats)}`);
     traced.push({ map: e.map, names: e.names, floor: e.floor, whole: e.whole, box: [e.box.x0, e.box.z0, e.box.x1, e.box.z1].map(v => Math.round(v * 10) / 10), shapes: res.shapes, walls: res.walls });
+    if (only.length) {
+      await page.evaluate(e => mapView.map.fitBounds(L.latLngBounds([e.box.z0, e.box.x0], [e.box.z1, e.box.x1]), { animate: false }), e);
+      await new Promise(r => setTimeout(r, 3000));
+      console.log(`MAP_RAW_${pic}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 80, clip: await page.$eval('#map', el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }) }));
+      console.log(`RAW_${pic} view ` + JSON.stringify(await page.evaluate(e => { const m = mapView.map; const a = m.latLngToContainerPoint([e.box.z0, e.box.x0]), b = m.latLngToContainerPoint([e.box.z0, e.box.x0 + 10]), c = m.latLngToContainerPoint([e.box.z0 + 10, e.box.x0]); return { origin: [e.box.x0, e.box.z0], p0: [a.x, a.y], px10: [b.x, b.y], pz10: [c.x, c.y] }; }, e)));
+    }
     // A look: the picture with the traced outlines over it.
     await page.evaluate((e, shapes, walls) => {
       const map = mapView.map;
@@ -267,7 +286,7 @@ const MIN_HOLE = 3;        // m², smaller holes are filled
   // How they look in the app's Drawing style.
   await page.evaluate(t => { window.TRACED_FLOORS = t; }, traced);
   let look = 0;
-  for (const t of traced) {
+  for (const t of only.length ? [] : traced) {
     if (!t.shapes.length) continue;
     await page.select('#map-select', t.map);
     await page.select('#map-style', 'svg');
