@@ -187,3 +187,6 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .loot-thumb { max-width: 64px; max-height: 48px; }
 .tabs button.flash { animation: tf-flash 1.2s ease-out; }
 @keyframes tf-flash { from { background: #6b5a1e; } to { background: transparent; } }
+
+/* Big store names on Interchange */
+.store-name { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font: 800 15px/1 system-ui, sans-serif; letter-spacing: .06em; color: #fff; padding: 3px 7px; border-radius: 4px; background: color-mix(in srgb, var(--c) 70%, #000); border: 1px solid var(--c); text-shadow: 0 1px 2px #000; pointer-events: none; }

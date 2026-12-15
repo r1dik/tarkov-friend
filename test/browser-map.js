@@ -208,25 +208,66 @@ const puppeteer = require('puppeteer-core');
   console.log('MAP_CUSTOMS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   console.log('Customs drawing groups: ' + await page.evaluate(() => [...(mapView.svgInner?.querySelectorAll(':scope > g[id], :scope > g > g[id]') || [])].map(g => `${g.id}(${g.querySelectorAll('path,rect,polygon,polyline').length})`).join(', ')));
   console.log('Customs layers: ' + await page.evaluate(() => JSON.stringify(floorsOf(metaFor('customs')).map(l => ({ name: l.name, svg: l.svgLayer, tile: l.tilePath?.slice(-60) })))));
-  // Lab: a 10 m grid over the Interchange mall, to trace the big stores.
+  // No Ground Zero tutorial in the map list.
+  const list = await page.$$eval('#map-select option', o => o.map(x => x.value));
+  if (list.some(v => /tutorial/.test(v))) errors.push('the Ground Zero tutorial is still in the map list');
+  console.log(`Map list: ${list.join(', ')}`);
+  // Interchange's big stores.
   await page.select('#map-select', 'interchange');
-  for (const style of ['tile', 'svg']) {
-    if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', style);
-    await page.waitForFunction(() => mapView.svgEls || mapView.ghostSvg, { timeout: 20000 }).catch(() => {});
-    await new Promise(r => setTimeout(r, 1500));
-    await page.evaluate(() => {
-      const g = L.layerGroup().addTo(mapView.map);
-      for (let x = -230; x <= 130; x += 10) L.polyline([[-340, x], [230, x]], { color: x % 50 === 0 ? '#ff0' : '#0ff', weight: x % 50 === 0 ? 1.5 : 0.6, opacity: 0.8, interactive: false }).addTo(g);
-      for (let z = -340; z <= 230; z += 10) L.polyline([[z, -230], [z, 130]], { color: z % 50 === 0 ? '#ff0' : '#0ff', weight: z % 50 === 0 ? 1.5 : 0.6, opacity: 0.8, interactive: false }).addTo(g);
-      for (let x = -200; x <= 100; x += 50) for (let z = -300; z <= 200; z += 50) L.marker([z, x], { icon: L.divIcon({ className: '', html: `<span style="color:#ff0;font:bold 11px sans-serif;text-shadow:0 0 2px #000">${x},${z}</span>` }), interactive: false }).addTo(g);
-      for (const l of metaFor('interchange').labels || []) if (l.bottom >= 20) L.marker([l.position[1], l.position[0]], { icon: L.divIcon({ className: '', html: `<span style="color:#f0f;font:bold 12px sans-serif;text-shadow:0 0 2px #000">${l.text}</span>` }), interactive: false }).addTo(g);
-    });
-    for (const [n, z0, z1] of [['S', -345, -140], ['M', -170, 40], ['N', 20, 235]]) {
-      await page.evaluate((z0, z1) => mapView.map.fitBounds(L.latLngBounds([z0, -235], [z1, 135])), z0, z1);
-      await new Promise(r => setTimeout(r, 2500));
-      console.log(`MAP_IC_${style}_${n}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 1000));
+  const stores = await page.$$eval('#map .store-name', e => e.map(x => x.textContent));
+  console.log(`Interchange stores: ${stores.join(', ')}`);
+  if (stores.length !== 3) errors.push(`Interchange shows ${stores.length} store names, not 3`);
+  await page.evaluate(() => mapView.map.fitBounds(L.latLngBounds([-330, -240], [230, 140])));
+  await new Promise(r => setTimeout(r, 2000));
+  console.log('MAP_STORES_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  // Bryan's maps in the Drawing style: Reserve, Streets, Woods, the Customs building by ZB-1013, the Resort.
+  const shot = async (name, label, pick) => {
+    await page.select('#map-select', name);
+    if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+    await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+    await new Promise(r => setTimeout(r, 800));
+    const info = await page.evaluate(pick);
+    await new Promise(r => setTimeout(r, 2500));
+    console.log(`${label}: ${JSON.stringify(info)}`);
+    console.log(`MAP_${label}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+    return info;
+  };
+  const pickBelow = (re) => `(() => { const meta = metaFor(app.viewMap), ls = floorsOf(meta); const b = mapView.buildings.find(x => x.order.some(f => f >= 0 && ${re}.test(ls[f].name))); if (!b) { mapView.map.fitBounds(toBounds(meta.bounds)); return { pickers: document.querySelectorAll('#map .fp').length, buildings: mapView.buildings.map(x => x.key) }; } const f = b.order.find(f => f >= 0 && ${re}.test(ls[f].name)); setBuildingFloor(b.key, f); mapView.map.fitBounds(L.latLngBounds([b.box.z0 - 40, b.box.x0 - 40], [b.box.z1 + 40, b.box.x1 + 40])); return { b: b.key, floor: ls[f].name, tiles: mapView.floorTiles.length, pickers: document.querySelectorAll('#map .fp').length }; })()`;
+  const res1 = await shot('reserve', 'RESERVE', pickBelow('/under|bunker/i'));
+  if (!res1.b) errors.push('Reserve has no underground floor picker in the Drawing style');
+  await shot('reserve', 'RESERVE_ALL', '(() => { mapView.floorSel.forEach((v, k) => mapView.floorSel.set(k, -1)); applyFloorDrawing(); drawFloorPickers(); mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)); return { pickers: document.querySelectorAll("#map .fp").length }; })()');
+  await shot('streets-of-tarkov', 'STREETS', '(() => { mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)); return { pickers: document.querySelectorAll("#map .fp").length, buildings: mapView.buildings.map(b => `${b.key} ${Math.round(b.box.x1 - b.box.x0)}x${Math.round(b.box.z1 - b.box.z0)}`) }; })()');
+  console.log('Woods layers: ' + await page.evaluate(() => JSON.stringify(floorsOf(metaFor('woods')).map(l => ({ name: l.name, svg: l.svgLayer, tile: !!l.tilePath, ext: l.extents })))));
+  await shot('woods', 'WOODS', pickBelow('/./'));
+  await shot('customs', 'OILRIG3', '(() => { const ls = floorsOf(metaFor(app.viewMap)); const b = mapView.buildings.find(x => x.names?.includes("oilrig & panda")); if (!b) return { none: mapView.buildings.map(x => x.key) }; const f = ls.findIndex(l => /^3rd/.test(l.name)); setBuildingFloor(b.key, f); mapView.map.fitBounds(L.latLngBounds([b.box.z0 - 30, b.box.x0 - 30], [b.box.z1 + 30, b.box.x1 + 30])); return { b: b.key, tiles: mapView.floorTiles.length }; })()');
+  // Clicking a quest switches its building to the quest's floor.
+  await page.select('#map-select', 'shoreline');
+  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 800));
+  const qf = await page.evaluate(() => {
+    const meta = metaFor(app.viewMap);
+    for (const [id, ms] of Object.entries(mapView.markersByTask)) {
+      for (const m of ms) {
+        const p = mapView.placed.find(x => x.m === m)?.p;
+        const { b, f } = floorAt(meta, p);
+        if (!b || f === mapView.floorSel.get(b.key)) continue;
+        const el = document.querySelector(`#map-quests .mq[data-task="${id}"]`) || document.querySelector(`.mq[data-task="${id}"]`);
+        if (!el) continue;
+        const first = ms.map(x => floorAt(meta, mapView.placed.find(y => y.m === x)?.p)).find(r => r.b === b);
+        el.click();
+        return { task: id, building: b.key, want: floorName(meta, first.f), got: floorName(meta, mapView.floorSel.get(b.key)) };
+      }
     }
-  }
+    return null;
+  });
+  console.log(`Quest click floor: ${JSON.stringify(qf)}`);
+  if (qf && qf.want !== qf.got) errors.push(`clicking a quest left ${qf.building} on ${qf.got}, not ${qf.want}`);
+  await new Promise(r => setTimeout(r, 2500));
+  console.log('MAP_QUESTFLOOR_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   // Factory's tunnels, as Bryan saw them.
   await page.select('#map-select', 'factory');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');

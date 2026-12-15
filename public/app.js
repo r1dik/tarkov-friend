@@ -89,7 +89,8 @@ function mapName(n) { return apiMapFor(n)?.name; }
 
 function fillMapSelect() {
   const sel = $('#map-select');
-  const usable = app.maps.filter(m => metaFor(m.normalizedName)).sort((a, b) => a.name.localeCompare(b.name));
+  // Ground Zero's tutorial isn't a map he plays (Bryan, Dec 15).
+  const usable = app.maps.filter(m => metaFor(m.normalizedName) && !/tutorial/i.test(m.normalizedName)).sort((a, b) => a.name.localeCompare(b.name));
   sel.innerHTML = usable.map(m => `<option value="${esc(m.normalizedName)}">${esc(m.name)}</option>`).join('');
   sel.value = app.viewMap || '';
 }
@@ -165,11 +166,13 @@ function floorOrder(meta, floors) {
 //  1. Shapes of floors with no outline join when less than 20 m apart (the Resort, Factory). Outlines join
 //     a building they mostly overlap, or one with the same name nearby; outlines that only sit close
 //     stay apart, so a 4-floor building next to a 1-floor bunker gets its own picker.
-//  2. Shapes of outlined floors go to the building around them.
-//  3. A building whose floors show nothing of their own (in the drawing, or in the Pictures style no picture either) loses its picker; its markers
-//     count as ground level. So do places on the map's FLOOR_FIXES list.
-//  4. Buildings less than 20 m apart with the same floors share one picker.
-const GAP = 20, FLOOR_MIN_AREA = 20;
+//  2. Shapes of outlined floors go to the building around them. An outline that holds several
+//     separate drawn buildings (Streets' blocks) splits into one building each.
+//  3. A building whose floors show nothing of their own (no drawing for it and no picture either) loses
+//     its picker; its markers count as ground level. So do places on the map's FLOOR_FIXES list.
+//     In the Drawing style, a floor with no drawing for that building shows its picture instead.
+//  4. Buildings less than 12 m apart with the same floors share one picker.
+const GAP = 20, NEAR = 12, SPLIT_GAP = 8, FLOOR_MIN_AREA = 20;
 // Places whose floors tarkov.dev outlines but that have no real upstairs or downstairs (Bryan, Dec 15).
 const FLOOR_FIXES = { customs: { drop: ['zb-1012', 'chemical warehouse sniper scav', 'old gas'] } };
 const boxArea = b => Math.max(0, b.x1 - b.x0) * Math.max(0, b.z1 - b.z0);
@@ -211,21 +214,48 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
     const g = groups.filter(x => x.floors.has(s.floor) && inBox(c, x.box, 3)).sort((x, y) => boxArea(x.box) - boxArea(y.box))[0];
     if (g) { g.parts.push(i); add(g, s); }
   });
+  // 2b. One outline around several separate drawn buildings splits into them; scraps join the nearest.
+  groups = groups.flatMap(g => {
+    if (!g.outline || g.parts.length < 2) return [g];
+    const idx = g.parts;
+    const root = idx.map((_, k) => k);
+    const find = k => (root[k] === k ? k : (root[k] = find(root[k])));
+    for (let a = 0; a < idx.length; a++) for (let b = a + 1; b < idx.length; b++) if (boxesNear(svgParts[idx[a]].box, svgParts[idx[b]].box, SPLIT_GAP)) root[find(a)] = find(b);
+    const byRoot = new Map();
+    idx.forEach((i, k) => { const r = find(k); (byRoot.get(r) || byRoot.set(r, []).get(r)).push(i); });
+    let clusters = [...byRoot.values()].map(list => ({ list, box: list.map(i => svgParts[i].box).reduce(joinBox), size: list.reduce((t, i) => t + boxArea(svgParts[i].box), 0) }));
+    const big = clusters.filter(c => c.size >= FLOOR_MIN_AREA * 2);
+    if (big.length < 2) return [g];
+    const mid = b => ({ x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 });
+    for (const c of clusters.filter(c => !big.includes(c))) {
+      const m = mid(c.box);
+      const near = big.slice().sort((a, b) => { const p = mid(a.box), q = mid(b.box); return (p.x - m.x) ** 2 + (p.z - m.z) ** 2 - ((q.x - m.x) ** 2 + (q.z - m.z) ** 2); })[0];
+      near.list.push(...c.list); near.box = joinBox(near.box, c.box);
+    }
+    // Floors with no drawing at all here (pictures only) stay with every piece.
+    const drawnHere = new Set(idx.map(i => svgParts[i].floor));
+    return big.map(c => {
+      const ng = { box: c.box, floors: new Set([...c.list.map(i => svgParts[i].floor), ...[...g.floors].filter(f => !drawnHere.has(f))]), names: [...g.names], parts: c.list, outline: true };
+      const a = new Map();
+      for (const i of c.list) a.set(svgParts[i].floor, (a.get(svgParts[i].floor) || 0) + boxArea(svgParts[i].box));
+      area.set(ng, a);
+      return ng;
+    });
+  });
   // 3. Buildings that show nothing of their own lose their picker.
   const fix = FLOOR_FIXES[app.viewMap] || {};
   const dropped = [];
   groups = groups.filter(g => {
     const named = (fix.drop || []).find(n => g.names.some(x => x.toLowerCase() === n));
-    // In the Pictures style a floor with its own picture shows that picture, so it counts.
-    // In the Drawing style a floor counts only where the drawing draws it for this building (Customs'
-    // oilrig & panda building has 4 floors but no drawing of any of them).
-    const shows = !svgParts.length || [...g.floors].some(f => (area.get(g).get(f) || 0) >= FLOOR_MIN_AREA || (!mapView.svgInner && ls[f].tilePath));
+    // A floor counts where the drawing draws it for this building, or where it has a picture of its own
+    // (shown in both styles: Reserve's bunkers and Customs' oilrig & panda building have only pictures).
+    const shows = !svgParts.length || [...g.floors].some(f => (area.get(g).get(f) || 0) >= FLOOR_MIN_AREA || ls[f].tilePath);
     if (named || !shows) { dropped.push({ names: [...new Set(g.names)], at: `${Math.round((g.box.x0 + g.box.x1) / 2)},${Math.round((g.box.z0 + g.box.z1) / 2)}`, why: named ? 'on the fix list' : 'nothing of its own drawn' }); return false; }
     return true;
   });
   // 4. Neighbours with the same floors share a picker.
   const sameFloors = (a, b) => a.floors.size === b.floors.size && [...a.floors].every(f => b.floors.has(f));
-  groups = settle(groups, (a, b) => sameFloors(a, b) && boxesNear(a.box, b.box, GAP));
+  groups = settle(groups, (a, b) => sameFloors(a, b) && boxesNear(a.box, b.box, NEAR));
   mapView.droppedBuildings = dropped;
   // Every building gets its own key, even when two share a name, so each picker changes only its own.
   const used = new Set();
@@ -235,7 +265,9 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
     let key = base;
     for (let n = 2; used.has(key); n++) key = `${base} #${n}`;
     used.add(key);
-    return { key, name: g.names[0] || null, names: [...new Set(g.names)], box: g.box, floors, order: floorOrder(meta, floors), parts: g.parts };
+    const drawn = {};
+    for (const i of g.parts) { const sp = svgParts[i]; if (sp) drawn[sp.floor] = (drawn[sp.floor] || 0) + boxArea(sp.box); }
+    return { key, name: g.names[0] || null, names: [...new Set(g.names)], box: g.box, floors, order: floorOrder(meta, floors), parts: g.parts, drawn };
   });
   if (wide.size) { const floors = [...wide]; blds.push({ key: '*', whole: true, floors, order: floorOrder(meta, floors), parts: [] }); }
   for (const b of blds) {
@@ -342,7 +374,8 @@ function applyFloorDrawing() {
       g.classList.toggle('tf-hidden-layer', !on);
       if (on) drawnFloors.add(fi);
     }
-    for (const e of mapView.svgEls || []) e.el.classList.toggle('tf-hidden-layer', e.key == null || mapView.floorSel.get(e.key) !== e.floor || (!inner && !!ls[e.floor].tilePath));
+    const pictured = key => { const b = mapView.buildings.find(x => x.key === key); return b && !b.whole && (b.drawn?.[mapView.floorSel.get(key)] || 0) < FLOOR_MIN_AREA; };
+    for (const e of mapView.svgEls || []) e.el.classList.toggle('tf-hidden-layer', e.key == null || mapView.floorSel.get(e.key) !== e.floor || ((!inner || pictured(e.key)) && !!ls[e.floor].tilePath));
     if (inner) drawSvgVeils(meta, inner);
   }
   // Floor pictures (tiles) for floors with no drawing, cut to the building's outline.
@@ -352,7 +385,8 @@ function applyFloorDrawing() {
   mapView.buildings.forEach((b, n) => {
     const sel = mapView.floorSel.get(b.key);
     const layer = ls[sel];
-    if (!layer?.tilePath || (inner && drawnFloors.has(sel))) return;
+    // In the Drawing style a floor's picture fills in where the drawing has nothing for this building.
+    if (!layer?.tilePath || (inner && drawnFloors.has(sel) && (b.whole || !svgFloorsOf(meta).has(sel) || (b.drawn?.[sel] || 0) >= FLOOR_MIN_AREA))) return;
     const pane = `tf-floor-${n}`;
     if (!map.getPane(pane)) map.createPane(pane).style.zIndex = 450;
     const bounds = b.whole || coversMap(b) ? toBounds(meta.bounds) : L.latLngBounds([b.box.z0 - 4, b.box.x0 - 4], [b.box.z1 + 4, b.box.x1 + 4]);
@@ -421,13 +455,27 @@ function clipFloorTiles() {
     pane.style.clipPath = `polygon(${pts.map(p => `${p.x}px ${p.y}px`).join(',')})`;
   });
 }
+// Store outlines traced from tarkov.dev's floor pictures (game metres, x and z); they sit on the 2nd floor.
+const STORES = {
+  interchange: [
+    { name: 'IDEA', color: '#3d8bff', at: { x: -34, y: 27, z: -235 }, outline: [[97, -305], [-131, -305], [-131, -183], [97, -183]] },
+    { name: 'Goshan', color: '#ff4d4d', at: { x: -125, y: 27, z: -60 }, outline: [[-80, -181], [-183, -181], [-183, 67], [-80, 67]] },
+    { name: 'OLI', color: '#3ddc6b', at: { x: -28, y: 27, z: 140 }, outline: [[97, 70], [-131, 70], [-131, 191], [97, 191]] },
+  ],
+};
+// How visible markers on another floor of their building stay (Bryan: fainter, Dec 15).
+const OFF_FLOOR = 0.12;
 function applyFloorDim() {
   const meta = metaFor(app.viewMap);
   if (!floorsOf(meta).length) return;
   for (const { m, p } of mapView.placed) {
     const off = offFloor(meta, p);
-    m.setOpacity(off ? 0.3 : 1);
+    m.setOpacity(off ? OFF_FLOOR : 1);
     m.setZIndexOffset(off ? -500 : m.options.baseZ || 0);
+  }
+  for (const { shape, p } of mapView.storeShapes || []) {
+    const off = offFloor(meta, p);
+    shape.setStyle({ opacity: off ? OFF_FLOOR : 1, fillOpacity: off ? 0.02 : 0.1 });
   }
 }
 
@@ -645,6 +693,19 @@ function drawOverlays() {
   }
   ex.addTo(map); mapView.layers.extracts = ex;
 
+  // Big stores, outlined in their own colours.
+  mapView.storeShapes = [];
+  const stores = STORES[app.viewMap] || [];
+  if (stores.length) {
+    const sg = L.layerGroup();
+    for (const st of stores) {
+      const shape = L.polygon(st.outline.map(([x, z]) => [z, x]), { color: st.color, weight: 3, fillColor: st.color, fillOpacity: 0.1, interactive: false }).addTo(sg);
+      mapView.storeShapes.push({ shape, p: st.at });
+      place(sg, st.at, L.divIcon({ className: '', html: `<span class="store-name" style="--c:${st.color}">${esc(st.name)}</span>`, iconSize: [0, 0] }), null, { interactive: false });
+    }
+    sg.addTo(map); mapView.layers.stores = sg;
+  }
+
   drawMapExtras(map, apiMap, tasks);
 
   // Me
@@ -839,9 +900,26 @@ function renderMapQuestList(tasks, pts) {
     const ms = mapView.markersByTask[el.dataset.task] || [];
     if (!ms.length) return;
     mapView.map.fitBounds(L.latLngBounds(ms.map(m => m.getLatLng())).pad(0.5), { maxZoom: 4 });
+    showFloorsOf(ms);
     ms.forEach(m => { const d = m.getElement()?.firstChild; if (d) { d.classList.remove('flash'); void d.offsetWidth; d.classList.add('flash'); } });
     if (ms.length === 1) ms[0].openPopup();
   }));
+}
+
+// Each building with one of these markers switches to the floor of its first marker there.
+function showFloorsOf(markers) {
+  const meta = metaFor(app.viewMap);
+  if (!floorsOf(meta).length) return;
+  const want = new Map();
+  for (const m of markers) {
+    const p = mapView.placed.find(x => x.m === m)?.p;
+    const { b, f } = floorAt(meta, p);
+    if (b && !want.has(b.key) && b.order.includes(f)) want.set(b.key, f);
+  }
+  let changed = false;
+  for (const [k, f] of want) if (mapView.floorSel.get(k) !== f) { mapView.floorSel.set(k, f); changed = true; }
+  if (!changed) return;
+  applyFloorDrawing(); applyFloorDim(); drawFloorPickers();
 }
 
 // ---------------------------------------------------------------- quests tab
