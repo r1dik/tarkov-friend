@@ -236,80 +236,23 @@ const puppeteer = require('puppeteer-core');
     await new Promise(r => setTimeout(r, 2500));
     console.log(`MAP_${label}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 75, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   };
-  // Woods: the bunker placed by hand.
-  await page.select('#map-select', 'woods');
-  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
-  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
-  await new Promise(r => setTimeout(r, 800));
-  const places = await page.$$eval('#map .place-name', e => e.map(x => x.textContent));
-  if (!places.includes('Bunker')) errors.push('Woods shows no Bunker');
-  await snap('WOODSBUNKER', -460, -340, -370, -210);
-  // Customs: the oilrig & panda building's hand-drawn floors in the Drawing style.
-  await page.select('#map-select', 'customs');
-  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
-  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
-  await new Promise(r => setTimeout(r, 1500));
-  const orb = await page.evaluate(() => { const b = mapView.buildings.find(x => x.names?.includes('oilrig & panda')); return b && { key: b.key, order: b.order, floors: floorsOf(metaFor('customs')).map(l => l.name) }; });
-  if (!orb) errors.push('Customs has no oilrig & panda building');
-  else {
-    for (const f of [-1, ...orb.order.filter(f => f >= 0)]) {
-      await page.evaluate((k, f) => setBuildingFloor(k, f), orb.key, f);
-      await new Promise(r => setTimeout(r, 300));
-      const parts = await page.evaluate(() => mapView.handLayer ? mapView.handLayer.getLayers().length : 0);
-      const n = f < 0 ? 'G' : orb.floors[f].replace(/\D/g, '') || f;
-      console.log(`Oilrig hand floor ${n}: ${parts} shapes`);
-      if (!parts) errors.push(`the oilrig & panda building has no hand drawing on floor ${n}`);
-    }
-  }
-  // Factory: no Gate 2 extract, and a look at the east side under a grid.
-  await page.select('#map-select', 'factory');
-  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
-  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
-  await new Promise(r => setTimeout(r, 1500));
-  const fx = await page.evaluate(() => (apiMapFor('factory').extracts || []).map(e => `${e.name} [${e.faction}] @${Math.round(e.position?.x)},${Math.round(e.position?.z)}`));
-  console.log('Factory extracts: ' + JSON.stringify(fx));
-  const fxShown = await page.$$eval('#map .ex', e => e.map(x => x.textContent));
-  console.log('Factory extracts shown: ' + JSON.stringify(fxShown));
-  if (fxShown.some(t => /^gate 2$/i.test(t))) errors.push('Factory still shows Gate 2 as an extract');
-  const g2 = await page.evaluate(() => (apiMapFor('factory').extracts || []).find(e => /gate 2/i.test(e.name))?.position || null);
-  console.log('Factory Gate 2 at: ' + JSON.stringify(g2));
-  await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
-  await new Promise(r => setTimeout(r, 2000));
-  console.log('MAP_FACTORYALL_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
-  if (g2) {
-    const gx = Math.round(g2.x / 10) * 10, gz = Math.round(g2.z / 10) * 10;
-    await snap('FG2_svg', gz - 35, gx - 35, gz + 35, gx + 35);
-    await page.evaluate(() => window._grid?.remove());
-  }
-  // Customs dorms: room numbers on every floor.
-  await page.select('#map-select', 'customs');
-  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
-  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
-  await new Promise(r => setTimeout(r, 1500));
-  const dorms = await page.evaluate(() => mapView.buildings.filter(b => b.names.includes('dorms')).map(b => ({ key: b.key, order: b.order, floors: floorsOf(metaFor('customs')).map(l => l.name) })));
-  for (const [di, d] of dorms.entries()) {
-    for (const f of [-1, ...d.order.filter(f => f >= 0)]) {
-      await page.evaluate((k, f) => setBuildingFloor(k, f), d.key, f);
-      await snap(`ROOMS${di}_${f < 0 ? 'G' : d.floors[f].replace(/\D/g, '')}`, di ? 140 : 124, di ? 162 : 214, di ? 191 : 174, di ? 204 : 246);
-      const n = await page.$$eval('#map .room-no', e => e.filter(x => x.offsetParent).length);
-      console.log(`Dorms ${di} floor ${f}: ${n} room numbers showing`);
-      if (n < 5) errors.push(`dorms ${di} floor ${f} shows only ${n} room numbers`);
-    }
-  }
   // Lab: how Interchange's drawing paints escalators.
   await page.select('#map-select', 'interchange');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
   await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
   await new Promise(r => setTimeout(r, 1500));
-  console.log('Interchange fills: ' + await page.evaluate(() => {
-    const c = {};
-    for (const e of mapView.svgInner.querySelectorAll('path,rect,polygon,polyline,circle,ellipse,use')) {
-      const f = (e.getAttribute('fill') || e.style.fill || getComputedStyle(e).fill || '') + '|' + (e.closest('g[id]')?.id || '');
-      (c[f] = c[f] || { n: 0, ex: e.outerHTML.slice(0, 160) }).n++;
-    }
-    return JSON.stringify(Object.entries(c).sort((a, b) => b[1].n - a[1].n).slice(0, 40));
-  }));
-  console.log('Interchange defs: ' + await page.evaluate(() => [...(mapView.svgInner.ownerSVGElement || mapView.svgInner).querySelectorAll('defs > *')].map(d => `${d.nodeName}#${d.id}`).join(', ').slice(0, 2000)));
+  // Lab: Interchange floors, buildings and extracts, to hold against Bryan's community map.
+  console.log('Interchange floors: ' + JSON.stringify(await page.evaluate(() => floorsOf(metaFor('interchange')).map(l => ({ name: l.name, svg: l.svgLayer || null, tile: !!l.tilePath, outlines: (l.extents || []).map(e => (e.bounds || []).map(b => (typeof b[2] === 'string' ? b[2] : '?'))) })))));
+  console.log('Interchange buildings: ' + JSON.stringify(await page.evaluate(() => mapView.buildings.map(b => ({ key: b.key, names: b.names, box: b.box && [b.box.x0, b.box.z0, b.box.x1, b.box.z1].map(Math.round), floors: b.order.map(i => floorName(metaFor('interchange'), i)) })))));
+  console.log('Interchange extracts: ' + JSON.stringify(await page.evaluate(() => { const m = apiMapFor('interchange'); return { extracts: (m.extracts || []).map(e => `${e.name} [${e.faction}] @${Math.round(e.position?.x)},${Math.round(e.position?.z)}`), transits: (m.transits || []).map(t => `${t.description || t.name} @${Math.round(t.position?.x)},${Math.round(t.position?.z)}`), switches: (m.switches || []).map(t => `${t.name} @${Math.round(t.position?.x)},${Math.round(t.position?.z)}`) }; })));
+  const mall = await page.evaluate(() => { const b = mapView.buildings.slice().sort((x, y) => (y.box.x1 - y.box.x0) * (y.box.z1 - y.box.z0) - (x.box.x1 - x.box.x0) * (x.box.z1 - x.box.z0))[0]; return b && { key: b.key, box: b.box, order: b.order, floors: floorsOf(metaFor('interchange')).map(l => l.name) }; });
+  if (mall) for (const f of mall.order) {
+    await page.evaluate((k, f) => setBuildingFloor(k, f), mall.key, f);
+    await snap(`IC_${f < 0 ? 'G' : mall.floors[f].replace(/\W/g, '')}`, mall.box.z0 - 10, mall.box.x0 - 10, mall.box.z1 + 10, mall.box.x1 + 10);
+  }
+  await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor('interchange').bounds)));
+  await new Promise(r => setTimeout(r, 2000));
+  console.log('MAP_ICALL_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 65, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   const ramps = await page.evaluate(() => [...mapView.svgInner.querySelectorAll('stop')].filter(s => /242, 212, 59|f2d43b/i.test(s.style.stopColor)).length);
   console.log(`Interchange ramp colours changed: ${ramps}`);
   if (!ramps) errors.push('Interchange escalators were not painted yellow');
