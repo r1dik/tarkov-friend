@@ -40,7 +40,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     logs: { status: 'off', folder: null, session: null },
     screenshots: { status: 'off', folder: null },
     recent: [],
-    capture: { supported: capturer.supported, hotkey: capturer.hotkey, hotkeys: capturer.hotkeys, screen: settings.get('captureScreen') },
+    capture: { supported: capturer.supported, hotkey: capturer.hotkey, hotkeys: capturer.hotkeys, hover: capturer.hover, screen: settings.get('captureScreen') },
   };
   const clients = new Set();
   const icons = new stash.IconCache(path.join(settings.dir, 'cache', 'icons'), (...a) => td.fetch(...a));
@@ -232,11 +232,12 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       captureHotkey: settings.get('captureHotkey'), captureScreen: settings.get('captureScreen'),
       lootCheckHotkey: settings.get('lootCheckHotkey'), lootScanHotkey: settings.get('lootScanHotkey'),
     });
-    state.capture = { supported: capturer.supported, hotkey, hotkeys: capturer.hotkeys, screen: settings.get('captureScreen') };
+    const hover = await capturer.configureHover(settings.get('lootHover') ? settings.get('lootHoverMs') : 0);
+    state.capture = { supported: capturer.supported, hotkey, hotkeys: capturer.hotkeys, hover, screen: settings.get('captureScreen') };
     broadcast('state', publicState());
     return hotkey;
   }
-  if (settings.get('captureHotkey') || settings.get('lootCheckHotkey') || settings.get('lootScanHotkey')) configureCapture().catch(err => log.warn?.(`hotkey: ${err.message}`));
+  if (settings.get('captureHotkey') || settings.get('lootCheckHotkey') || settings.get('lootScanHotkey') || settings.get('lootHover')) configureCapture().catch(err => log.warn?.(`hotkey: ${err.message}`));
 
   // --- updates ------------------------------------------------------------
   const inRaid = () => !!(state.raid && !state.raid.ended);
@@ -379,7 +380,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         return json(res, { error: `Couldn't take the screenshot: ${err.message}` }, 500);
       }
     }
-    if (p === '/api/captures') return json(res, { supported: capturer.supported, hotkey: capturer.hotkey, hotkeys: capturer.hotkeys, items: capturer.store.list().map(it => ({ ...it, purpose: capturer.purposes?.get(it.id) || null })) });
+    if (p === '/api/captures') return json(res, { supported: capturer.supported, hotkey: capturer.hotkey, hotkeys: capturer.hotkeys, items: capturer.store.list().map(it => ({ ...it, purpose: capturer.purposes?.get(it.id) || null, source: capturer.sources?.get(it.id) || null })) });
     if (p === '/api/captures/file') {
       const file = capturer.store.file(url.searchParams.get('id'));
       if (!file) return json(res, { error: 'bad id' }, 400);
@@ -466,9 +467,9 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         const after = settings.update(await readBody(req));
         if (before.logsPath !== after.logsPath || before.screenshotsPath !== after.screenshotsPath) startTracking();
         let hotkey = capturer.hotkey;
-        if (['captureHotkey', 'captureScreen', 'lootCheckHotkey', 'lootScanHotkey'].some(k => before[k] !== after[k])) hotkey = await configureCapture();
+        if (['captureHotkey', 'captureScreen', 'lootCheckHotkey', 'lootScanHotkey', 'lootHover', 'lootHoverMs'].some(k => before[k] !== after[k])) hotkey = await configureCapture();
         broadcast('state', publicState());
-        return json(res, { settings: after, mode: effectiveMode(), hotkey, hotkeys: capturer.hotkeys, restartNeeded: before.lanAccess !== after.lanAccess || before.port !== after.port });
+        return json(res, { settings: after, mode: effectiveMode(), hotkey, hotkeys: capturer.hotkeys, hover: capturer.hover, restartNeeded: before.lanAccess !== after.lanAccess || before.port !== after.port });
       }
       return json(res, settings.all());
     }

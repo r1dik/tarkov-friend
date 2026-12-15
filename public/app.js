@@ -174,6 +174,8 @@ function floorOrder(meta, floors) {
 //  4. Buildings less than 12 m apart with the same floors share one picker.
 const GAP = 20, NEAR = 12, SPLIT_GAP = 8, FLOOR_MIN_AREA = 20;
 // Places whose floors tarkov.dev outlines but that have no real upstairs or downstairs (Bryan, Dec 15).
+// Extracts tarkov.dev lists that aren't extracts in the game (Bryan, Dec 15: Factory's Gate 2 is only a door).
+const EXTRACT_FIXES = { factory: { drop: ['gate 2'] } };
 const FLOOR_FIXES = { customs: { drop: ['zb-1012', 'chemical warehouse sniper scav', 'old gas'] } };
 const boxArea = b => Math.max(0, b.x1 - b.x0) * Math.max(0, b.z1 - b.z0);
 const overlapArea = (a, b) => boxArea({ x0: Math.max(a.x0, b.x0), x1: Math.min(a.x1, b.x1), z0: Math.max(a.z0, b.z0), z1: Math.min(a.z1, b.z1) });
@@ -386,6 +388,7 @@ function applyFloorDrawing() {
     const sel = mapView.floorSel.get(b.key);
     const layer = ls[sel];
     // In the Drawing style a floor's picture fills in where the drawing has nothing for this building.
+    if (inner && handFloorOf(b, sel)) return;
     if (!layer?.tilePath || (inner && drawnFloors.has(sel) && (b.whole || !svgFloorsOf(meta).has(sel) || (b.drawn?.[sel] || 0) >= FLOOR_MIN_AREA))) return;
     const pane = `tf-floor-${n}`;
     if (!map.getPane(pane)) map.createPane(pane).style.zIndex = 450;
@@ -404,6 +407,7 @@ function applyFloorDrawing() {
     }
   }
   clipFloorTiles();
+  drawHandFloors();
 }
 // A building that fills most of the map (Factory) fades the whole map, not just its own box.
 function coversMap(b) {
@@ -455,6 +459,90 @@ function clipFloorTiles() {
     pane.style.clipPath = `polygon(${pts.map(p => `${p.x}px ${p.y}px`).join(',')})`;
   });
 }
+// Floors tarkov.dev doesn't draw, drawn by hand (game metres, [x, z]) from tarkov.dev's floor pictures for
+// where things are, with a community floor plan only as a guide to rooms and stairs (Bryan, Dec 15).
+// Shown in the Drawing style when that building's picker is on the floor. They are rough: walls and
+// stairs may need nudging. Keys: 'ground' or a floor's name. Parts: slabs (floor areas, with holes),
+// walls (lines), tanks ([x, z, radius]) and stairs.
+const OR_N = [[270.5, -79.2], [252.8, -76.0], [257.8, -52.5], [275.2, -55.8]];
+const OR_A = [[278.5, -44.5], [259.6, -40.8], [267.0, -4.8], [285.5, -8.6]];
+const OR_B = [[260.0, -40.0], [246.7, -37.7], [253.8, -2.6], [266.3, -5.0]];
+const OR_TANKS_A = [[274.4, -34.8, 2.4], [276.3, -27.3, 4.0], [279.3, -17.8, 3.7], [265.0, -31.5, 2.7]];
+const OR_TANKS_B = [[253.6, -33.6, 2.5], [255.3, -25.9, 2.5], [257.1, -17.8, 2.5]];
+const OR_STAIRS_B = [[261.5, -8.0], [257.5, -7.3], [258.2, -3.8], [262.2, -4.5]];
+const OR_STAIRS_N = [[274.8, -58.6], [270.8, -57.9], [271.4, -54.9], [275.4, -55.6]];
+const OR_STAIRS_AB = [[264.2, -31.0], [261.0, -30.4], [261.6, -27.4], [264.8, -28.0]];
+const HAND_FLOORS = {
+  customs: [{
+    building: 'oilrig & panda',
+    floors: {
+      ground: {
+        slabs: [OR_N, OR_A, OR_B],
+        walls: [[[262.5, -77.8], [267.4, -54.3]], [[265.1, -64.5], [255.2, -64.5]], [[279.0, -37.1], [261.3, -34.1]]],
+        tanks: [...OR_TANKS_A, ...OR_TANKS_B],
+        stairs: [OR_STAIRS_B, OR_STAIRS_N, OR_STAIRS_AB],
+      },
+      '2nd Floor': {
+        slabs: [OR_N, OR_B,
+          [[278.6, -44.2], [260.3, -41.0], [261.3, -34.1], [279.0, -37.1]],
+          [[269.5, -28.2], [264.0, -27.4], [264.8, -22.4], [270.3, -23.2]],
+          [[273.5, -55.0], [268.6, -54.2], [270.5, -43.5], [275.4, -44.3]]],
+        walls: [[[262.5, -77.8], [267.4, -54.3]]],
+        tanks: OR_TANKS_B,
+        stairs: [OR_STAIRS_B, OR_STAIRS_N, OR_STAIRS_AB],
+      },
+      '3rd Floor': {
+        slabs: [OR_B,
+          [[270.9, -35.1], [268.0, -34.8], [269.6, -22.4], [272.4, -22.7]],
+          [[[279.0, -22.4], [264.6, -22.0], [265.7, -10.6], [279.9, -12.9]], [[273.4, -21.0], [267.8, -20.8], [268.5, -13.2], [273.7, -13.5]]],
+          [[275.7, -9.3], [266.9, -8.6], [267.2, -6.7], [276.0, -7.3]]],
+        tanks: OR_TANKS_B,
+        stairs: [OR_STAIRS_B, OR_STAIRS_N],
+      },
+      '4th Floor': {
+        slabs: [OR_N, OR_B],
+        tanks: OR_TANKS_B,
+        stairs: [OR_STAIRS_B, OR_STAIRS_N],
+      },
+    },
+  }],
+};
+const handFloorOf = (b, sel) => {
+  const meta = metaFor(app.viewMap);
+  const entry = (HAND_FLOORS[app.viewMap] || []).find(h => b.names?.includes(h.building));
+  return entry?.floors[sel < 0 ? 'ground' : floorsOf(meta)[sel]?.name] || null;
+};
+function drawHandFloors() {
+  const map = mapView.map;
+  mapView.handLayer?.remove();
+  mapView.handLayer = null;
+  if (!map || !mapView.svgInner) return;
+  if (!map.getPane('tf-hand')) map.createPane('tf-hand').style.zIndex = 455;
+  const g = L.layerGroup();
+  const ll = pts => pts.map(([x, z]) => [z, x]);
+  const ring = ([x, z, r]) => Array.from({ length: 24 }, (_, i) => [z + r * Math.sin(i * Math.PI / 12), x + r * Math.cos(i * Math.PI / 12)]);
+  const o = { pane: 'tf-hand', interactive: false };
+  for (const b of mapView.buildings) {
+    const f = handFloorOf(b, mapView.floorSel.get(b.key));
+    if (!f) continue;
+    for (const sl of f.slabs || []) L.polygon(Array.isArray(sl[0][0]) ? sl.map(ll) : ll(sl), { ...o, color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
+    for (const w of f.walls || []) L.polyline(ll(w), { ...o, color: '#1c242c', weight: 3 }).addTo(g);
+    for (const t of f.tanks || []) L.polygon(ring(t), { ...o, stroke: false, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
+    for (const st of f.stairs || []) L.polygon(ll(st), { ...o, color: '#1c242c', weight: 1, fillColor: '#f2d43b', fillOpacity: 1 }).addTo(g);
+  }
+  g.addTo(map);
+  mapView.handLayer = g;
+}
+// Places tarkov.dev's map leaves out, placed by hand from Bryan's screenshots (game metres, [x, z]).
+const HAND_PLACES = {
+  woods: [{
+    name: 'Bunker', at: { x: -276, y: 0, z: -415 },
+    note: 'Bunker built into the rock, east of the middle road. Its stairs go up into the rock on the east side. Placed by hand, may need nudging.',
+    outline: [[-268.4, -424.0], [-273.4, -424.0], [-273.4, -421.9], [-278.0, -421.9], [-278.0, -424.0], [-283.8, -424.0], [-283.8, -415.4], [-285.9, -413.8], [-285.9, -410.2], [-284.0, -410.2], [-284.0, -405.6], [-268.4, -405.6]],
+    walls: [[[-268.4, -416.0], [-283.8, -416.0]], [[-268.4, -410.4], [-284.0, -410.4]], [[-273.4, -421.9], [-273.4, -416.0]], [[-278.0, -421.9], [-278.0, -416.0]]],
+    stairs: [[[-285.1, -413.1], [-288.5, -418.8], [-290.7, -417.5], [-287.3, -411.7]]],
+  }],
+};
 // Store outlines traced from tarkov.dev's floor pictures (game metres, x and z); they sit on the 2nd floor.
 const STORES = {
   interchange: [
@@ -678,7 +766,7 @@ function drawOverlays() {
   // Extracts and transits
   const ex = L.layerGroup();
   for (const e of apiMap?.extracts || []) {
-    if (!e.position) continue;
+    if (!e.position || (EXTRACT_FIXES[app.viewMap]?.drop || []).includes((e.name || '').toLowerCase())) continue;
     const f = e.faction || 'shared';
     if (f === 'pmc' && !$('#layer-pmc').checked) continue;
     if (f === 'scav' && !$('#layer-scav').checked) continue;
@@ -704,6 +792,19 @@ function drawOverlays() {
       place(sg, st.at, L.divIcon({ className: '', html: `<span class="store-name" style="--c:${st.color}">${esc(st.name)}</span>`, iconSize: [0, 0] }), null, { interactive: false });
     }
     sg.addTo(map); mapView.layers.stores = sg;
+  }
+
+  const places = HAND_PLACES[app.viewMap] || [];
+  if (places.length) {
+    const pg = L.layerGroup();
+    const ll = pts => pts.map(([x, z]) => [z, x]);
+    for (const pl of places) {
+      L.polygon(ll(pl.outline), { color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 0.9, interactive: false }).addTo(pg);
+      for (const w of pl.walls || []) L.polyline(ll(w), { color: '#1c242c', weight: 2, interactive: false }).addTo(pg);
+      for (const st of pl.stairs || []) L.polygon(ll(st), { color: '#1c242c', weight: 1, fillColor: '#f2d43b', fillOpacity: 1, interactive: false }).addTo(pg);
+      place(pg, pl.at, L.divIcon({ className: '', html: `<span class="store-name place-name" style="--c:#8b929a">${esc(pl.name)}</span>`, iconSize: [0, 0] }), `<h4>${esc(pl.name)}</h4><p>${esc(pl.note || '')}</p>`);
+    }
+    pg.addTo(map); mapView.layers.places = pg;
   }
 
   drawMapExtras(map, apiMap, tasks);

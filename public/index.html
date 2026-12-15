@@ -157,6 +157,10 @@
             <input type="text" class="hotkey-input" data-setting="lootScanHotkey" placeholder="press keys, e.g. Ctrl+F2" autocomplete="off" spellcheck="false">
             <span id="loot-scan-status" class="muted small"></span>
           </label>
+          <div class="check hover-row"><label><input type="checkbox" data-setting="lootHover"> Check by itself when the mouse rests on an item for</label>
+            <select data-setting="lootHoverMs" aria-label="How long the mouse rests"><option value="400">0.4 s</option><option value="700">0.7 s</option><option value="1000">1 s</option><option value="1500">1.5 s</option></select>
+            <span id="loot-hover-status" class="muted small"></span>
+            <span class="muted small">Only while the game window is in front. Each check takes a quick picture of the screen, the same as the check key, and nothing is shown when no item is under the mouse.</span></div>
           <label class="check"><input type="checkbox" data-setting="lootPopup"> Also show the price next to the mouse, in a small window of its own (works with the game in Borderless, not Fullscreen)</label>
           <label class="check"><input type="checkbox" id="loot-follow"> Switch to this tab when a result comes in</label>
         </div>
@@ -167,10 +171,14 @@
         </div>
         <div id="loot-status" class="muted"></div>
       </div>
-      <h3>Last checked</h3>
-      <div id="loot-last"></div>
-      <h3>On screen, best value per slot first</h3>
-      <div id="loot-scan"></div>
+      <div class="loot-panel">
+        <h3>Last checked</h3>
+        <div id="loot-last"></div>
+      </div>
+      <div class="loot-panel">
+        <h3>On screen, best value per slot first</h3>
+        <div id="loot-scan"></div>
+      </div>
     </section>
 
     <section id="tab-settings" class="tab">

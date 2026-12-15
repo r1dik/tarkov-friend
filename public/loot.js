@@ -35,7 +35,9 @@ function lootReadyText() {
   const parts = [];
   if (on('lootCheck')) parts.push(`${on('lootCheck')} checks the item under your mouse`);
   if (on('lootScan')) parts.push(`${on('lootScan')} scans the whole screen`);
-  return parts.length ? `Ready. ${parts.join('; ')}.` : 'Ready. Set the two hotkeys below to use this in a raid.';
+  const hv = app.state?.capture?.hover;
+  if (hv?.status === 'on') parts.push(`resting the mouse on an item for ${(hv.ms / 1000).toLocaleString()} s checks it`);
+  return parts.length ? `Ready. ${parts.join('; ')}.` : 'Ready. Set the two hotkeys above to use this in a raid.';
 }
 
 function setLootStatus(text) { const el = $('#loot-status'); if (el) el.textContent = text; }
@@ -566,6 +568,8 @@ async function lootCheck(img, info) {
     else if (fits || !named?.sure || tip.sim >= 0.95) named = { id: tip.item.id, sure: tip.sim >= 0.9 && (fits || !named?.sure), why: fits ? 'Named from the tooltip.' : "Named from the tooltip; the item's outline didn't match its size." };
   }
   const crop = f ? cropOf(a.canvas, f) : null;
+  // A hover check that finds no item (the pointer resting on the game world or a menu) stays quiet.
+  if (!named?.id && info.source === 'hover') return;
   if (!named?.id) {
     lootUi.last = { at: Date.now(), crop, none: true, ms: performance.now() - t0, why: f ? named?.why : "I couldn't find an item under the mouse. Hold the pointer still over the item, with nothing dragged." };
     renderLootLast();
@@ -705,6 +709,11 @@ function lootHotkeyHint() {
     el.textContent = !s || s.status === 'off' ? 'Off' : s.status === 'on' ? 'On' : s.error || s.status;
     el.className = `muted small ${s?.status === 'on' ? 'ok' : s && s.status !== 'off' ? 'warn' : ''}`;
   }
+  const hv = app.state?.capture?.hover, hs = $('#loot-hover-status');
+  if (hs) {
+    hs.textContent = !hv || hv.status === 'off' ? '' : hv.status === 'on' ? 'On' : hv.error || hv.status;
+    hs.className = `muted small ${hv?.status === 'on' ? 'ok' : hv && hv.status !== 'off' ? 'warn' : ''}`;
+  }
   if (lootUi.ready) setLootStatus(lootReadyText());
 }
 
@@ -739,7 +748,7 @@ document.querySelectorAll('#tab-loot [data-setting]').forEach(el => {
     const patch = { [el.dataset.setting]: el.type === 'checkbox' ? el.checked : el.value.trim() };
     try {
       const res = await api('/api/settings', { method: 'POST', body: JSON.stringify(patch) });
-      if (res.hotkeys) { app.state.capture = { ...(app.state.capture || {}), hotkeys: res.hotkeys }; }
+      if (res.hotkeys) { app.state.capture = { ...(app.state.capture || {}), hotkeys: res.hotkeys, hover: res.hover }; }
       const other = document.querySelector(`#settings-form [name="${el.dataset.setting}"]`);
       if (other) { if (other.type === 'checkbox') other.checked = el.checked; else other.value = el.value; }
       lootHotkeyHint();
@@ -750,7 +759,7 @@ document.querySelectorAll('#tab-loot [data-setting]').forEach(el => {
 function fillLootSettings(s) {
   for (const el of document.querySelectorAll('#tab-loot [data-setting]')) {
     const v = s?.[el.dataset.setting];
-    if (el.type === 'checkbox') el.checked = !!v; else if (document.activeElement !== el) el.value = v || '';
+    if (el.type === 'checkbox') el.checked = !!v; else if (document.activeElement !== el) el.value = v == null ? '' : String(v);
   }
 }
 

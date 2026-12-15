@@ -19,7 +19,7 @@ a { color: var(--accent); }
 main { height: calc(100% - 46px); }
 .tab { display: none; height: 100%; }
 .tab.active { display: flex; }
-#tab-quests.active, #tab-flea.active, #tab-settings.active { flex-direction: column; overflow: auto; padding: 12px; }
+#tab-quests.active, #tab-flea.active, #tab-loot.active, #tab-settings.active { flex-direction: column; overflow: auto; padding: 12px; }
 .sidebar { width: 290px; flex: none; overflow: auto; padding: 12px; background: var(--panel); border-right: 1px solid var(--line); }
 .sidebar h3 { margin: 16px 0 6px; font-size: 13px; text-transform: uppercase; color: var(--muted); }
 .map { flex: 1; background: #0b0c0d; }
@@ -167,6 +167,10 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 /* Loot checker */
 .loot-keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 16px; align-items: start; margin: 8px 0; }
 .loot-keys .check { grid-column: 1 / -1; }
+.hover-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hover-row > .muted:last-child { flex-basis: 100%; }
+.loot-panel { margin-top: 12px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.loot-panel h3 { margin: 0 0 8px; font-size: 15px; }
 .small { font-size: 12px; }
 .ok { color: #7fc77f; }
 .warn { color: #e0b050; }
@@ -189,4 +193,5 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 @keyframes tf-flash { from { background: #6b5a1e; } to { background: transparent; } }
 
 /* Big store names on Interchange */
+.place-name { pointer-events: auto; cursor: pointer; font-size: 12px; transform: translate(-50%, -190%); }
 .store-name { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font: 800 15px/1 system-ui, sans-serif; letter-spacing: .06em; color: #fff; padding: 3px 7px; border-radius: 4px; background: color-mix(in srgb, var(--c) 70%, #000); border: 1px solid var(--c); text-shadow: 0 1px 2px #000; pointer-events: none; }

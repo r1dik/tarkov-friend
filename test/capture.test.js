@@ -45,6 +45,7 @@ function fakeSpawn(record = {}) {
             say(`HOTKEYS\t${res.join(',')}`);
           }
           else if (kind === 'POPUP') { record.popup = [Number(a), Number(b), c]; say('POPUP_OK'); }
+          else if (kind === 'HOVER') { record.hover = [Number(a), b]; say(`HOVER\t${Number(a) > 0 ? 'on' : 'off'}`); }
           else if (kind === 'NOHOTKEY') { record.hotkey = null; record.hotkeys = {}; say('NOHOTKEY_OK'); }
           else if (kind === 'QUIT') { setImmediate(() => proc.emit('exit', 0)); }
         }
@@ -53,6 +54,7 @@ function fakeSpawn(record = {}) {
     });
     proc.kill = () => proc.emit('exit', 1);
     proc.press = (id = 1) => say(`PRESSED\t${id}`);
+    proc.rest = (x, y) => say(`RESTED\t${x},${y}`);
     record.proc = proc;
     setImmediate(() => say('READY\t2560x1440*,1920x1080'));
     return proc;
@@ -237,4 +239,38 @@ test('Capturer: three hotkeys, cursor capture for the loot check, and the popup'
   await capturer.configure({});
   assert.deepStrictEqual(rec.hotkeys, {});
   helper.stop();
+});
+
+test('Capturer: the optional hover check takes a cursor picture when the pointer rests, at most every 1.5 s', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-cap-'));
+  const rec = {};
+  const helper = new WindowsHelper({ scriptDir: dir, spawnFn: fakeSpawn(rec), log: { warn() {} } });
+  const capturer = new Capturer({ store: new CaptureStore(path.join(dir, 'caps')), helper, log: { warn() {} } });
+  const got = [];
+  capturer.on('captured', it => got.push(it));
+  rec.proc?.rest?.(1, 1);
+  assert.strictEqual((await capturer.configureHover(700)).status, 'on');
+  assert.deepStrictEqual(rec.hover, [700, 'EscapeFromTarkov']);
+  rec.proc.rest(1300, 700);
+  await sleep(40);
+  rec.proc.rest(1310, 700);
+  await sleep(40);
+  assert.strictEqual(got.length, 1, 'a second rest right after the first is skipped');
+  assert.strictEqual(got[0].purpose, 'loot-check');
+  assert.strictEqual(got[0].source, 'hover');
+  assert.strictEqual(rec.which, 'cursor');
+  assert.strictEqual((await capturer.configureHover(0)).status, 'off');
+  assert.deepStrictEqual(rec.hover, [0, 'EscapeFromTarkov']);
+  capturer.lastHoverAt = 0;
+  rec.proc.rest(1300, 700);
+  await sleep(40);
+  assert.strictEqual(got.length, 1, 'off means no pictures');
+  helper.stop();
+});
+
+test('hover check: the Windows helper only reports rests over the game window, and never at its centre', () => {
+  assert.match(HELPER_PS1, /GetForegroundWindow\(\) != game/);
+  assert.match(HELPER_PS1, /r\.Left \+ r\.Right\) \/ 2/);
+  assert.match(HELPER_PS1, /'HOVER'/);
+  assert.doesNotMatch(HELPER_PS1, /SendInput|mouse_event|keybd_event|SetCursorPos|ReadProcessMemory|OpenProcess/);
 });

@@ -223,7 +223,7 @@ const puppeteer = require('puppeteer-core');
   await page.evaluate(() => mapView.map.fitBounds(L.latLngBounds([-330, -240], [230, 140])));
   await new Promise(r => setTimeout(r, 2000));
   console.log('MAP_STORES_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
-  // Lab: grids to hand-draw the Customs oilrig & panda floors and find Woods' bunker.
+  // Lab grids for checking hand-drawn shapes against the map.
   const gridOn = (x0, x1, z0, z1, step, lab) => page.evaluate((x0, x1, z0, z1, step, lab) => {
     if (window._grid) window._grid.remove();
     const g = window._grid = L.layerGroup().addTo(mapView.map);
@@ -236,48 +236,63 @@ const puppeteer = require('puppeteer-core');
     await new Promise(r => setTimeout(r, 2500));
     console.log(`MAP_${label}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 75, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   };
-  // Woods: find the rock Bryan pointed at, in the same whole-map view as before.
+  // Woods: the bunker placed by hand.
   await page.select('#map-select', 'woods');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
   await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
   await new Promise(r => setTimeout(r, 800));
-  await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
-  await new Promise(r => setTimeout(r, 2500));
-  const wb = await page.evaluate(() => {
-    const r = document.getElementById('map').getBoundingClientRect();
-    const at = (px, py) => { const ll = mapView.map.containerPointToLatLng([px + 300 - r.left, py + 60 - r.top]); return [Math.round(ll.lng), Math.round(ll.lat)]; };
-    return { bunker: at(807, 329), bridge: at(960, 265), zb016: at(892, 648), extracts: (apiMapFor('woods').extracts || []).map(e => `${e.name}@${Math.round(e.position?.x)},${Math.round(e.position?.z)}`) };
-  });
-  console.log('Woods points: ' + JSON.stringify(wb));
-  console.log('MAP_WOODSALL_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
-  const [bx, bz] = wb.bunker;
-  await gridOn(bx - 120, bx + 120, bz - 120, bz + 120, 5, 25);
-  await snap('WOODSB', bz - 70, bx - 70, bz + 70, bx + 70);
-  await snap('WOODSB2', bz - 35, bx - 35, bz + 35, bx + 35);
-  await page.select('#map-style', 'tile');
-  await new Promise(r => setTimeout(r, 2000));
-  await gridOn(bx - 120, bx + 120, bz - 120, bz + 120, 5, 25);
-  await snap('WOODSBT', bz - 70, bx - 70, bz + 70, bx + 70);
-  // Customs: the oilrig & panda building on every floor, in both styles, under a 2 m grid.
+  const places = await page.$$eval('#map .place-name', e => e.map(x => x.textContent));
+  if (!places.includes('Bunker')) errors.push('Woods shows no Bunker');
+  await gridOn(-330, -220, -470, -360, 5, 25);
+  await snap('WOODSBUNKER', -450, -320, -380, -230);
+  await page.evaluate(() => window._grid?.remove());
+  await snap('WOODSBUNKER2', -520, -390, -310, -160);
+  // Customs: the oilrig & panda building's hand-drawn floors in the Drawing style.
   await page.select('#map-select', 'customs');
-  for (const style of ['tile', 'svg']) {
-    if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', style);
-    await page.waitForFunction(() => mapView.svgEls || mapView.ghostSvg, { timeout: 20000 }).catch(() => {});
-    await new Promise(r => setTimeout(r, 1500));
-    const info = await page.evaluate(() => { const b = mapView.buildings.find(x => x.names?.includes('oilrig & panda')); return b && { key: b.key, box: b.box, order: b.order, floors: floorsOf(metaFor('customs')).map(l => l.name) }; });
-    console.log(`Oilrig ${style}: ${JSON.stringify(info)}`);
-    if (!info) continue;
-    const { x0, x1, z0, z1 } = info.box;
-    const X0 = Math.floor(x0 / 10) * 10 - 10, X1 = Math.ceil(x1 / 10) * 10 + 10, Z0 = Math.floor(z0 / 10) * 10 - 10, Z1 = Math.ceil(z1 / 10) * 10 + 10;
-    const zm = (Z0 + Z1) / 2;
-    for (const f of [-1, ...info.order.filter(f => f >= 0)]) {
-      await page.evaluate((k, f) => setBuildingFloor(k, f), info.key, f);
-      await gridOn(X0, X1, Z0, Z1, 2, 10);
-      const n = f < 0 ? 'G' : info.floors[f].replace(/\D/g, '') || f;
-      await snap(`OR_${style}_${n}_S`, Z0, X0, zm + 4, X1);
-      await snap(`OR_${style}_${n}_N`, zm - 4, X0, Z1, X1);
-      if (style === 'svg') break;
+  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 1500));
+  const orb = await page.evaluate(() => { const b = mapView.buildings.find(x => x.names?.includes('oilrig & panda')); return b && { key: b.key, order: b.order, floors: floorsOf(metaFor('customs')).map(l => l.name) }; });
+  if (!orb) errors.push('Customs has no oilrig & panda building');
+  else {
+    for (const f of [-1, ...orb.order.filter(f => f >= 0)]) {
+      await page.evaluate((k, f) => setBuildingFloor(k, f), orb.key, f);
+      await new Promise(r => setTimeout(r, 300));
+      const parts = await page.evaluate(() => mapView.handLayer ? mapView.handLayer.getLayers().length : 0);
+      const n = f < 0 ? 'G' : orb.floors[f].replace(/\D/g, '') || f;
+      console.log(`Oilrig hand floor ${n}: ${parts} shapes`);
+      if (!parts) errors.push(`the oilrig & panda building has no hand drawing on floor ${n}`);
+      await gridOn(236, 296, -90, 10, 2, 10);
+      await snap(`ORH_${n}`, -86, 238, 6, 294);
     }
+    await page.evaluate(() => window._grid?.remove());
+    await snap('ORH_AREA', -160, 160, 80, 370);
+  }
+  // Factory: no Gate 2 extract, and a look at the east side under a grid.
+  await page.select('#map-select', 'factory');
+  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 1500));
+  const fx = await page.evaluate(() => (apiMapFor('factory').extracts || []).map(e => `${e.name} [${e.faction}] @${Math.round(e.position?.x)},${Math.round(e.position?.z)}`));
+  console.log('Factory extracts: ' + JSON.stringify(fx));
+  const fxShown = await page.$$eval('#map .ex', e => e.map(x => x.textContent));
+  console.log('Factory extracts shown: ' + JSON.stringify(fxShown));
+  if (fxShown.some(t => /^gate 2$/i.test(t))) errors.push('Factory still shows Gate 2 as an extract');
+  const g2 = await page.evaluate(() => (apiMapFor('factory').extracts || []).find(e => /gate 2/i.test(e.name))?.position || null);
+  console.log('Factory Gate 2 at: ' + JSON.stringify(g2));
+  await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
+  await new Promise(r => setTimeout(r, 2000));
+  console.log('MAP_FACTORYALL_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  if (g2) {
+    const gx = Math.round(g2.x / 10) * 10, gz = Math.round(g2.z / 10) * 10;
+    for (const style of ['svg', 'tile']) {
+      await page.select('#map-style', style);
+      await new Promise(r => setTimeout(r, 1500));
+      await gridOn(gx - 60, gx + 60, gz - 60, gz + 60, 2, 10);
+      await snap(`FG2_${style}`, gz - 35, gx - 35, gz + 35, gx + 35);
+    }
+    await page.select('#map-style', 'svg');
+    await page.evaluate(() => window._grid?.remove());
   }
   // Clicking a quest switches its building to the quest's floor.
   await page.select('#map-select', 'shoreline');
