@@ -131,7 +131,7 @@ jobs:
           Write-Host "Popup still visible after 5 s: $([TF.Win]::IsWindowVisible($h)) (should be False)"
 
           # Hover check: resting the mouse over the game window takes a cursor picture by itself; not at the window's centre.
-          Add-Type -Namespace TF -Name Fg -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h); [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();'
+          Add-Type -Namespace TF -Name Fg -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h); [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); public struct R { public int L, T, Rt, B; } [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, out R r);'
           $gw = [TF.Fg]::FindWindow($null, "EscapeFromTarkov")
           [void][TF.Fg]::SetForegroundWindow($gw)
           Start-Sleep -Milliseconds 300
@@ -146,8 +146,10 @@ jobs:
           Write-Host "Hover pictures after resting the mouse: $($mid - $before)"
           if ($mid - $before -ne 1) { throw "resting the mouse over the game took $($mid - $before) pictures, not 1" }
           Start-Sleep -Milliseconds 1500
-          $sb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(([int](($sb.Left + $sb.Right) / 2)), ([int](($sb.Top + $sb.Bottom) / 2)))
+          $wr = New-Object TF.Fg+R
+          [void][TF.Fg]::GetWindowRect($gw, [ref]$wr)
+          Write-Host "Game window: $($wr.L),$($wr.T) to $($wr.Rt),$($wr.B)"
+          [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(([int][math]::Floor(($wr.L + $wr.Rt) / 2)), ([int][math]::Floor(($wr.T + $wr.B) / 2)))
           Start-Sleep -Milliseconds 1500
           $end = @((Invoke-RestMethod -Uri "http://localhost:7398/api/captures").items | Where-Object { $_.source -eq 'hover' }).Count
           Write-Host "Hover pictures with the mouse at the game window's centre: $($end - $mid) (should be 0)"

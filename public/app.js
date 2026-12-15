@@ -408,6 +408,7 @@ function applyFloorDrawing() {
   }
   clipFloorTiles();
   drawHandFloors();
+  drawRoomLabels();
 }
 // A building that fills most of the map (Factory) fades the whole map, not just its own box.
 function coversMap(b) {
@@ -532,6 +533,81 @@ function drawHandFloors() {
   }
   g.addTo(map);
   mapView.handLayer = g;
+}
+// Room numbers for buildings, placed by hand on tarkov.dev's drawing, with a community floor plan
+// as the guide to which room is which (Bryan, Dec 15). Game metres: [name, x, z]. Each set belongs to
+// the building whose box holds `at` ([x, z]) and shows on the floor that building's picker is on.
+const ROOMS = {
+  customs: [
+    { building: 'dorms', at: [230, 150], floors: {
+      'ground': [['WC', 233.1, 129.0], ['102', 233.5, 132.0], ['104', 233.7, 135.1], ['106', 234.3, 138.0], ['114', 237.1, 159.7], ['113', 237.5, 162.8], ['101', 224.1, 129.9], ['103', 224.5, 133.2], ['105', 224.9, 136.3], ['107', 226.0, 145.1], ['108', 226.4, 148.4], ['109', 226.8, 151.7], ['110', 227.9, 160.9], ['111', 228.3, 164.0], ['112', 228.7, 167.2]],
+      '2nd Floor': [['WC', 233.1, 128.8], ['202', 233.5, 131.8], ['204', 233.9, 134.9], ['206', 234.3, 138.0], ['218', 236.6, 153.6], ['217', 236.9, 156.7], ['216', 237.1, 159.7], ['215', 237.5, 162.8], ['WC', 237.9, 165.9], ['201', 223.9, 129.7], ['203', 224.3, 132.8], ['205', 224.7, 136.0], ['207', 225.0, 139.2], ['208', 225.4, 142.2], ['209', 225.7, 145.3], ['210', 226.1, 148.5], ['211', 226.5, 151.5], ['212', 227.5, 161.0], ['213', 227.9, 164.1], ['214', 228.3, 167.4]],
+    } },
+    { building: 'dorms', at: [183, 165], floors: {
+      'ground': [['101', 179.1, 146.3], ['103', 179.5, 149.6], ['105', 180.0, 152.7], ['WC', 181.2, 161.6], ['107', 182.0, 167.8], ['102', 170.0, 147.7], ['104', 170.5, 150.8], ['106', 170.7, 153.9], ['108', 172.9, 169.2], ['109', 173.3, 172.5], ['110', 173.4, 175.6], ['WC', 196.5, 170.7], ['118', 193.4, 171.1], ['116', 190.3, 171.9], ['114', 187.4, 172.3], ['119', 198.1, 179.8], ['117', 195.0, 180.2], ['115', 191.9, 180.6], ['113', 188.8, 181.2], ['112', 182.8, 182.2], ['111', 179.7, 182.6]],
+      '2nd Floor': [['201', 179.1, 146.3], ['203', 179.5, 149.6], ['205', 180.0, 152.7], ['207', 180.6, 155.6], ['209', 181.0, 158.5], ['Overseer', 181.2, 163.2], ['211', 182.0, 167.8], ['202', 170.0, 147.5], ['204', 170.3, 150.8], ['206', 170.7, 153.9], ['208', 171.1, 156.8], ['210', 173.1, 173.8], ['212', 174.6, 181.8], ['214', 175.0, 184.9], ['WC', 196.5, 170.7], ['220', 193.4, 171.3], ['218', 190.3, 171.9], ['216', 187.2, 172.5], ['223', 198.1, 180.0], ['221', 194.8, 180.4], ['219', 191.7, 180.8], ['217', 188.6, 181.4], ['215', 185.5, 181.8], ['213', 182.4, 182.2]],
+      '3rd Floor': [['301', 179.1, 146.3], ['303', 179.5, 149.6], ['305', 180.0, 152.7], ['307', 180.6, 155.6], ['309', 181.6, 164.7], ['311', 182.0, 167.8], ['313', 182.6, 170.9], ['315', 182.9, 174.2], ['316', 183.3, 177.1], ['Marked', 184.3, 183.3], ['WC', 170.0, 147.5], ['302', 170.3, 150.6], ['304', 170.7, 153.7], ['306', 171.1, 156.8], ['308', 173.8, 178.7], ['310', 174.6, 182.0], ['WC', 175.0, 184.9]],
+    } },
+  ],
+};
+
+function drawRoomLabels() {
+  const map = mapView.map;
+  mapView.roomLayer?.remove();
+  mapView.roomLayer = null;
+  if (!map) return;
+  if (!map.getPane('tf-rooms')) { const p = map.createPane('tf-rooms'); p.style.zIndex = 610; p.style.pointerEvents = 'none'; }
+  const meta = metaFor(app.viewMap);
+  const g = L.layerGroup();
+  for (const set of ROOMS[app.viewMap] || []) {
+    const [ax, az] = set.at;
+    const b = mapView.buildings.find(b => b.names?.includes(set.building) && ax >= b.box.x0 && ax <= b.box.x1 && az >= b.box.z0 && az <= b.box.z1);
+    if (!b) continue;
+    const sel = mapView.floorSel.get(b.key);
+    for (const [name, x, z] of set.floors[sel < 0 ? 'ground' : floorsOf(meta)[sel]?.name] || []) {
+      const cls = /^\d+$/.test(name) ? 'room-no' : 'room-no word';
+      L.marker([z, x], { pane: 'tf-rooms', interactive: false, keyboard: false, icon: L.divIcon({ className: '', html: `<span class="${cls}">${esc(name)}</span>`, iconSize: [0, 0] }) }).addTo(g);
+    }
+  }
+  g.addTo(map);
+  mapView.roomLayer = g;
+  sizeRoomLabels();
+}
+// Room numbers show once the rooms are big enough on screen to read them.
+function sizeRoomLabels() {
+  const map = mapView.map;
+  if (!map) return;
+  const a = map.latLngToContainerPoint([0, 0]), b = map.latLngToContainerPoint([0, 10]);
+  map.getContainer().classList.toggle('tf-rooms-small', Math.hypot(a.x - b.x, a.y - b.y) / 10 < 6);
+}
+// Ramps and escalators in tarkov.dev's drawings are grey fades; paint them yellow like stairs, keeping
+// the fade that shows which way is up.
+function yellowRamps(svg) {
+  const byId = id => svg.querySelector(`[id="${CSS.escape(id)}"]`);
+  const done = new Set();
+  const paint = grad => {
+    for (let i = 0; grad && i < 5 && !done.has(grad); i++) {
+      done.add(grad);
+      for (const st of grad.querySelectorAll('stop')) {
+        const c = getComputedStyle(st).stopColor || st.getAttribute('stop-color') || '';
+        const m = c.match(/\d+(\.\d+)?/g);
+        const l = m ? (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) / 255 : 0.6;
+        const k = Math.min(1, Math.max(0.25, l * 1.4));
+        st.style.stopColor = `rgb(${Math.round(242 * k)}, ${Math.round(212 * k)}, ${Math.round(59 * k)})`;
+      }
+      const href = grad.getAttribute('href') || grad.getAttribute('xlink:href');
+      grad = href ? byId(href.slice(1)) : null;
+    }
+  };
+  for (const g of svg.querySelectorAll('g[id]')) {
+    if (!/^(big_)?ramps?(-\d+)?$|escalator/i.test(g.id)) continue;
+    for (const e of g.querySelectorAll('path, rect, line, polyline, polygon')) {
+      const st = e.style.stroke || e.getAttribute('stroke') || '';
+      const ref = st.match(/url\(["']?#([^"')]+)/);
+      if (ref) paint(byId(ref[1]));
+      else if (st && st !== 'none') e.style.stroke = '#f2d43b';
+    }
+  }
 }
 // Places tarkov.dev's map leaves out, placed by hand from Bryan's screenshots (game metres, [x, z]).
 const HAND_PLACES = {
@@ -671,7 +747,7 @@ async function showMap(normalizedName, force = false) {
   map.fitBounds(bounds);
   const c = bounds.getCenter(), sw = bounds.getSouthWest(), ne = bounds.getNorthEast();
   map.setMaxBounds(L.latLngBounds([c.lat + (sw.lat - c.lat) * 1.5, c.lng + (sw.lng - c.lng) * 1.5], [c.lat + (ne.lat - c.lat) * 1.5, c.lng + (ne.lng - c.lng) * 1.5]));
-  map.on('zoomend viewreset', () => { clipFloorTiles(); placeFloorPickers(); });
+  map.on('zoomend viewreset', () => { clipFloorTiles(); placeFloorPickers(); sizeRoomLabels(); });
 
   if (style === 'tile') L.tileLayer(meta.tilePath, { tileSize: meta.tileSize || 256, bounds, maxNativeZoom: meta.maxZoom, maxZoom }).addTo(map);
   // The drawing: shown in the drawing style. In the picture style it is measured invisibly, then
@@ -685,6 +761,7 @@ async function showMap(normalizedName, force = false) {
     fetch(meta.svgPath).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(text => {
       if (map !== mapView.map) return;
       svgEl.innerHTML = text.replace(/<\?xml[^>]*\?>/, '');
+      yellowRamps(svgEl);
       const inner = svgEl.querySelector('svg');
       if (inner?.getAttribute('viewBox')) svgEl.setAttribute('viewBox', inner.getAttribute('viewBox'));
       if (style === 'tile') mapView.ghostSvg = inner || null; else mapView.svgInner = inner || null;

@@ -281,26 +281,20 @@ const puppeteer = require('puppeteer-core');
     await snap('FG2_svg', gz - 35, gx - 35, gz + 35, gx + 35);
     await page.evaluate(() => window._grid?.remove());
   }
-  // Lab: Customs dorms under a grid, on every floor, in both styles.
+  // Customs dorms: room numbers on every floor.
   await page.select('#map-select', 'customs');
-  for (const style of ['svg', 'tile']) {
-    if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', style);
-    await page.waitForFunction(() => mapView.svgEls || mapView.ghostSvg, { timeout: 20000 }).catch(() => {});
-    await new Promise(r => setTimeout(r, 1500));
-    const dorms = await page.evaluate(() => mapView.buildings.filter(b => b.names.some(n => /dorm/i.test(n))).map(b => ({ key: b.key, names: b.names, box: b.box, order: b.order, floors: floorsOf(metaFor('customs')).map(l => l.name) })));
-    console.log(`Dorms ${style}: ${JSON.stringify(dorms)}`);
-    for (const d of dorms) {
-      const { x0, x1, z0, z1 } = d.box;
-      const X0 = Math.floor(x0 / 10) * 10 - 10, X1 = Math.ceil(x1 / 10) * 10 + 10, Z0 = Math.floor(z0 / 10) * 10 - 10, Z1 = Math.ceil(z1 / 10) * 10 + 10;
-      for (const f of [-1, ...d.order.filter(f => f >= 0)]) {
-        await page.evaluate((k, f) => setBuildingFloor(k, f), d.key, f);
-        await gridOn(X0, X1, Z0, Z1, 2, 10);
-        const n = f < 0 ? 'G' : d.floors[f].replace(/\D/g, '') || f;
-        const tag = d.names.join('_').replace(/[^a-z0-9]+/gi, '').slice(0, 12);
-        await snap(`DORM_${tag}_${style}_${n}`, Z0, X0, Z1, X1);
-      }
+  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 1500));
+  const dorms = await page.evaluate(() => mapView.buildings.filter(b => b.names.includes('dorms')).map(b => ({ key: b.key, order: b.order, floors: floorsOf(metaFor('customs')).map(l => l.name) })));
+  for (const [di, d] of dorms.entries()) {
+    for (const f of [-1, ...d.order.filter(f => f >= 0)]) {
+      await page.evaluate((k, f) => setBuildingFloor(k, f), d.key, f);
+      await snap(`ROOMS${di}_${f < 0 ? 'G' : d.floors[f].replace(/\D/g, '')}`, di ? 140 : 124, di ? 162 : 214, di ? 191 : 174, di ? 204 : 246);
+      const n = await page.$$eval('#map .room-no', e => e.filter(x => x.offsetParent).length);
+      console.log(`Dorms ${di} floor ${f}: ${n} room numbers showing`);
+      if (n < 5) errors.push(`dorms ${di} floor ${f} shows only ${n} room numbers`);
     }
-    await page.evaluate(() => window._grid?.remove());
   }
   // Lab: how Interchange's drawing paints escalators.
   await page.select('#map-select', 'interchange');
@@ -316,9 +310,10 @@ const puppeteer = require('puppeteer-core');
     return JSON.stringify(Object.entries(c).sort((a, b) => b[1].n - a[1].n).slice(0, 40));
   }));
   console.log('Interchange defs: ' + await page.evaluate(() => [...(mapView.svgInner.ownerSVGElement || mapView.svgInner).querySelectorAll('defs > *')].map(d => `${d.nodeName}#${d.id}`).join(', ').slice(0, 2000)));
-  await snap('ICESC', -120, -110, -40, -10);
-  await page.evaluate(() => { const b = mapView.buildings.find(b => b.whole) || mapView.buildings[0]; if (b) setBuildingFloor(b.key, b.order.find(f => f >= 0)); });
-  await snap('ICESC2', -120, -110, -40, -10);
+  const ramps = await page.evaluate(() => [...mapView.svgInner.querySelectorAll('stop')].filter(s => /^rgb\(242, 212, 59\)|^rgb\(\d+, \d+, \d+\)/.test(s.style.stopColor)).length);
+  console.log(`Interchange ramp colours changed: ${ramps}`);
+  if (!ramps) errors.push('Interchange escalators were not painted yellow');
+  await snap('ICESC', -330, -240, 230, 140);
   // Clicking a quest switches its building to the quest's floor.
   await page.select('#map-select', 'shoreline');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
