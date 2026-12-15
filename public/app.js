@@ -162,32 +162,68 @@ function floorOrder(meta, floors) {
 
 // Buildings from outlines tarkov.dev names, plus parts of floor drawings (svgParts: { floor, box }).
 // Floors with no outline and no drawing cover the whole map, with one picker in the map's corner.
+//  1. Shapes of floors with no outline join when less than 20 m apart (the Resort, Factory). Outlines join
+//     a building they mostly overlap, or one with the same name nearby; outlines that only sit close
+//     stay apart, so a 4-floor building next to a 1-floor bunker gets its own picker.
+//  2. Shapes of outlined floors go to the building around them.
+//  3. A building whose floors show nothing of their own in the drawing loses its picker; its markers
+//     count as ground level. So do places on the map's FLOOR_FIXES list.
+//  4. Buildings less than 20 m apart with the same floors share one picker.
+const GAP = 20, FLOOR_MIN_AREA = 20;
+// Places whose floors tarkov.dev outlines but that have no real upstairs or downstairs (Bryan, Dec 15).
+const FLOOR_FIXES = { customs: { drop: ['zb-1012', 'old gas'] } };
+const boxArea = b => Math.max(0, b.x1 - b.x0) * Math.max(0, b.z1 - b.z0);
+const overlapArea = (a, b) => boxArea({ x0: Math.max(a.x0, b.x0), x1: Math.min(a.x1, b.x1), z0: Math.max(a.z0, b.z0), z1: Math.min(a.z1, b.z1) });
+const mostlyOver = (a, b) => { const small = Math.min(boxArea(a), boxArea(b)); return small > 0 && overlapArea(a, b) >= 0.3 * small; };
 function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   const ls = floorsOf(meta);
-  // Shapes of floors with no outline make buildings; shapes of outlined floors only join them later.
   const free = freeSvgFloorsOf(meta);
-  const parts = svgParts.map((s, i) => ({ ...s, part: i })).filter(p => free.has(p.floor));
   const wide = new Set();
   const drawnFloors = new Set(svgParts.map(s => s.floor));
+  const mk = (box, floor, name, part) => ({ box: { ...box }, floors: new Set([floor]), names: name ? [name] : [], parts: part != null ? [part] : [], outline: part == null });
+  const join = (a, g) => { a.box = joinBox(a.box, g.box); g.floors.forEach(f => a.floors.add(f)); a.names.push(...g.names); a.parts.push(...g.parts); a.outline = a.outline && g.outline; };
+  const settle = (groups, fits) => {
+    for (let changed = true; changed;) {
+      changed = false;
+      const out = [];
+      for (const g of groups) { const hit = out.find(o => fits(o, g)); if (hit) { join(hit, g); changed = true; } else out.push(g); }
+      groups = out;
+    }
+    return groups;
+  };
+  // 1. Drawn floors with no outline, then outlines.
+  let groups = settle(svgParts.map((s, i) => [s, i]).filter(([s]) => free.has(s.floor)).map(([s, i]) => mk(s.box, s.floor, null, i)), (a, b) => boxesNear(a.box, b.box, GAP));
+  const outlines = [];
   ls.forEach((l, i) => {
     for (const e of l.extents || []) {
-      if (e.bounds?.length) for (const b of e.bounds) parts.push({ floor: i, box: rectOf(b), name: typeof b[2] === 'string' ? b[2] : null });
+      if (e.bounds?.length) for (const b of e.bounds) outlines.push(mk(rectOf(b), i, typeof b[2] === 'string' ? b[2] : null));
       else if (!drawnFloors.has(i) && !svgPending.has(i)) wide.add(i);
     }
   });
-  // Join parts less than 20 m apart (the Resort's wings and middle are one building); repeat until
-  // no two buildings are that close.
-  const GAP = 20;
-  let groups = parts.map(p => ({ box: { ...p.box }, floors: new Set([p.floor]), names: p.name ? [p.name] : [], parts: p.part != null ? [p.part] : [] }));
-  for (let changed = true; changed;) {
-    changed = false;
-    const out = [];
-    for (const g of groups) {
-      const hit = out.find(o => boxesNear(o.box, g.box, GAP));
-      if (hit) { hit.box = joinBox(hit.box, g.box); g.floors.forEach(f => hit.floors.add(f)); hit.names.push(...g.names); hit.parts.push(...g.parts); changed = true; } else out.push(g);
-    }
-    groups = out;
-  }
+  const sameName = (a, b) => a.names.some(n => b.names.includes(n)) && boxesNear(a.box, b.box, GAP);
+  groups = settle([...groups, ...outlines], (a, b) => mostlyOver(a.box, b.box) || (a.outline && b.outline && sameName(a, b)));
+  // 2. Shapes of outlined floors: the smallest building around them that has that floor.
+  const area = new Map(groups.map(g => [g, new Map()]));
+  const add = (g, s) => area.get(g).set(s.floor, (area.get(g).get(s.floor) || 0) + boxArea(s.box));
+  svgParts.forEach((s, i) => {
+    if (free.has(s.floor)) { const g = groups.find(x => x.parts.includes(i)); if (g) add(g, s); return; }
+    const c = { x: (s.box.x0 + s.box.x1) / 2, z: (s.box.z0 + s.box.z1) / 2 };
+    const g = groups.filter(x => x.floors.has(s.floor) && inBox(c, x.box, 3)).sort((x, y) => boxArea(x.box) - boxArea(y.box))[0];
+    if (g) { g.parts.push(i); add(g, s); }
+  });
+  // 3. Buildings that show nothing of their own lose their picker.
+  const fix = FLOOR_FIXES[app.viewMap] || {};
+  const dropped = [];
+  groups = groups.filter(g => {
+    const named = (fix.drop || []).find(n => g.names.some(x => x.toLowerCase() === n));
+    const shows = !svgParts.length || [...g.floors].some(f => !drawnFloors.has(f) || (area.get(g).get(f) || 0) >= FLOOR_MIN_AREA);
+    if (named || !shows) { dropped.push({ names: [...new Set(g.names)], at: `${Math.round((g.box.x0 + g.box.x1) / 2)},${Math.round((g.box.z0 + g.box.z1) / 2)}`, why: named ? 'on the fix list' : 'nothing of its own drawn' }); return false; }
+    return true;
+  });
+  // 4. Neighbours with the same floors share a picker.
+  const sameFloors = (a, b) => a.floors.size === b.floors.size && [...a.floors].every(f => b.floors.has(f));
+  groups = settle(groups, (a, b) => sameFloors(a, b) && boxesNear(a.box, b.box, GAP));
+  mapView.droppedBuildings = dropped;
   // Every building gets its own key, even when two share a name, so each picker changes only its own.
   const used = new Set();
   const blds = groups.map(g => {
@@ -204,7 +240,13 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   }
   return blds;
 }
-const buildingAt = p => p && (mapView.buildings.find(b => !b.whole && inBox(p, b.box, 2)) || mapView.buildings.find(b => b.whole)) || null;
+// Several buildings' outlines can overlap: a point belongs to the one that has a floor at its height.
+function buildingAt(p) {
+  if (!p) return null;
+  const meta = metaFor(app.viewMap);
+  const around = mapView.buildings.filter(b => !b.whole && inBox(p, b.box, 2));
+  return around.find(b => floorOf(meta, p, b.floors) >= 0) || around[0] || mapView.buildings.find(b => b.whole) || null;
+}
 function floorAt(meta, p) {
   const b = buildingAt(p);
   return b ? { b, f: floorOf(meta, p, b.floors) } : { b: null, f: -1 };
@@ -263,14 +305,6 @@ function measureFloors() {
   const partBld = new Map();
   mapView.buildings = buildBuildings(meta, got.parts);
   mapView.buildings.forEach(b => b.parts.forEach(i => partBld.set(i, b.key)));
-  // Shapes of outlined floors belong to the building around them that has that floor.
-  const near = (p, floor) => {
-    const c = { x: (p.box.x0 + p.box.x1) / 2, z: (p.box.z0 + p.box.z1) / 2 };
-    const dist = b => Math.hypot(Math.max(b.box.x0 - c.x, 0, c.x - b.box.x1), Math.max(b.box.z0 - c.z, 0, c.z - b.box.z1));
-    // The building around the shape, or else the nearest one that has that floor.
-    return mapView.buildings.filter(b => !b.whole && b.floors.includes(floor)).sort((a, b) => dist(a) - dist(b))[0]?.key;
-  };
-  got.parts.forEach((p, i) => { if (!partBld.has(i)) { const k = near(p, p.floor); if (k) partBld.set(i, k); } });
   // A floor's big backdrop (Factory's tunnel floor) belongs to the building with that floor that covers
   // most of it; backdrops that no one building mostly covers stay hidden.
   const area = b => Math.max(0, b.x1 - b.x0) * Math.max(0, b.z1 - b.z0);

@@ -115,12 +115,12 @@ const puppeteer = require('puppeteer-core');
       await new Promise(r => setTimeout(r, 400));
       if (style === 'svg') console.log(`Buildings on ${name}: ` + JSON.stringify(await page.evaluate(() => {
         const meta = metaFor(app.viewMap), ls = floorsOf(meta);
-        return mapView.buildings.map(b => {
+        return { dropped: mapView.droppedBuildings, buildings: mapView.buildings.map(b => {
           const marks = {};
           for (const { p } of mapView.placed) { const r = floorAt(meta, p); if (r.b === b) { const k = r.f < 0 ? 'ground' : ls[r.f].name; marks[k] = (marks[k] || 0) + 1; } }
           return { key: b.key, names: b.names, whole: !!b.whole, size: b.whole ? null : `${Math.round(b.box.x1 - b.box.x0)}x${Math.round(b.box.z1 - b.box.z0)}`, at: b.whole ? null : `${Math.round((b.box.x0 + b.box.x1) / 2)},${Math.round((b.box.z0 + b.box.z1) / 2)}`,
             floors: b.floors.map(f => `${ls[f].name}: ${(mapView.svgEls || []).filter(e => e.key === b.key && e.floor === f).length} shapes${ls[f].tilePath ? ', tiles' : ''}, ${(ls[f].extents || []).flatMap(e => e.bounds || []).filter(x => inBox({ x: (x[0][0] + x[1][0]) / 2, z: (x[0][1] + x[1][1]) / 2 }, b.box, 2)).length} outlines`), marks };
-        });
+        }) };
       })));
       const res = await page.evaluate(async () => {
         const meta = metaFor(app.viewMap), out = [];
@@ -199,6 +199,13 @@ const puppeteer = require('puppeteer-core');
   await new Promise(r => setTimeout(r, 2000));
   console.log('MAP_VALUABLES_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   await page.click('#layer-valuables');
+  // Customs with its floor pickers, as Bryan sees it.
+  await page.select('#map-select', 'customs');
+  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+  await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
+  await new Promise(r => setTimeout(r, 2000));
+  console.log('MAP_CUSTOMS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   // Factory's tunnels, as Bryan saw them.
   await page.select('#map-select', 'factory');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
