@@ -190,13 +190,17 @@ function floorOrder(meta, floors) {
 const GAP = 20, NEAR = 12, SPLIT_GAP = 8, FLOOR_MIN_AREA = 20, HUGE = 160;
 // Places whose floors tarkov.dev outlines but that have no real upstairs or downstairs (Bryan, Dec 15).
 // Extracts tarkov.dev lists that aren't extracts in the game (Bryan, Dec 15: Factory's Gate 2 is only a door).
-const EXTRACT_FIXES = { factory: { drop: ['gate 2'] } };
+// move: an extract's label put where players find it (Bryan, Dec 15: Customs' ZB-1011 at its stairs, in the
+// small hut east of the pump station, not on an underground floor of its own).
+const EXTRACT_FIXES = { factory: { drop: ['gate 2'] }, customs: { move: { 'zb-1011': [633, -133.3] } } };
 // A drop is a tarkov.dev outline name, or { name, at: [x, z] } for just the outline of that name near there.
 // Customs, Bryan Dec 15: the scav checkpoint, the small building west of the boiler, the old construction
 // annex and the long building by the skeleton have too little upstairs to need a picker.
 const FLOOR_FIXES = {
   customs: { drop: ['zb-1012', 'chemical warehouse sniper scav', 'old gas', 'scav checkpoint', 'construction 2nd',
-    { name: 'mechanic', at: [108, -86] }, { name: 'skeleton', at: [202, -14] }] },
+    { name: 'mechanic', at: [108, -86] }, { name: 'skeleton', at: [202, -14] },
+    // Bryan, Dec 15: the pump station by ZB-1011 and the long warehouse west of it need no floors, nor the extract.
+    'pump 2nd', 'zb-1011', 'dead scav warehouse'] },
   // Reserve (Bryan, Dec 15): the sniper towers, the checkpoint fence tower and the scav lands building.
   reserve: { drop: ['towers', 'checkpoint fence tower', 'scav lands'] },
 };
@@ -220,7 +224,13 @@ const BUILDING_PLAN = {
     { name: 'Dome', from: ['dome'], floorNames: CHESS_FLOORS },
     // Every tunnel and bunker under the map in one view (Bryan, Dec 15: only some bunkers showed).
     { name: 'Underground', from: ['storage bunker', 'command bunkers', 'D2', 'dome tunnels', 'bunker hermetic door bunkers', 'E1 bunkers', 'bunkers'],
-      label: false, check: false, whole: true, floorNames: { '': ['Surface', 'Surface'], Bunkers: ['Underground (all tunnels and bunkers)', 'UG'] } },
+      label: false, under: true, check: false, whole: true, floorNames: { '': ['Surface', 'Surface'], Bunkers: ['Underground (all tunnels and bunkers)', 'UG'] } },
+  ],
+  // Customs (Bryan, Dec 15): the boiler and warehouse 17 drawn from his community plan of both; warehouse 17's
+  // picker covers only that building, so the small building south of it has no upstairs.
+  customs: [
+    { name: 'Boiler', from: ['boiler', 'boiler room'], box: [84, -102, 154, -33], label: false },
+    { name: 'Warehouse 17', from: ['warehouse 17'], box: [19, -95, 76, -35], label: false },
   ],
 };
 const shapeCentre = sh => { const o = Array.isArray(sh[0][0]) ? sh[0] : sh; return { x: o.reduce((t, q) => t + q[0], 0) / o.length, z: o.reduce((t, q) => t + q[1], 0) / o.length }; };
@@ -240,7 +250,7 @@ function plannedBuildings(meta, svgParts = []) {
     const box = p.box ? { x0: p.box[0], z0: p.box[1], x1: p.box[2], z1: p.box[3] } : bounds.map(b => b.r).reduce(joinBox);
     const floors = new Set(bounds.filter(b => overlapArea(b.r, box) > 0 && (p.check === false || tracedShows(ls[b.i].name, box))).map(b => b.i));
     const parts = svgParts.map((sp, i) => [sp, i]).filter(([sp]) => floors.has(sp.floor) && inBox({ x: (sp.box.x0 + sp.box.x1) / 2, z: (sp.box.z0 + sp.box.z1) / 2 }, box, 2)).map(([, i]) => i);
-    if (floors.size) out.push({ box, floors, names: [p.name], parts, outline: true, label: p.label !== false, under: p.label === false, whole: !!p.whole, floorNames: p.floorNames });
+    if (floors.size) out.push({ box, floors, names: [p.name], parts, outline: true, label: p.label !== false, under: !!p.under, whole: !!p.whole, floorNames: p.floorNames });
   }
   return out;
 }
@@ -1082,7 +1092,8 @@ function drawOverlays() {
     if (f === 'pmc' && !$('#layer-pmc').checked) continue;
     if (f === 'scav' && !$('#layer-scav').checked) continue;
     if (f === 'shared' && !$('#layer-pmc').checked && !$('#layer-scav').checked) continue;
-    place(ex, e.position, L.divIcon({ className: '', html: `<span class="ex ${esc(f)}">${esc(e.name)}</span>`, iconSize: [0, 0] }), null);
+    const to = EXTRACT_FIXES[app.viewMap]?.move?.[(e.name || '').toLowerCase()];
+    place(ex, to ? { ...e.position, x: to[0], z: to[1] } : e.position, L.divIcon({ className: '', html: `<span class="ex ${esc(f)}">${esc(e.name)}</span>`, iconSize: [0, 0] }), null);
   }
   if ($('#layer-transits').checked) {
     for (const t of apiMap?.transits || []) {
