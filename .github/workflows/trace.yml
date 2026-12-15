@@ -1,6 +1,10 @@
 name: Trace floor pictures
 # Run by hand: traces the floors tarkov.dev only has pictures for into shapes for the Drawing style.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [floors-lab]
+    paths: ['tools/**', '.github/workflows/trace.yml']
 jobs:
   trace:
     runs-on: ubuntu-latest
