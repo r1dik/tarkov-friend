@@ -206,6 +206,25 @@ const puppeteer = require('puppeteer-core');
   await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
   await new Promise(r => setTimeout(r, 2000));
   console.log('MAP_CUSTOMS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  console.log('Customs drawing groups: ' + await page.evaluate(() => [...(mapView.svgInner?.querySelectorAll(':scope > g[id], :scope > g > g[id]') || [])].map(g => `${g.id}(${g.querySelectorAll('path,rect,polygon,polyline').length})`).join(', ')));
+  console.log('Customs layers: ' + await page.evaluate(() => JSON.stringify(floorsOf(metaFor('customs')).map(l => ({ name: l.name, svg: l.svgLayer, tile: l.tilePath?.slice(-60) })))));
+  // The oilrig & panda building's floors in the Pictures style.
+  await page.select('#map-style', 'tile');
+  await page.waitForFunction(() => !mapView.svgInner && mapView.buildings.some(b => b.names?.includes('oilrig & panda')), { timeout: 20000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 1500));
+  for (const fl of [-1, '2nd Floor', '3rd Floor', '4th Floor']) {
+    const ok = await page.evaluate(fl => {
+      const b = mapView.buildings.find(x => x.names?.includes('oilrig & panda'));
+      if (!b) return false;
+      const f = fl === -1 ? -1 : floorsOf(metaFor('customs')).findIndex(l => l.name === fl);
+      setBuildingFloor(b.key, f);
+      mapView.map.fitBounds(L.latLngBounds([b.box.z0 - 30, b.box.x0 - 30], [b.box.z1 + 30, b.box.x1 + 30]));
+      return true;
+    }, fl);
+    if (!ok) { console.log('oilrig & panda: no picker in the Pictures style'); break; }
+    await new Promise(r => setTimeout(r, 2500));
+    console.log(`MAP_OILRIG_${fl === -1 ? 'G' : fl[0]}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  }
   // Factory's tunnels, as Bryan saw them.
   await page.select('#map-select', 'factory');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');

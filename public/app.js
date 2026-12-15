@@ -217,7 +217,9 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   groups = groups.filter(g => {
     const named = (fix.drop || []).find(n => g.names.some(x => x.toLowerCase() === n));
     // In the Pictures style a floor with its own picture shows that picture, so it counts.
-    const shows = !svgParts.length || [...g.floors].some(f => !drawnFloors.has(f) || (area.get(g).get(f) || 0) >= FLOOR_MIN_AREA || (!mapView.svgInner && ls[f].tilePath));
+    // In the Drawing style a floor counts only where the drawing draws it for this building (Customs'
+    // oilrig & panda building has 4 floors but no drawing of any of them).
+    const shows = !svgParts.length || [...g.floors].some(f => (area.get(g).get(f) || 0) >= FLOOR_MIN_AREA || (!mapView.svgInner && ls[f].tilePath));
     if (named || !shows) { dropped.push({ names: [...new Set(g.names)], at: `${Math.round((g.box.x0 + g.box.x1) / 2)},${Math.round((g.box.z0 + g.box.z1) / 2)}`, why: named ? 'on the fix list' : 'nothing of its own drawn' }); return false; }
     return true;
   });
