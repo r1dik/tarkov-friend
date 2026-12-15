@@ -208,24 +208,25 @@ const puppeteer = require('puppeteer-core');
   console.log('MAP_CUSTOMS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   console.log('Customs drawing groups: ' + await page.evaluate(() => [...(mapView.svgInner?.querySelectorAll(':scope > g[id], :scope > g > g[id]') || [])].map(g => `${g.id}(${g.querySelectorAll('path,rect,polygon,polyline').length})`).join(', ')));
   console.log('Customs layers: ' + await page.evaluate(() => JSON.stringify(floorsOf(metaFor('customs')).map(l => ({ name: l.name, svg: l.svgLayer, tile: l.tilePath?.slice(-60) })))));
-  // Lab: the map list and Interchange's store data.
-  console.log('Map list: ' + await page.$$eval('#map-select option', o => o.map(x => `${x.value}=${x.textContent}`).join(', ')));
-  console.log('Map api names: ' + await page.evaluate(() => app.maps.map(m => `${m.normalizedName}=${m.name}`).join(', ')));
+  // Lab: a 10 m grid over the Interchange mall, to trace the big stores.
   await page.select('#map-select', 'interchange');
-  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
-  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
-  await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
-  await new Promise(r => setTimeout(r, 2000));
-  console.log('MAP_INTERCHANGE_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
-  console.log('Interchange meta: ' + await page.evaluate(() => { const m = metaFor('interchange'); return JSON.stringify(Object.fromEntries(Object.entries(m).map(([k, v]) => [k, k === 'labels' ? v : (typeof v === 'object' ? JSON.stringify(v).slice(0, 400) : v)]))); }));
-  console.log('Interchange group meta: ' + await page.evaluate(() => JSON.stringify((app.meta || []).find(g => g.normalizedName === 'interchange'), (k, v) => (k === 'layers' || k === 'extents' ? undefined : v)).slice(0, 3000)));
-  console.log('Interchange drawing ids: ' + await page.evaluate(() => [...(mapView.svgInner?.querySelectorAll('[id]') || [])].map(g => `${g.nodeName}#${g.id}(${g.querySelectorAll('path,rect,polygon,polyline').length})`).join(', ').slice(0, 6000)));
-  console.log('Interchange drawing texts: ' + await page.evaluate(() => [...(mapView.svgInner?.querySelectorAll('text') || [])].map(t => t.textContent.trim()).join(' | ').slice(0, 3000)));
-  console.log('Interchange buildings: ' + await page.evaluate(() => JSON.stringify(mapView.buildings.map(b => ({ key: b.key, names: b.names, box: b.box, floors: b.floors })))));
-  console.log('Interchange outlines: ' + await page.evaluate(() => JSON.stringify(floorsOf(metaFor('interchange')).map(l => ({ name: l.name, ext: (l.extents || []).map(e => ({ h: e.height, b: e.bounds })) }))).slice(0, 6000)));
-  await page.select('#map-style', 'tile');
-  await new Promise(r => setTimeout(r, 3000));
-  console.log('MAP_INTERCHANGE_T_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  for (const style of ['tile', 'svg']) {
+    if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', style);
+    await page.waitForFunction(() => mapView.svgEls || mapView.ghostSvg, { timeout: 20000 }).catch(() => {});
+    await new Promise(r => setTimeout(r, 1500));
+    await page.evaluate(() => {
+      const g = L.layerGroup().addTo(mapView.map);
+      for (let x = -230; x <= 130; x += 10) L.polyline([[-340, x], [230, x]], { color: x % 50 === 0 ? '#ff0' : '#0ff', weight: x % 50 === 0 ? 1.5 : 0.6, opacity: 0.8, interactive: false }).addTo(g);
+      for (let z = -340; z <= 230; z += 10) L.polyline([[z, -230], [z, 130]], { color: z % 50 === 0 ? '#ff0' : '#0ff', weight: z % 50 === 0 ? 1.5 : 0.6, opacity: 0.8, interactive: false }).addTo(g);
+      for (let x = -200; x <= 100; x += 50) for (let z = -300; z <= 200; z += 50) L.marker([z, x], { icon: L.divIcon({ className: '', html: `<span style="color:#ff0;font:bold 11px sans-serif;text-shadow:0 0 2px #000">${x},${z}</span>` }), interactive: false }).addTo(g);
+      for (const l of metaFor('interchange').labels || []) if (l.bottom >= 20) L.marker([l.position[1], l.position[0]], { icon: L.divIcon({ className: '', html: `<span style="color:#f0f;font:bold 12px sans-serif;text-shadow:0 0 2px #000">${l.text}</span>` }), interactive: false }).addTo(g);
+    });
+    for (const [n, z0, z1] of [['S', -345, -140], ['M', -170, 40], ['N', 20, 235]]) {
+      await page.evaluate((z0, z1) => mapView.map.fitBounds(L.latLngBounds([z0, -235], [z1, 135])), z0, z1);
+      await new Promise(r => setTimeout(r, 2500));
+      console.log(`MAP_IC_${style}_${n}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+    }
+  }
   // Factory's tunnels, as Bryan saw them.
   await page.select('#map-select', 'factory');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
