@@ -591,7 +591,7 @@ function yellowRamps(svg) {
       for (const st of grad.querySelectorAll('stop')) {
         const o = parseFloat(getComputedStyle(st).stopOpacity ?? st.getAttribute('stop-opacity') ?? '1');
         st.style.stopColor = '#f2d43b';
-        st.style.stopOpacity = String(Math.max(0.45, isNaN(o) ? 1 : o));
+        st.style.stopOpacity = String(Math.max(0.75, isNaN(o) ? 1 : o));
       }
       const href = grad.getAttribute('href') || grad.getAttribute('xlink:href');
       grad = href ? byId(href.slice(1)) : null;
@@ -604,6 +604,8 @@ function yellowRamps(svg) {
       const ref = st.match(/url\(["']?#([^"')]+)/);
       if (ref) paint(byId(ref[1]));
       else if (st && st !== 'none') e.style.stroke = '#f2d43b';
+      e.style.strokeOpacity = '1';
+      e.style.opacity = '1';
     }
   }
 }
