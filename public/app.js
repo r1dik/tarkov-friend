@@ -191,7 +191,14 @@ const GAP = 20, NEAR = 12, SPLIT_GAP = 8, FLOOR_MIN_AREA = 20, HUGE = 160;
 // Places whose floors tarkov.dev outlines but that have no real upstairs or downstairs (Bryan, Dec 15).
 // Extracts tarkov.dev lists that aren't extracts in the game (Bryan, Dec 15: Factory's Gate 2 is only a door).
 const EXTRACT_FIXES = { factory: { drop: ['gate 2'] } };
-const FLOOR_FIXES = { customs: { drop: ['zb-1012', 'chemical warehouse sniper scav', 'old gas'] }, reserve: { drop: ['towers'] } };
+// A drop is a tarkov.dev outline name, or { name, at: [x, z] } for just the outline of that name near there.
+// Customs, Bryan Dec 15: the scav checkpoint, the small building west of the boiler, the old construction
+// annex and the long building by the skeleton have too little upstairs to need a picker.
+const FLOOR_FIXES = {
+  customs: { drop: ['zb-1012', 'chemical warehouse sniper scav', 'old gas', 'scav checkpoint', 'construction 2nd',
+    { name: 'mechanic', at: [108, -86] }, { name: 'skeleton', at: [202, -14] }] },
+  reserve: { drop: ['towers'] },
+};
 // Buildings set by hand, each with its own picker and name on the map (Bryan, Dec 15: Reserve by chess
 // piece, as on Jindouz's community map). from: tarkov.dev outline names whose floors it takes;
 // box (game metres x0, z0, x1, z1) where one outline holds two buildings, from where tarkov.dev's floor
@@ -314,7 +321,9 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   const fix = FLOOR_FIXES[app.viewMap] || {};
   const dropped = [];
   groups = groups.filter(g => {
-    const named = (fix.drop || []).find(n => g.names.some(x => x.toLowerCase() === n));
+    const mid = { x: (g.box.x0 + g.box.x1) / 2, z: (g.box.z0 + g.box.z1) / 2 };
+    const named = (fix.drop || []).find(n => typeof n === 'string' ? g.names.some(x => x.toLowerCase() === n)
+      : g.names.some(x => x.toLowerCase() === n.name) && Math.hypot(mid.x - n.at[0], mid.z - n.at[1]) < 15);
     // A floor counts where the drawing draws it for this building, or where it has a picture of its own
     // (shown in both styles: Reserve's bunkers and Customs' oilrig & panda building have only pictures).
     const shows = !svgParts.length || [...g.floors].some(f => (area.get(g).get(f) || 0) >= FLOOR_MIN_AREA || ls[f].tilePath);
