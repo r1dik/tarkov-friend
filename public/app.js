@@ -680,7 +680,8 @@ const tracedFloorOf = (b, floor) => {
   const inside = sh => whole || inBox(shapeCentre(sh), b.box, 4);
   const slabs = mine.flatMap(t => t.shapes.filter(inside));
   const marks = mine.flatMap(t => (t.stairs || []).filter(([x, z]) => whole || inBox({ x, z }, b.box, 4)));
-  return slabs.length || mine.some(t => !t.shapes.length && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)) ? { slabs, fills: mine.flatMap(t => (t.walls || []).filter(inside)), marks, bare: mine.some(t => t.bare && t.shapes.some(inside)) } : null;
+  const flights = mine.flatMap(t => (t.flights || []).filter(([r]) => inside([r])));
+  return slabs.length || mine.some(t => !t.shapes.length && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)) ? { slabs, fills: mine.flatMap(t => (t.walls || []).filter(inside)), dark: mine.flatMap(t => (t.dark || []).filter(inside)), flights, marks, bare: mine.some(t => t.bare && t.shapes.some(inside)) } : null;
 };
 function drawHandFloors() {
   const map = mapView.map;
@@ -694,15 +695,23 @@ function drawHandFloors() {
   const o = { pane: 'tf-hand', interactive: false };
   // One-floor buildings drawn from a community map, shown without a picker (Reserve, Bryan Dec 15).
   const always = (window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.always)
-    .map(t => ({ slabs: t.shapes, fills: t.walls || [], marks: t.stairs || [], bare: t.bare }));
+    .map(t => ({ slabs: t.shapes, fills: t.walls || [], dark: t.dark || [], flights: t.flights || [], marks: t.stairs || [], bare: t.bare }));
   for (const f of [...always, ...mapView.buildings.map(b => handFloorOf(b, mapView.floorSel.get(b.key)))]) {
     if (!f) continue;
     // bare: plans whose outer walls are drawn as walls, so their door gaps show (no outline around the floor).
     for (const sl of f.slabs || []) L.polygon(Array.isArray(sl[0][0]) ? sl.map(ll) : ll(sl), { ...o, stroke: !f.bare, color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
+    // Rooms the community map shades dark (closed off, or open to another level).
+    for (const d of f.dark || []) L.polygon(d.map(ll), { ...o, stroke: false, fillColor: '#4a535d', fillOpacity: 1 }).addTo(g);
     for (const w of f.walls || []) L.polyline(ll(w), { ...o, color: '#1c242c', weight: 3 }).addTo(g);
     for (const w of f.fills || []) L.polygon(w.map(ll), { ...o, color: '#1c242c', weight: 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const t of f.tanks || []) L.polygon(ring(t), { ...o, stroke: false, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const st of f.stairs || []) L.polygon(ll(st), { ...o, color: '#1c242c', weight: 1, fillColor: '#f2d43b', fillOpacity: 1 }).addTo(g);
+    // Stair flights: yellow going up, orange going down, each with its arrow (Bryan, Dec 15).
+    for (const [r, k] of f.flights || []) {
+      L.polygon(ll(r), { ...o, color: '#1c242c', weight: 1, fillColor: k === 'up' ? '#f2d43b' : '#e0892b', fillOpacity: 1 }).addTo(g);
+      const cx = r.reduce((t, p) => t + p[0], 0) / r.length, cz = r.reduce((t, p) => t + p[1], 0) / r.length;
+      L.marker([cz, cx], { pane: 'tf-hand', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="stair-ic ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
+    }
     // Stairs found in the traced pictures, as on Labs (green up, red down).
     for (const [x, z, k] of f.marks || []) L.marker([z, x], { pane: 'tf-hand', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="stair-ic ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
   }
