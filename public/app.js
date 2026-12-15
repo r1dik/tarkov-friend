@@ -581,7 +581,7 @@ function sizeRoomLabels() {
   map.getContainer().classList.toggle('tf-rooms-small', Math.hypot(a.x - b.x, a.y - b.y) / 10 < 6);
 }
 // Ramps and escalators in tarkov.dev's drawings are grey fades; paint them yellow like stairs, keeping
-// the fade that shows which way is up.
+// a lighter end that shows which way they go.
 function yellowRamps(svg) {
   const byId = id => svg.querySelector(`[id="${CSS.escape(id)}"]`);
   const done = new Set();
@@ -589,11 +589,9 @@ function yellowRamps(svg) {
     for (let i = 0; grad && i < 5 && !done.has(grad); i++) {
       done.add(grad);
       for (const st of grad.querySelectorAll('stop')) {
-        const c = getComputedStyle(st).stopColor || st.getAttribute('stop-color') || '';
-        const m = c.match(/\d+(\.\d+)?/g);
-        const l = m ? (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) / 255 : 0.6;
-        const k = Math.min(1, Math.max(0.25, l * 1.4));
-        st.style.stopColor = `rgb(${Math.round(242 * k)}, ${Math.round(212 * k)}, ${Math.round(59 * k)})`;
+        const o = parseFloat(getComputedStyle(st).stopOpacity ?? st.getAttribute('stop-opacity') ?? '1');
+        st.style.stopColor = '#f2d43b';
+        st.style.stopOpacity = String(Math.max(0.45, isNaN(o) ? 1 : o));
       }
       const href = grad.getAttribute('href') || grad.getAttribute('xlink:href');
       grad = href ? byId(href.slice(1)) : null;

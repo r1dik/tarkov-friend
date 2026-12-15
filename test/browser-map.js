@@ -310,10 +310,11 @@ const puppeteer = require('puppeteer-core');
     return JSON.stringify(Object.entries(c).sort((a, b) => b[1].n - a[1].n).slice(0, 40));
   }));
   console.log('Interchange defs: ' + await page.evaluate(() => [...(mapView.svgInner.ownerSVGElement || mapView.svgInner).querySelectorAll('defs > *')].map(d => `${d.nodeName}#${d.id}`).join(', ').slice(0, 2000)));
-  const ramps = await page.evaluate(() => [...mapView.svgInner.querySelectorAll('stop')].filter(s => /^rgb\(242, 212, 59\)|^rgb\(\d+, \d+, \d+\)/.test(s.style.stopColor)).length);
+  const ramps = await page.evaluate(() => [...mapView.svgInner.querySelectorAll('stop')].filter(s => /242, 212, 59|f2d43b/i.test(s.style.stopColor)).length);
   console.log(`Interchange ramp colours changed: ${ramps}`);
   if (!ramps) errors.push('Interchange escalators were not painted yellow');
   await snap('ICESC', -330, -240, 230, 140);
+  await snap('ICESC2', -120, -110, -40, -10);
   // Clicking a quest switches its building to the quest's floor.
   await page.select('#map-select', 'shoreline');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
