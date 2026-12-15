@@ -43,7 +43,7 @@ def extract(img,crop,to_ov,mpp,ang=0.0,up=1,pick=None,minwall=0.22):
     x0,y0,x1,y1=crop; im=src.crop(crop)
     W0,H0=im.size
     if up!=1: im=im.resize((W0*up,H0*up),Image.NEAREST)
-    if ang: im=im.rotate(ang,resample=Image.NEAREST,expand=True,fillcolor=(58,62,72))
+    if ang: im=im.rotate(ang,resample=Image.BICUBIC,expand=True,fillcolor=(58,62,72))
     a=np.asarray(im)
     Wr,Hr=im.size
     th=np.radians(ang); c,s=np.cos(th),np.sin(th)
@@ -106,6 +106,10 @@ def extract(img,crop,to_ov,mpp,ang=0.0,up=1,pick=None,minwall=0.22):
     wall&=~((arrows|icons)&~straight)
     wl,wn=nd.label(wall); ws=nd.sum(wall,wl,range(1,wn+1))
     wall=np.isin(wl,1+np.where(ws>=3*up)[0])
+    if ang:
+        # a turned picture's lines are stair-stepped: smooth them (curved walls stay curved)
+        wall=nd.gaussian_filter(wall.astype(float),sigma=0.9*up)>0.33
+        bld=nd.gaussian_filter(bld.astype(float),sigma=1.2*up)>0.5
     roomm=nd.binary_opening(room&bld,structure=np.ones((2*up+1,2*up+1)))
     pxm=mpp/up; mn=minwall/pxm
     def grow(r):
@@ -118,7 +122,7 @@ def extract(img,crop,to_ov,mpp,ang=0.0,up=1,pick=None,minwall=0.22):
         if g.is_empty: return []
         gs=[g] if isinstance(g,Polygon) else [p for p in g.geoms if isinstance(p,Polygon)]
         return [[[game(x,y) for x,y in list(p.exterior.coords)[:-1]]]+[[game(x,y) for x,y in list(h.coords)[:-1]] for h in p.interiors] for p in gs if p.area>=minarea]
-    tol=0.8*up if ang else 0.01   # turned pictures leave stair-step edges; smooth them
+    tol=0.6*up if ang else 0.01   # turned pictures leave stair-step edges; smooth them
     slab=unary_union([sbox(*r) for r in rects(bld)]).simplify(tol)
     walls=unary_union([grow(r) for r in rects(wall)]).intersection(slab.buffer(0.5)).simplify(tol)
     darkg=unary_union([sbox(*r) for r in rects(roomm)]).simplify(tol)
