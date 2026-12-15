@@ -215,7 +215,7 @@ function tracedShows(floor, box) {
   if (!list.length) return true;
   return list.flatMap(t => t.shapes).filter(sh => inBox(shapeCentre(sh), box, 4)).reduce((t, sh) => t + ringArea(sh[0]), 0) >= FLOOR_MIN_AREA;
 }
-function plannedBuildings(meta) {
+function plannedBuildings(meta, svgParts = []) {
   const ls = floorsOf(meta), out = [];
   for (const p of BUILDING_PLAN[app.viewMap] || []) {
     const bounds = [];
@@ -223,7 +223,8 @@ function plannedBuildings(meta) {
     if (!bounds.length) continue;
     const box = p.box ? { x0: p.box[0], z0: p.box[1], x1: p.box[2], z1: p.box[3] } : bounds.map(b => b.r).reduce(joinBox);
     const floors = new Set(bounds.filter(b => overlapArea(b.r, box) > 0 && (p.check === false || tracedShows(ls[b.i].name, box))).map(b => b.i));
-    if (floors.size) out.push({ box, floors, names: [p.name], parts: [], outline: true, label: p.label !== false, under: p.label === false });
+    const parts = svgParts.map((sp, i) => [sp, i]).filter(([sp]) => floors.has(sp.floor) && inBox({ x: (sp.box.x0 + sp.box.x1) / 2, z: (sp.box.z0 + sp.box.z1) / 2 }, box, 2)).map(([, i]) => i);
+    if (floors.size) out.push({ box, floors, names: [p.name], parts, outline: true, label: p.label !== false, under: p.label === false });
   }
   return out;
 }
@@ -314,7 +315,7 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   const sameFloors = (a, b) => a.floors.size === b.floors.size && [...a.floors].every(f => b.floors.has(f));
   const sprawls = b => b.x1 - b.x0 > HUGE || b.z1 - b.z0 > HUGE;
   groups = settle(groups, (a, b) => sameFloors(a, b) && boxesNear(a.box, b.box, NEAR) && !sprawls(joinBox(a.box, b.box)));
-  groups = [...plannedBuildings(meta), ...groups];
+  groups = [...plannedBuildings(meta, svgParts), ...groups];
   mapView.droppedBuildings = dropped;
   // Every building gets its own key, even when two share a name, so each picker changes only its own.
   const used = new Set();
@@ -690,11 +691,12 @@ const HAND_PLACES = {
     walls: [[[41.2, -55.4], [41.2, -62.0]]],
   }],
   woods: [{
-    name: 'Bunker', at: { x: -276, y: 0, z: -415 },
-    note: 'Bunker built into the rock, east of the middle road. Its stairs go up into the rock on the east side. Placed by hand, may need nudging.',
-    outline: [[-268.4, -424.0], [-273.4, -424.0], [-273.4, -421.9], [-278.0, -421.9], [-278.0, -424.0], [-283.8, -424.0], [-283.8, -415.4], [-285.9, -413.8], [-285.9, -410.2], [-284.0, -410.2], [-284.0, -405.6], [-268.4, -405.6]],
-    walls: [[[-268.4, -416.0], [-283.8, -416.0]], [[-268.4, -410.4], [-284.0, -410.4]], [[-273.4, -421.9], [-273.4, -416.0]], [[-278.0, -421.9], [-278.0, -416.0]]],
-    stairs: [[[-285.1, -413.1], [-288.5, -418.8], [-290.7, -417.5], [-287.3, -411.7]]],
+    name: 'Bunker', at: { x: -273, y: 0, z: -412.8 },
+    note: 'Bunker built into the rock, east of the middle road. Its stairs go up to the entrance on the north-east side. Rooms drawn from the wiki\'s Woods map and fitted around the loot tarkov.dev lists inside; may need nudging.',
+    outline: [[-264.5, -422.8], [-269.8, -422.8], [-269.8, -420.4], [-275.2, -420.4], [-275.2, -422.6], [-281.5, -422.6], [-281.5, -412.2], [-285.0, -411.8], [-286.8, -408.6], [-285.9, -407.9], [-281.5, -408.6], [-281.5, -402.7], [-264.5, -402.7]],
+    walls: [[[-264.5, -414.0], [-266.6, -414.0]], [[-267.5, -414.0], [-272.1, -414.0]], [[-273.0, -414.0], [-276.4, -414.0]], [[-277.3, -414.0], [-281.5, -414.0]], [[-269.8, -422.8], [-269.8, -414.0]], [[-275.2, -422.6], [-275.2, -414.0]], [[-264.5, -407.7], [-267.4, -407.7]], [[-268.3, -407.7], [-281.5, -407.7]], [[-270.8, -413.6], [-270.8, -410.4]], [[-272.8, -411.6], [-274.9, -411.6]], [[-274.9, -411.6], [-274.9, -407.7]], [[-279.1, -413.6], [-279.1, -407.7]], [[-267.8, -407.7], [-267.8, -402.9]], [[-278.0, -405.0], [-281.0, -405.0]], [[-278.9, -405.0], [-278.9, -402.7]], [[-280.0, -405.0], [-280.0, -402.7]]],
+    stairs: [[[-284.4, -411.0], [-285.6, -410.6], [-288.7, -417.5], [-287.5, -418.0]]],
+    rooms: [[[-284.7, -420.3], [-290.6, -418.6], [-290.1, -416.7], [-284.1, -418.3]]],
   }],
 };
 // Store outlines traced from tarkov.dev's floor pictures (game metres, x and z); they sit on the 2nd floor.
@@ -960,6 +962,7 @@ function drawOverlays() {
     for (const pl of places) {
       if (pl.outline) L.polygon(ll(pl.outline), { color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 0.9, interactive: false }).addTo(pg);
       for (const w of pl.walls || []) L.polyline(ll(w), { color: pl.outline ? '#1c242c' : '#e5484d', weight: pl.outline ? 2 : 4, interactive: false }).addTo(pg);
+      for (const r of pl.rooms || []) L.polygon(ll(r), { color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 0.9, interactive: false }).addTo(pg);
       for (const st of pl.stairs || []) L.polygon(ll(st), { color: '#1c242c', weight: 1, fillColor: '#f2d43b', fillOpacity: 1, interactive: false }).addTo(pg);
       place(pg, pl.at, L.divIcon({ className: '', html: `<span class="store-name place-name${pl.small ? ' small' : ''}" style="--c:${pl.outline ? '#8b929a' : '#e5484d'}">${esc(pl.name)}</span>`, iconSize: [0, 0] }), `<h4>${esc(pl.name)}</h4><p>${esc(pl.note || '')}</p>`);
     }

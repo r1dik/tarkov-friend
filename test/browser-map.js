@@ -284,10 +284,13 @@ const puppeteer = require('puppeteer-core');
     const res = await page.evaluate(() => {
       const out = { floors: 0, pictured: [], drawn: 0 };
       const ls = floorsOf(metaFor(app.viewMap));
-      for (const b of mapView.buildings) for (const f of b.order.filter(i => i >= 0)) {
-        setBuildingFloor(b.key, f); out.floors++;
-        if (mapView.floorTiles.length) out.pictured.push(`${b.key} ${ls[f].name}`);
-        if (handFloorOf(b, f)) out.drawn++;
+      for (const b of mapView.buildings) {
+        for (const f of b.order.filter(i => i >= 0)) {
+          setBuildingFloor(b.key, f); out.floors++;
+          if (mapView.floorTiles.length) out.pictured.push(`${b.key} ${ls[f].name}`);
+          if (handFloorOf(b, f)) out.drawn++;
+        }
+        setBuildingFloor(b.key, -1);
       }
       for (const b of mapView.buildings) setBuildingFloor(b.key, -1);
       return out;
