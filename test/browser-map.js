@@ -368,12 +368,13 @@ const puppeteer = require('puppeteer-core');
   await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
   await new Promise(r => setTimeout(r, 1500));
   console.log('MAP_LABS1_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 75, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
-  for (const [label, want] of [['LABS2', /second/i], ['LABSTECH', /technical/i]]) {
+  for (const [label, want] of [['LABS2', 'second'], ['LABSTECH', 'technical']]) {
     const got = await page.evaluate(want => {
       const meta = metaFor(app.viewMap), ls = floorsOf(meta);
-      const b = mapView.buildings.find(b => b.floors.some(f => want.test(ls[f].name)));
+      const re = new RegExp(want, 'i');
+      const b = mapView.buildings.find(b => b.floors.some(f => re.test(ls[f].name)));
       if (!b) return null;
-      setBuildingFloor(b.key, b.floors.find(f => want.test(ls[f].name)));
+      setBuildingFloor(b.key, b.floors.find(f => re.test(ls[f].name)));
       return { b: b.key, layers: mapView.drawnLayer?.getLayers().length || 0, stairs: document.querySelectorAll('#map .stair-ic').length, rooms: document.querySelectorAll('#map .room-no.area').length };
     }, want);
     console.log(`Labs ${label}: ${JSON.stringify(got)}`);
@@ -383,6 +384,17 @@ const puppeteer = require('puppeteer-core');
   await snap('LABSZOOM', -400, -270, -330, -220);
   await page.evaluate(() => mapView.buildings.forEach(b => setBuildingFloor(b.key, -1)));
   await snap('LABS1ZOOM', -370, -270, -280, -190);
+  if (labs.buildings.length !== 1) errors.push(`Labs should have one floor picker: ${labs.buildings.join(' | ')}`);
+  // Labyrinth: drawn, with its trap chambers and alarm zone.
+  await page.select('#map-select', 'the-labyrinth');
+  await new Promise(r => setTimeout(r, 1000));
+  if (await page.$eval('#style-field', e => e.hidden)) errors.push('Labyrinth has no Drawing style');
+  else await page.select('#map-style', 'svg');
+  await new Promise(r => setTimeout(r, 1500));
+  const laby = await page.evaluate(() => ({ layers: mapView.drawnLayer?.getLayers().length || 0, chambers: [...document.querySelectorAll('#map .hazard-ic')].map(e => e.textContent), tiles: document.querySelectorAll('#map .leaflet-tile').length }));
+  console.log(`Labyrinth: ${JSON.stringify(laby)}`);
+  if (laby.chambers.length !== 5 || laby.tiles) errors.push(`Labyrinth drawing: ${JSON.stringify(laby)}`);
+  await snap('LABY', -40, -55, 79, 56);
   await page.evaluate(() => showMap('night-factory'));
   await new Promise(r => setTimeout(r, 1500));
   const nf = await page.evaluate(() => ({ view: app.viewMap, popups: [...mapView.layers.bosses?.getLayers() || []].map(m => { const c = m.getPopup?.()?.getContent?.(); return String((typeof c === 'function' ? c(m) : c) || ''); }).map(h => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()) }));

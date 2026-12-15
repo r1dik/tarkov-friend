@@ -205,5 +205,7 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .stair-ic.up { color: #17a81f; }
 .stair-ic.down { color: #e5302b; }
 .stair-ic .u { color: #17a81f; }
+.hazard-ic { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; padding: 1px 5px 1px 1px; border-radius: 3px; background: #1c242c; border: 1px solid #ff9f1c; color: #ffd36b; font: 700 10px/14px system-ui, sans-serif; box-shadow: 0 0 3px #000; cursor: pointer; }
+.hazard-ic b { background: #ff9f1c; color: #111; padding: 0 4px; border-radius: 2px; }
 .stair-ic .d { color: #e5302b; }
 .tf-rooms-small .leaflet-tf-rooms-pane .room-no:not(.area) { display: none; }

@@ -234,6 +234,8 @@ function plannedBuildings(meta, svgParts = []) {
 const boxArea = b => Math.max(0, b.x1 - b.x0) * Math.max(0, b.z1 - b.z0);
 const overlapArea = (a, b) => boxArea({ x0: Math.max(a.x0, b.x0), x1: Math.min(a.x1, b.x1), z0: Math.max(a.z0, b.z0), z1: Math.min(a.z1, b.z1) });
 const mostlyOver = (a, b) => { const small = Math.min(boxArea(a), boxArea(b)); return small > 0 && overlapArea(a, b) >= 0.3 * small; };
+// Maps whose floors all cover most of the map: one floor picker for the whole map (Labs: 2F, 1F, Tech).
+const ONE_PICKER = new Set(['the-lab']);
 function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   const ls = floorsOf(meta);
   const free = freeSvgFloorsOf(meta);
@@ -256,7 +258,7 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   const outlines = [];
   ls.forEach((l, i) => {
     for (const e of l.extents || []) {
-      if (e.bounds?.length) { for (const b of e.bounds) if (!planned.has(b[2])) outlines.push(mk(rectOf(b), i, typeof b[2] === 'string' ? b[2] : null)); }
+      if (e.bounds?.length && !ONE_PICKER.has(app.viewMap)) { for (const b of e.bounds) if (!planned.has(b[2])) outlines.push(mk(rectOf(b), i, typeof b[2] === 'string' ? b[2] : null)); }
       else if (!drawnFloors.has(i) && !svgPending.has(i)) wide.add(i);
     }
   });
@@ -522,6 +524,20 @@ function drawDrawnMap() {
     for (const [x, z, k] of D.stairs?.[s.name] || []) {
       if (!inside(x, z)) continue;
       L.marker([z, x], { pane: 'tf-drawn-top', keyboard: false, title: words[k], icon: L.divIcon({ className: '', html: `<span class="stair-ic ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
+    }
+  }
+  // Labyrinth's trap chambers and alarm zone.
+  if (shown.some(s => s.name === 'ground')) {
+    for (const z of D.zones || []) {
+      L.polygon(ll(z.ring), { pane: 'tf-drawn-top', color: '#e5302b', weight: 2, dashArray: '6 5', fillColor: '#e5302b', fillOpacity: 0.08, interactive: false }).addTo(g);
+      const c = z.ring.reduce((a, [x, zz]) => [a[0] + x / z.ring.length, a[1] + zz / z.ring.length], [0, 0]);
+      L.marker([c[1], c[0]], { pane: 'tf-drawn-top', keyboard: false, icon: L.divIcon({ className: '', html: `<span class="store-name place-name small" style="--c:#e5302b">${esc(z.name)}</span>`, iconSize: [0, 0] }) })
+        .bindPopup(`<h4>${esc(z.name)}</h4><p>${esc(z.note || '')}</p>`).addTo(g);
+    }
+    for (const h of D.hazards || []) {
+      L.polygon(ll(h.ring), { pane: 'tf-drawn-top', color: '#e5302b', weight: 1, fillColor: '#e5302b', fillOpacity: 0.6, interactive: false }).addTo(g);
+      L.marker([h.at[1], h.at[0]], { pane: 'tf-drawn-top', keyboard: false, title: `Chamber ${h.n}: ${h.name}`, icon: L.divIcon({ className: '', html: `<span class="hazard-ic"><b>${h.n}</b>${esc(h.name)}</span>`, iconSize: [0, 0] }) })
+        .bindPopup(`<h4>Chamber ${h.n}: ${esc(h.name)}</h4><p>Trap room. Placed from a community map, may need nudging.</p>`).addTo(g);
     }
   }
   g.addTo(map);
