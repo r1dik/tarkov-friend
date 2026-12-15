@@ -132,7 +132,7 @@ jobs:
 
           # Hover check: resting the mouse over the game window takes a cursor picture by itself; not at the window's centre.
           Add-Type -Namespace TF -Name Fg -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h); [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); public struct R { public int L, T, Rt, B; } [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, out R r);'
-          $gw = [TF.Fg]::FindWindow($null, "EscapeFromTarkov")
+          $gw = [TF.Fg]::FindWindow([NullString]::Value, "EscapeFromTarkov")
           [void][TF.Fg]::SetForegroundWindow($gw)
           Start-Sleep -Milliseconds 300
           Write-Host "Game window in front: $([TF.Fg]::GetForegroundWindow() -eq $gw)"
