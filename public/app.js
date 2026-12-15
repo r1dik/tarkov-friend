@@ -197,16 +197,16 @@ const EXTRACT_FIXES = { factory: { drop: ['gate 2'] } };
 const FLOOR_FIXES = {
   customs: { drop: ['zb-1012', 'chemical warehouse sniper scav', 'old gas', 'scav checkpoint', 'construction 2nd',
     { name: 'mechanic', at: [108, -86] }, { name: 'skeleton', at: [202, -14] }] },
-  reserve: { drop: ['towers'] },
+  reserve: { drop: ['towers', 'checkpoint fence tower'] },
 };
 // Buildings set by hand, each with its own picker and name on the map (Bryan, Dec 15: Reserve by chess
 // piece, as on Jindouz's community map). from: tarkov.dev outline names whose floors it takes;
 // box (game metres x0, z0, x1, z1) where one outline holds two buildings, from where tarkov.dev's floor
 // pictures draw each. A floor stays only where the traced drawing shows something inside the box.
-// floorNames: what players call each floor of that building, where tarkov.dev counts differently (Bryan,
-// Dec 15: Reserve's buildings had "no 1st floor plans": tarkov.dev's "2nd Floor" there is the ground floor
-// inside, and the map itself shows the roofs). whole: one picker in the map's corner for the whole map.
-const CHESS_FLOORS = { '': ['Roof (outside)', 'Roof'], '2nd Floor': ['1st Floor', '1F'], '3rd Floor': ['2nd Floor', '2F'], '4th Floor': ['3rd Floor', '3F'], '5th Floor': ['4th Floor', '4F'] };
+// floorNames: what players call each floor of that building, where tarkov.dev counts differently. Reserve
+// (Bryan, Dec 15): the ground level is 1F, US style, with a drawn ground-floor plan, and tarkov.dev's
+// "2nd Floor" is 2F. whole: one picker in the map's corner for the whole map.
+const CHESS_FLOORS = { '': ['1st Floor (ground)', '1F'], '2nd Floor': ['2nd Floor', '2F'], '3rd Floor': ['3rd Floor', '3F'], '4th Floor': ['4th Floor', '4F'], '5th Floor': ['5th Floor', '5F'] };
 const BUILDING_PLAN = {
   reserve: [
     { name: 'White King', from: ['white king'], box: [-81, -16, -22, 39], floorNames: CHESS_FLOORS },
@@ -664,8 +664,9 @@ const handFloorOf = (b, sel) => {
   const meta = metaFor(app.viewMap);
   const entry = (HAND_FLOORS[app.viewMap] || []).find(h => b.names?.includes(h.building));
   const hand = entry?.floors[sel < 0 ? 'ground' : floorsOf(meta)[sel]?.name];
-  if (hand || sel < 0) return hand || null;
-  return tracedFloorOf(b, floorsOf(meta)[sel]?.name);
+  if (hand) return hand;
+  // Ground floors drawn from a community map where tarkov.dev has no picture (Reserve, Bryan Dec 15).
+  return tracedFloorOf(b, sel < 0 ? 'Ground' : floorsOf(meta)[sel]?.name);
 };
 // Floors tarkov.dev has only pictures for, traced into flat shapes (tools/trace-floors.js) so the Drawing
 // style stays drawn (Bryan, Dec 15).
