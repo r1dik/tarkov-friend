@@ -153,7 +153,10 @@ function floorOf(meta, p, among) {
 }
 // Floors named the way players name them where tarkov.dev counts differently (Bryan's community maps,
 // Dec 15): Interchange's ground level is the parking garage, and the mall's floors above it are 1F and 2F.
-const FLOOR_NAMES = { interchange: { '': ['Parking', 'P'], '2nd Floor': ['1st Floor', '1F'], '3rd Floor': ['2nd Floor', '2F'] } };
+const FLOOR_NAMES = {
+  interchange: { '': ['Parking', 'P'], '2nd Floor': ['1st Floor', '1F'], '3rd Floor': ['2nd Floor', '2F'] },
+  'the-lab': { '': ['1st Level', '1F'], 'Second Level': ['2nd Level', '2F'], Technical: ['Technical Level', 'Tech'] },
+};
 const renamed = (meta, i) => (meta === metaFor(app.viewMap) ? FLOOR_NAMES[app.viewMap]?.[i < 0 ? '' : floorsOf(meta)[i]?.name] : null);
 const floorName = (meta, i) => renamed(meta, i)?.[0] || (i < 0 ? groundName(meta) : floorsOf(meta)[i]?.name || 'Ground level');
 const groundName = meta => (floorsOf(meta).some(l => /^2nd/i.test(l.name)) ? '1st Floor' : 'Ground level');
@@ -447,6 +450,7 @@ function applyFloorDrawing() {
     const layer = ls[sel];
     // In the Drawing style a floor's picture fills in where the drawing has nothing for this building.
     if (inner && handFloorOf(b, sel)) return;
+    if (mapView.drawnOnly) return;
     if (!layer?.tilePath || (inner && drawnFloors.has(sel) && (b.whole || !svgFloorsOf(meta).has(sel) || (b.drawn?.[sel] || 0) >= FLOOR_MIN_AREA))) return;
     const pane = `tf-floor-${n}`;
     if (!map.getPane(pane)) map.createPane(pane).style.zIndex = 450;
@@ -456,7 +460,7 @@ function applyFloorDrawing() {
   // In the picture style, the ground pictures under a building fade while one of its floors is shown.
   for (const v of mapView.veils || []) v.remove();
   mapView.veils = [];
-  if (!inner) {
+  if (!inner && !mapView.drawnOnly) {
     if (!map.getPane('tf-veil')) map.createPane('tf-veil').style.zIndex = 420;
     for (const b of mapView.buildings) {
       if (mapView.floorSel.get(b.key) === -1) continue;
@@ -466,7 +470,62 @@ function applyFloorDrawing() {
   }
   clipFloorTiles();
   drawHandFloors();
+  drawDrawnMap();
   drawRoomLabels();
+}
+// The app's own drawing of a map tarkov.dev has only pictures for (drawn-maps.js): the ground floor,
+// faded under a building while another floor is picked, that floor on top, and the shown floors'
+// stairs (green up, red down) and doors (orange).
+const STAIR_ICON = { up: '▲', down: '▼', both: '<span class="u">▲</span><span class="d">▼</span>' };
+function drawnFloorsShown() {
+  const meta = metaFor(app.viewMap), ls = floorsOf(meta);
+  const D = window.DRAWN_MAPS?.[app.viewMap];
+  const out = [{ name: 'ground', b: null }];
+  for (const b of mapView.buildings) {
+    const sel = mapView.floorSel.get(b.key);
+    const name = sel >= 0 ? ls[sel]?.name : null;
+    if (!name || !D?.floors[name]) continue;
+    if (b.whole || coversMap(b)) out.splice(0, out.length, { name, b });
+    else out.push({ name, b });
+  }
+  return out;
+}
+function drawDrawnMap() {
+  const map = mapView.map;
+  mapView.drawnLayer?.remove();
+  mapView.drawnLayer = null;
+  const D = mapView.drawnOnly && window.DRAWN_MAPS?.[app.viewMap];
+  if (!map || !D) return;
+  const meta = metaFor(app.viewMap), ls = floorsOf(meta);
+  if (!map.getPane('tf-drawn')) map.createPane('tf-drawn').style.zIndex = 250;
+  if (!map.getPane('tf-drawn-top')) map.createPane('tf-drawn-top').style.zIndex = 450;
+  const g = L.layerGroup();
+  const ll = r => r.map(([x, z]) => [z, x]);
+  const o = { pane: 'tf-drawn', interactive: false };
+  const floor = f => {
+    for (const sh of f.slabs || []) L.polygon(sh.map(ll), { ...o, color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
+    for (const sh of f.walls || []) L.polygon(sh.map(ll), { ...o, color: '#1c242c', weight: 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
+  };
+  const shown = drawnFloorsShown();
+  floor(D.floors.ground);
+  for (const s of shown) {
+    if (s.name === 'ground') continue;
+    const bounds = s.b.whole || coversMap(s.b) ? toBounds(meta.bounds).pad(0.5) : L.latLngBounds([s.b.box.z0 - 4, s.b.box.x0 - 4], [s.b.box.z1 + 4, s.b.box.x1 + 4]);
+    L.rectangle(bounds, { ...o, stroke: false, fillColor: '#0b0c0d', fillOpacity: VEIL }).addTo(g);
+    floor(D.floors[s.name]);
+  }
+  const top = { pane: 'tf-drawn-top', interactive: false };
+  const words = { up: 'Stairs up', down: 'Stairs down', both: 'Stairs up and down' };
+  for (const s of shown) {
+    const inside = (x, z) => !s.b || s.b.whole || coversMap(s.b) || inBox({ x, z }, s.b.box, 4);
+    for (const [x1, z1, x2, z2] of D.doors?.[s.name] || []) if (inside(x1, z1)) L.polyline([[z1, x1], [z2, x2]], { ...top, color: '#ff9f1c', weight: 5, lineCap: 'butt' }).addTo(g);
+    for (const [x, z, k] of D.stairs?.[s.name] || []) {
+      if (!inside(x, z)) continue;
+      L.marker([z, x], { pane: 'tf-drawn-top', keyboard: false, title: words[k], icon: L.divIcon({ className: '', html: `<span class="stair-ic ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
+    }
+  }
+  g.addTo(map);
+  mapView.drawnLayer = g;
 }
 // A building that fills most of the map (Factory) fades the whole map, not just its own box.
 function coversMap(b) {
@@ -642,6 +701,16 @@ function drawRoomLabels() {
       L.marker([z, x], { pane: 'tf-rooms', interactive: false, keyboard: false, icon: L.divIcon({ className: '', html: `<span class="${cls}">${esc(name)}</span>`, iconSize: [0, 0] }) }).addTo(g);
     }
   }
+  // tarkov.dev's room names on maps with the app's own drawing, on the floor their height belongs to.
+  if (mapView.drawnOnly) {
+    const shown = new Set(drawnFloorsShown().map(s => s.name));
+    for (const l of meta.labels || []) {
+      const y = (Math.max(l.bottom ?? -50, -50) + Math.min(l.top ?? 50, 50)) / 2;
+      const f = floorOf(meta, { x: l.position[0], y, z: l.position[1] });
+      if (!shown.has(f < 0 ? 'ground' : floorsOf(meta)[f]?.name)) continue;
+      L.marker([l.position[1], l.position[0]], { pane: 'tf-rooms', interactive: false, keyboard: false, icon: L.divIcon({ className: '', html: `<span class="room-no word area">${esc(l.text)}</span>`, iconSize: [0, 0] }) }).addTo(g);
+    }
+  }
   g.addTo(map);
   mapView.roomLayer = g;
   sizeRoomLabels();
@@ -801,9 +870,12 @@ async function showMap(normalizedName, force = false) {
   app.viewMap = normalizedName;
   localStorage.setItem('tf-map', normalizedName);
   $('#map-select').value = normalizedName;
-  const both = meta.svgPath && meta.tilePath;
+  // Maps tarkov.dev has only pictures for may have a drawing of the app's own (drawn-maps.js).
+  const drawnOnly = !meta.svgPath && !!window.DRAWN_MAPS?.[normalizedName];
+  const both = (meta.svgPath || drawnOnly) && meta.tilePath;
   $('#style-field').hidden = !both;
   const style = both ? $('#map-style').value : (meta.svgPath ? 'svg' : 'tile');
+  mapView.drawnOnly = drawnOnly && style === 'svg';
   const key = `${normalizedName}:${style}`;
   if (mapView.metaKey === key && !force) { drawOverlays(); return; }
   const newMap = !mapView.metaKey?.startsWith(`${normalizedName}:`);
@@ -827,10 +899,10 @@ async function showMap(normalizedName, force = false) {
   map.setMaxBounds(L.latLngBounds([c.lat + (sw.lat - c.lat) * 1.5, c.lng + (sw.lng - c.lng) * 1.5], [c.lat + (ne.lat - c.lat) * 1.5, c.lng + (ne.lng - c.lng) * 1.5]));
   map.on('zoomend viewreset', () => { clipFloorTiles(); placeFloorPickers(); sizeRoomLabels(); });
 
-  if (style === 'tile') L.tileLayer(meta.tilePath, { tileSize: meta.tileSize || 256, bounds, maxNativeZoom: meta.maxZoom, maxZoom }).addTo(map);
+  if (style === 'tile' || (!meta.svgPath && !mapView.drawnOnly)) L.tileLayer(meta.tilePath, { tileSize: meta.tileSize || 256, bounds, maxNativeZoom: meta.maxZoom, maxZoom }).addTo(map);
   // The drawing: shown in the drawing style. In the picture style it is measured invisibly, then
   // shows only the floors that have no pictures of their own (above the faded ground, below floor pictures).
-  if (style !== 'tile' || svgFloorsOf(meta).size) {
+  if (meta.svgPath && (style !== 'tile' || svgFloorsOf(meta).size)) {
     if (style === 'tile' && !map.getPane('tf-floorsvg')) map.createPane('tf-floorsvg').style.zIndex = 440;
     const svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svgEl.setAttribute('xmlns', 'http://www.w3.org/2000/svg');

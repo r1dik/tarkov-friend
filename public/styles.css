@@ -200,4 +200,10 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 /* Room numbers on buildings, shown on the floor that the building's picker is on. */
 .room-no { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font: 700 10px/1 system-ui, sans-serif; color: #f4f6f8; text-shadow: 0 0 2px #000, 0 0 3px #000; }
 .room-no.word { font-size: 9px; color: #ffd36b; }
-.tf-rooms-small .leaflet-tf-rooms-pane { display: none; }
+.room-no.area { font-size: 10px; color: #f4f6f8; letter-spacing: .02em; text-transform: uppercase; }
+.stair-ic { position: absolute; transform: translate(-50%, -50%); display: inline-block; min-width: 15px; padding: 1px 2px; border-radius: 3px; background: #f4f6f8; border: 1px solid #1c242c; font: 700 10px/12px system-ui, sans-serif; text-align: center; white-space: nowrap; box-shadow: 0 0 3px #000; }
+.stair-ic.up { color: #17a81f; }
+.stair-ic.down { color: #e5302b; }
+.stair-ic .u { color: #17a81f; }
+.stair-ic .d { color: #e5302b; }
+.tf-rooms-small .leaflet-tf-rooms-pane .room-no:not(.area) { display: none; }

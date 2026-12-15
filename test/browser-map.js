@@ -350,6 +350,39 @@ const puppeteer = require('puppeteer-core');
   const opts = await page.$$eval('#map-select option', o => o.map(x => x.value));
   if (opts.includes('night-factory')) errors.push('Night Factory is still its own map in the list');
   if (opts.includes('the-lab-dark')) errors.push('Labs Dark is still its own map in the list');
+  // Labs in the app's own drawing: flat floors, stairs and doors on each level (Bryan, Dec 15).
+  await page.select('#map-select', 'the-lab');
+  await new Promise(r => setTimeout(r, 1000));
+  if (await page.$eval('#style-field', e => e.hidden)) errors.push('Labs has no Drawing style');
+  else await page.select('#map-style', 'svg');
+  await new Promise(r => setTimeout(r, 1500));
+  const labs = await page.evaluate(() => {
+    const meta = metaFor(app.viewMap), ls = floorsOf(meta);
+    const out = { buildings: mapView.buildings.map(b => `${b.key}${b.whole ? ' (whole)' : ''}: ${b.order.map(i => floorShort(meta, i)).join('/')}`), floors: [] };
+    const count = () => ({ layers: mapView.drawnLayer?.getLayers().length || 0, tiles: document.querySelectorAll('#map .leaflet-tile').length, stairs: document.querySelectorAll('#map .stair-ic').length, rooms: document.querySelectorAll('#map .room-no.area').length });
+    out.floors.push({ floor: 'ground', ...count() });
+    return out;
+  });
+  console.log(`Labs: ${JSON.stringify(labs)}`);
+  if (!labs.floors[0].layers || labs.floors[0].tiles) errors.push(`Labs drawing: ${JSON.stringify(labs.floors[0])}`);
+  await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
+  await new Promise(r => setTimeout(r, 1500));
+  console.log('MAP_LABS1_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 75, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  for (const [label, want] of [['LABS2', /second/i], ['LABSTECH', /technical/i]]) {
+    const got = await page.evaluate(want => {
+      const meta = metaFor(app.viewMap), ls = floorsOf(meta);
+      const b = mapView.buildings.find(b => b.floors.some(f => want.test(ls[f].name)));
+      if (!b) return null;
+      setBuildingFloor(b.key, b.floors.find(f => want.test(ls[f].name)));
+      return { b: b.key, layers: mapView.drawnLayer?.getLayers().length || 0, stairs: document.querySelectorAll('#map .stair-ic').length, rooms: document.querySelectorAll('#map .room-no.area').length };
+    }, want);
+    console.log(`Labs ${label}: ${JSON.stringify(got)}`);
+    if (!got?.stairs) errors.push(`Labs ${label} shows no stairs`);
+    await snap(label, -470, -285, -200, -85);
+  }
+  await snap('LABSZOOM', -400, -270, -330, -220);
+  await page.evaluate(() => mapView.buildings.forEach(b => setBuildingFloor(b.key, -1)));
+  await snap('LABS1ZOOM', -370, -270, -280, -190);
   await page.evaluate(() => showMap('night-factory'));
   await new Promise(r => setTimeout(r, 1500));
   const nf = await page.evaluate(() => ({ view: app.viewMap, popups: [...mapView.layers.bosses?.getLayers() || []].map(m => { const c = m.getPopup?.()?.getContent?.(); return String((typeof c === 'function' ? c(m) : c) || ''); }).map(h => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()) }));
