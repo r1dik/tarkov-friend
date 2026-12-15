@@ -511,7 +511,17 @@ const HAND_FLOORS = {
 const handFloorOf = (b, sel) => {
   const meta = metaFor(app.viewMap);
   const entry = (HAND_FLOORS[app.viewMap] || []).find(h => b.names?.includes(h.building));
-  return entry?.floors[sel < 0 ? 'ground' : floorsOf(meta)[sel]?.name] || null;
+  const hand = entry?.floors[sel < 0 ? 'ground' : floorsOf(meta)[sel]?.name];
+  if (hand || sel < 0) return hand || null;
+  return tracedFloorOf(b, floorsOf(meta)[sel]?.name);
+};
+// Floors tarkov.dev has only pictures for, traced into flat shapes (tools/trace-floors.js) so the Drawing
+// style stays drawn (Bryan, Dec 15). A traced floor belongs to the building around its box's centre.
+const tracedFloorOf = (b, floor) => {
+  const list = (window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.floor === floor);
+  const whole = b.whole || coversMap(b);
+  const mine = list.filter(t => (t.whole ? whole : !whole && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)));
+  return mine.length ? { slabs: mine.flatMap(t => t.shapes), fills: mine.flatMap(t => t.walls || []) } : null;
 };
 function drawHandFloors() {
   const map = mapView.map;
@@ -528,6 +538,7 @@ function drawHandFloors() {
     if (!f) continue;
     for (const sl of f.slabs || []) L.polygon(Array.isArray(sl[0][0]) ? sl.map(ll) : ll(sl), { ...o, color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
     for (const w of f.walls || []) L.polyline(ll(w), { ...o, color: '#1c242c', weight: 3 }).addTo(g);
+    for (const w of f.fills || []) L.polygon(w.map(ll), { ...o, color: '#1c242c', weight: 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const t of f.tanks || []) L.polygon(ring(t), { ...o, stroke: false, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const st of f.stairs || []) L.polygon(ll(st), { ...o, color: '#1c242c', weight: 1, fillColor: '#f2d43b', fillOpacity: 1 }).addTo(g);
   }
