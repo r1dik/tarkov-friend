@@ -749,6 +749,7 @@ function placeFloorPickers() {
   if (!map || !mapView.pickers) return;
   mapView.pickers.eachLayer(m => {
     const b = m.tfBuilding;
+    if (!b) return;
     const pts = [[b.box.z0, b.box.x0], [b.box.z1, b.box.x1]].map(c => map.latLngToLayerPoint(c));
     const x = Math.max(pts[0].x, pts[1].x), y = Math.min(pts[0].y, pts[1].y);
     const wide = Math.abs(pts[0].x - pts[1].x), tall = Math.abs(pts[0].y - pts[1].y);
