@@ -1,11 +1,15 @@
 name: Trace floor pictures
 # Run by hand: traces the floors tarkov.dev only has pictures for into shapes for the Drawing style.
+# With capture set, it instead saves the floor pictures of picture-only maps (Labs, Labyrinth) as an artifact.
 on:
   workflow_dispatch:
     inputs:
       maps:
-        description: Picture-only maps to trace whole (comma list)
+        description: Picture-only maps (comma list)
         default: ''
+      capture:
+        description: Save floor pictures instead of tracing (yes/no)
+        default: 'no'
 jobs:
   trace:
     runs-on: ubuntu-latest
@@ -20,4 +24,14 @@ jobs:
           export TF_DATA_DIR="$RUNNER_TEMP/tf" PORT=7399
           node server.js --no-open &
           sleep 5
-          TRACE_MAPS="${{ inputs.maps }}" node tools/trace-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" traced.json
+          if [ "${{ inputs.capture }}" = yes ]; then
+            TRACE_MAPS="${{ inputs.maps }}" node tools/capture-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" captures
+          else
+            TRACE_MAPS="${{ inputs.maps }}" node tools/trace-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" traced.json
+          fi
+      - if: inputs.capture == 'yes'
+        uses: actions/upload-artifact@v4
+        with:
+          name: captures
+          path: captures
+          retention-days: 3
