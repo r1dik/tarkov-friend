@@ -223,28 +223,62 @@ const puppeteer = require('puppeteer-core');
   await page.evaluate(() => mapView.map.fitBounds(L.latLngBounds([-330, -240], [230, 140])));
   await new Promise(r => setTimeout(r, 2000));
   console.log('MAP_STORES_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
-  // Bryan's maps in the Drawing style: Reserve, Streets, Woods, the Customs building by ZB-1013, the Resort.
-  const shot = async (name, label, pick) => {
-    await page.select('#map-select', name);
-    if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
-    await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
-    await new Promise(r => setTimeout(r, 800));
-    const info = await page.evaluate(pick);
+  // Lab: grids to hand-draw the Customs oilrig & panda floors and find Woods' bunker.
+  const gridOn = (x0, x1, z0, z1, step, lab) => page.evaluate((x0, x1, z0, z1, step, lab) => {
+    if (window._grid) window._grid.remove();
+    const g = window._grid = L.layerGroup().addTo(mapView.map);
+    for (let x = x0; x <= x1; x += step) L.polyline([[z0, x], [z1, x]], { color: x % lab === 0 ? '#ff0' : '#0ff', weight: x % lab === 0 ? 1.4 : 0.5, opacity: 0.85, interactive: false }).addTo(g);
+    for (let z = z0; z <= z1; z += step) L.polyline([[z, x0], [z, x1]], { color: z % lab === 0 ? '#ff0' : '#0ff', weight: z % lab === 0 ? 1.4 : 0.5, opacity: 0.85, interactive: false }).addTo(g);
+    for (let x = Math.ceil(x0 / lab) * lab; x <= x1; x += lab) for (let z = Math.ceil(z0 / lab) * lab; z <= z1; z += lab) L.marker([z, x], { icon: L.divIcon({ className: '', html: `<span style="color:#ff0;font:bold 10px sans-serif;text-shadow:0 0 2px #000,0 0 2px #000">${x},${z}</span>` }), interactive: false }).addTo(g);
+  }, x0, x1, z0, z1, step, lab);
+  const snap = async (label, z0, x0, z1, x1) => {
+    await page.evaluate((z0, x0, z1, x1) => mapView.map.fitBounds(L.latLngBounds([z0, x0], [z1, x1])), z0, x0, z1, x1);
     await new Promise(r => setTimeout(r, 2500));
-    console.log(`${label}: ${JSON.stringify(info)}`);
-    console.log(`MAP_${label}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
-    return info;
+    console.log(`MAP_${label}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 75, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   };
-  const pickBelow = (re) => `(() => { const meta = metaFor(app.viewMap), ls = floorsOf(meta); const b = mapView.buildings.find(x => x.order.some(f => f >= 0 && ${re}.test(ls[f].name))); if (!b) { mapView.map.fitBounds(toBounds(meta.bounds)); return { pickers: document.querySelectorAll('#map .fp').length, buildings: mapView.buildings.map(x => x.key) }; } const f = b.order.find(f => f >= 0 && ${re}.test(ls[f].name)); setBuildingFloor(b.key, f); mapView.map.fitBounds(L.latLngBounds([b.box.z0 - 40, b.box.x0 - 40], [b.box.z1 + 40, b.box.x1 + 40])); return { b: b.key, floor: ls[f].name, tiles: mapView.floorTiles.length, pickers: document.querySelectorAll('#map .fp').length }; })()`;
-  const res1 = await shot('reserve', 'RESERVE', pickBelow('/under|bunker/i'));
-  if (!res1.b) errors.push('Reserve has no underground floor picker in the Drawing style');
-  await shot('reserve', 'RESERVE_ALL', '(() => { mapView.floorSel.forEach((v, k) => mapView.floorSel.set(k, -1)); applyFloorDrawing(); drawFloorPickers(); mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)); return { pickers: document.querySelectorAll("#map .fp").length }; })()');
-  await shot('streets-of-tarkov', 'STREETS', '(() => { mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)); return { pickers: document.querySelectorAll("#map .fp").length, buildings: mapView.buildings.map(b => `${b.key} ${Math.round(b.box.x1 - b.box.x0)}x${Math.round(b.box.z1 - b.box.z0)}`) }; })()');
-  console.log('Woods labels: ' + await page.evaluate(() => JSON.stringify(metaFor('woods').labels || [])));
-  console.log('Woods bunker things: ' + await page.evaluate(() => { const m = apiMapFor('woods'); const hit = x => /bunker|zb-|underground/i.test(JSON.stringify(x)); return JSON.stringify(Object.fromEntries(Object.entries(m).filter(([k, v]) => Array.isArray(v)).map(([k, v]) => [k, v.filter(hit).slice(0, 15)])).filter ? Object.fromEntries(Object.entries(m).filter(([k, v]) => Array.isArray(v)).map(([k, v]) => [k, v.filter(hit).slice(0, 15)])) : {}); }));
-  console.log('Woods layers: ' + await page.evaluate(() => JSON.stringify(floorsOf(metaFor('woods')).map(l => ({ name: l.name, svg: l.svgLayer, tile: !!l.tilePath, ext: l.extents })))));
-  await shot('woods', 'WOODS', pickBelow('/./'));
-  await shot('customs', 'OILRIG3', '(() => { const ls = floorsOf(metaFor(app.viewMap)); const b = mapView.buildings.find(x => x.names?.includes("oilrig & panda")); if (!b) return { none: mapView.buildings.map(x => x.key) }; const f = ls.findIndex(l => /^3rd/.test(l.name)); setBuildingFloor(b.key, f); mapView.map.fitBounds(L.latLngBounds([b.box.z0 - 30, b.box.x0 - 30], [b.box.z1 + 30, b.box.x1 + 30])); return { b: b.key, tiles: mapView.floorTiles.length }; })()');
+  // Woods: find the rock Bryan pointed at, in the same whole-map view as before.
+  await page.select('#map-select', 'woods');
+  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 800));
+  await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
+  await new Promise(r => setTimeout(r, 2500));
+  const wb = await page.evaluate(() => {
+    const r = document.getElementById('map').getBoundingClientRect();
+    const at = (px, py) => { const ll = mapView.map.containerPointToLatLng([px + 300 - r.left, py + 60 - r.top]); return [Math.round(ll.lng), Math.round(ll.lat)]; };
+    return { bunker: at(807, 329), bridge: at(960, 265), zb016: at(892, 648), extracts: (apiMapFor('woods').extracts || []).map(e => `${e.name}@${Math.round(e.position?.x)},${Math.round(e.position?.z)}`) };
+  });
+  console.log('Woods points: ' + JSON.stringify(wb));
+  console.log('MAP_WOODSALL_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  const [bx, bz] = wb.bunker;
+  await gridOn(bx - 120, bx + 120, bz - 120, bz + 120, 5, 25);
+  await snap('WOODSB', bz - 70, bx - 70, bz + 70, bx + 70);
+  await snap('WOODSB2', bz - 35, bx - 35, bz + 35, bx + 35);
+  await page.select('#map-style', 'tile');
+  await new Promise(r => setTimeout(r, 2000));
+  await gridOn(bx - 120, bx + 120, bz - 120, bz + 120, 5, 25);
+  await snap('WOODSBT', bz - 70, bx - 70, bz + 70, bx + 70);
+  // Customs: the oilrig & panda building on every floor, in both styles, under a 2 m grid.
+  await page.select('#map-select', 'customs');
+  for (const style of ['tile', 'svg']) {
+    if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', style);
+    await page.waitForFunction(() => mapView.svgEls || mapView.ghostSvg, { timeout: 20000 }).catch(() => {});
+    await new Promise(r => setTimeout(r, 1500));
+    const info = await page.evaluate(() => { const b = mapView.buildings.find(x => x.names?.includes('oilrig & panda')); return b && { key: b.key, box: b.box, order: b.order, floors: floorsOf(metaFor('customs')).map(l => l.name) }; });
+    console.log(`Oilrig ${style}: ${JSON.stringify(info)}`);
+    if (!info) continue;
+    const { x0, x1, z0, z1 } = info.box;
+    const X0 = Math.floor(x0 / 10) * 10 - 10, X1 = Math.ceil(x1 / 10) * 10 + 10, Z0 = Math.floor(z0 / 10) * 10 - 10, Z1 = Math.ceil(z1 / 10) * 10 + 10;
+    const zm = (Z0 + Z1) / 2;
+    for (const f of [-1, ...info.order.filter(f => f >= 0)]) {
+      await page.evaluate((k, f) => setBuildingFloor(k, f), info.key, f);
+      await gridOn(X0, X1, Z0, Z1, 2, 10);
+      const n = f < 0 ? 'G' : info.floors[f].replace(/\D/g, '') || f;
+      await snap(`OR_${style}_${n}_S`, Z0, X0, zm + 4, X1);
+      await snap(`OR_${style}_${n}_N`, zm - 4, X0, Z1, X1);
+      if (style === 'svg') break;
+    }
+  }
   // Clicking a quest switches its building to the quest's floor.
   await page.select('#map-select', 'shoreline');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
