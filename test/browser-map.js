@@ -65,7 +65,7 @@ const puppeteer = require('puppeteer-core');
     if (pictures404.some(u => /^5\d\d .*Shoreline\.svg/.test(u))) console.log("::warning::tarkov.dev couldn't send the Shoreline drawing just now, so the Resort's floors weren't checked");
     else errors.push('no floor picker for the Resort');
   } else {
-    const dim = () => page.evaluate(() => ({ dim: mapView.placed.filter(x => x.m.options.opacity === 0.3).length, all: mapView.placed.length, outside: mapView.placed.filter(x => x.m.options.opacity === 0.3 && !buildingAt(x.p)).length }));
+    const dim = () => page.evaluate(() => ({ dim: mapView.placed.filter(x => x.m.options.opacity === OFF_FLOOR).length, all: mapView.placed.length, outside: mapView.placed.filter(x => x.m.options.opacity === OFF_FLOOR && !buildingAt(x.p)).length }));
     const ground = await dim();
     const fl = await page.evaluate(k => { const b = mapView.buildings.find(x => x.key === k); const i = b.order.find(i => floorName(metaFor(app.viewMap), i) === '2nd Floor'); const btn = [...document.querySelectorAll('#map .fp button')].find(x => x.dataset.bld === k && Number(x.dataset.fl) === i); if (!btn) return null; btn.click(); return i; }, resort.key);
     if (fl == null) errors.push("the Resort's picker has no 2nd Floor button");
@@ -240,6 +240,8 @@ const puppeteer = require('puppeteer-core');
   if (!res1.b) errors.push('Reserve has no underground floor picker in the Drawing style');
   await shot('reserve', 'RESERVE_ALL', '(() => { mapView.floorSel.forEach((v, k) => mapView.floorSel.set(k, -1)); applyFloorDrawing(); drawFloorPickers(); mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)); return { pickers: document.querySelectorAll("#map .fp").length }; })()');
   await shot('streets-of-tarkov', 'STREETS', '(() => { mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)); return { pickers: document.querySelectorAll("#map .fp").length, buildings: mapView.buildings.map(b => `${b.key} ${Math.round(b.box.x1 - b.box.x0)}x${Math.round(b.box.z1 - b.box.z0)}`) }; })()');
+  console.log('Woods labels: ' + await page.evaluate(() => JSON.stringify(metaFor('woods').labels || [])));
+  console.log('Woods bunker things: ' + await page.evaluate(() => { const m = apiMapFor('woods'); const hit = x => /bunker|zb-|underground/i.test(JSON.stringify(x)); return JSON.stringify(Object.fromEntries(Object.entries(m).filter(([k, v]) => Array.isArray(v)).map(([k, v]) => [k, v.filter(hit).slice(0, 15)])).filter ? Object.fromEntries(Object.entries(m).filter(([k, v]) => Array.isArray(v)).map(([k, v]) => [k, v.filter(hit).slice(0, 15)])) : {}); }));
   console.log('Woods layers: ' + await page.evaluate(() => JSON.stringify(floorsOf(metaFor('woods')).map(l => ({ name: l.name, svg: l.svgLayer, tile: !!l.tilePath, ext: l.extents })))));
   await shot('woods', 'WOODS', pickBelow('/./'));
   await shot('customs', 'OILRIG3', '(() => { const ls = floorsOf(metaFor(app.viewMap)); const b = mapView.buildings.find(x => x.names?.includes("oilrig & panda")); if (!b) return { none: mapView.buildings.map(x => x.key) }; const f = ls.findIndex(l => /^3rd/.test(l.name)); setBuildingFloor(b.key, f); mapView.map.fitBounds(L.latLngBounds([b.box.z0 - 30, b.box.x0 - 30], [b.box.z1 + 30, b.box.x1 + 30])); return { b: b.key, tiles: mapView.floorTiles.length }; })()');
