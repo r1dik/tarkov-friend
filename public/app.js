@@ -157,11 +157,11 @@ const FLOOR_NAMES = {
   interchange: { '': ['Parking', 'P'], '2nd Floor': ['1st Floor', '1F'], '3rd Floor': ['2nd Floor', '2F'] },
   'the-lab': { '': ['1st Level', '1F'], 'Second Level': ['2nd Level', '2F'], Technical: ['Technical Level', 'Tech'] },
 };
-const renamed = (meta, i) => (meta === metaFor(app.viewMap) ? FLOOR_NAMES[app.viewMap]?.[i < 0 ? '' : floorsOf(meta)[i]?.name] : null);
-const floorName = (meta, i) => renamed(meta, i)?.[0] || (i < 0 ? groundName(meta) : floorsOf(meta)[i]?.name || 'Ground level');
+const renamed = (meta, i, b) => (meta === metaFor(app.viewMap) ? (b?.floorNames || FLOOR_NAMES[app.viewMap])?.[i < 0 ? '' : floorsOf(meta)[i]?.name] : null);
+const floorName = (meta, i, b) => renamed(meta, i, b)?.[0] || (i < 0 ? groundName(meta) : floorsOf(meta)[i]?.name || 'Ground level');
 const groundName = meta => (floorsOf(meta).some(l => /^2nd/i.test(l.name)) ? '1st Floor' : 'Ground level');
-function floorShort(meta, i) {
-  if (renamed(meta, i)) return renamed(meta, i)[1];
+function floorShort(meta, i, b) {
+  if (renamed(meta, i, b)) return renamed(meta, i, b)[1];
   if (i < 0) return floorsOf(meta).some(l => /^2nd/i.test(l.name)) ? '1F' : 'G';
   const n = floorsOf(meta)[i]?.name || '';
   const d = n.match(/^(\d+)/);
@@ -203,18 +203,23 @@ const FLOOR_FIXES = {
 // piece, as on Jindouz's community map). from: tarkov.dev outline names whose floors it takes;
 // box (game metres x0, z0, x1, z1) where one outline holds two buildings, from where tarkov.dev's floor
 // pictures draw each. A floor stays only where the traced drawing shows something inside the box.
+// floorNames: what players call each floor of that building, where tarkov.dev counts differently (Bryan,
+// Dec 15: Reserve's buildings had "no 1st floor plans": tarkov.dev's "2nd Floor" there is the ground floor
+// inside, and the map itself shows the roofs). whole: one picker in the map's corner for the whole map.
+const CHESS_FLOORS = { '': ['Roof (outside)', 'Roof'], '2nd Floor': ['1st Floor', '1F'], '3rd Floor': ['2nd Floor', '2F'], '4th Floor': ['3rd Floor', '3F'], '5th Floor': ['4th Floor', '4F'] };
 const BUILDING_PLAN = {
   reserve: [
-    { name: 'White King', from: ['white king'], box: [-81, -16, -22, 39] },
-    { name: 'White Bishop', from: ['white bishop'], box: [-91, -49, -48, -17] },
-    { name: 'Black Bishop', from: ['black bishop'], box: [-177, -38, -104, 5] },
-    { name: 'White Pawn', from: ['pawns'], box: [-132, 73, -78, 104] },
-    { name: 'Black Pawn', from: ['pawns'], box: [-180, 24, -149, 79] },
-    { name: 'White Knight', from: ['knights'], box: [64, -52, 98, -11] },
-    { name: 'Black Knight', from: ['knights'], box: [-2, -34, 31, 13] },
-    { name: 'Dome', from: ['dome', 'dome tunnels'] },
-    { name: 'Underground South', from: ['command bunkers', 'D2'], label: false },
-    { name: 'Underground North', from: ['storage bunker', 'bunker hermetic door bunkers', 'bunkers'], label: false, check: false },
+    { name: 'White King', from: ['white king'], box: [-81, -16, -22, 39], floorNames: CHESS_FLOORS },
+    { name: 'White Bishop', from: ['white bishop'], box: [-91, -49, -48, -17], floorNames: CHESS_FLOORS },
+    { name: 'Black Bishop', from: ['black bishop'], box: [-177, -38, -104, 5], floorNames: CHESS_FLOORS },
+    { name: 'White Pawn', from: ['pawns'], box: [-132, 73, -78, 104], floorNames: CHESS_FLOORS },
+    { name: 'Black Pawn', from: ['pawns'], box: [-180, 24, -149, 79], floorNames: CHESS_FLOORS },
+    { name: 'White Knight', from: ['knights'], box: [64, -52, 98, -11], floorNames: CHESS_FLOORS },
+    { name: 'Black Knight', from: ['knights'], box: [-2, -34, 31, 13], floorNames: CHESS_FLOORS },
+    { name: 'Dome', from: ['dome'], floorNames: CHESS_FLOORS },
+    // Every tunnel and bunker under the map in one view (Bryan, Dec 15: only some bunkers showed).
+    { name: 'Underground', from: ['storage bunker', 'command bunkers', 'D2', 'dome tunnels', 'bunker hermetic door bunkers', 'E1 bunkers', 'bunkers'],
+      label: false, check: false, whole: true, floorNames: { '': ['Surface', 'Surface'], Bunkers: ['Underground (all tunnels and bunkers)', 'UG'] } },
   ],
 };
 const shapeCentre = sh => { const o = Array.isArray(sh[0][0]) ? sh[0] : sh; return { x: o.reduce((t, q) => t + q[0], 0) / o.length, z: o.reduce((t, q) => t + q[1], 0) / o.length }; };
@@ -234,7 +239,7 @@ function plannedBuildings(meta, svgParts = []) {
     const box = p.box ? { x0: p.box[0], z0: p.box[1], x1: p.box[2], z1: p.box[3] } : bounds.map(b => b.r).reduce(joinBox);
     const floors = new Set(bounds.filter(b => overlapArea(b.r, box) > 0 && (p.check === false || tracedShows(ls[b.i].name, box))).map(b => b.i));
     const parts = svgParts.map((sp, i) => [sp, i]).filter(([sp]) => floors.has(sp.floor) && inBox({ x: (sp.box.x0 + sp.box.x1) / 2, z: (sp.box.z0 + sp.box.z1) / 2 }, box, 2)).map(([, i]) => i);
-    if (floors.size) out.push({ box, floors, names: [p.name], parts, outline: true, label: p.label !== false, under: p.label === false });
+    if (floors.size) out.push({ box, floors, names: [p.name], parts, outline: true, label: p.label !== false, under: p.label === false, whole: !!p.whole, floorNames: p.floorNames });
   }
   return out;
 }
@@ -346,7 +351,7 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
     used.add(key);
     const drawn = {};
     for (const i of g.parts) { const sp = svgParts[i]; if (sp) drawn[sp.floor] = (drawn[sp.floor] || 0) + boxArea(sp.box); }
-    return { key, name: g.names[0] || null, names: [...new Set(g.names)], box: g.box, floors, order: floorOrder(meta, floors), parts: g.parts, drawn, label: !!g.label, planned: g.label != null, under: !!g.under };
+    return { key, name: g.names[0] || null, names: [...new Set(g.names)], box: g.box, floors, order: floorOrder(meta, floors), parts: g.parts, drawn, label: !!g.label, planned: g.label != null, under: !!g.under, ...(g.whole ? { whole: true } : {}), floorNames: g.floorNames };
   });
   if (wide.size) { const floors = [...wide]; blds.push({ key: '*', whole: true, floors, order: floorOrder(meta, floors), parts: [] }); }
   for (const b of blds) {
@@ -359,7 +364,7 @@ function buildingAt(p) {
   if (!p) return null;
   const meta = metaFor(app.viewMap);
   const around = mapView.buildings.filter(b => !b.whole && inBox(p, b.box, 2));
-  return around.find(b => floorOf(meta, p, b.floors) >= 0) || around[0] || mapView.buildings.find(b => b.whole) || null;
+  return around.find(b => floorOf(meta, p, b.floors) >= 0) || mapView.buildings.find(b => b.whole && floorOf(meta, p, b.floors) >= 0) || around[0] || mapView.buildings.find(b => b.whole) || null;
 }
 function floorAt(meta, p) {
   const b = buildingAt(p);
@@ -672,7 +677,8 @@ const tracedFloorOf = (b, floor) => {
   if (!mine.length) return null;
   const inside = sh => whole || inBox(shapeCentre(sh), b.box, 4);
   const slabs = mine.flatMap(t => t.shapes.filter(inside));
-  return slabs.length || mine.some(t => !t.shapes.length && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)) ? { slabs, fills: mine.flatMap(t => (t.walls || []).filter(inside)) } : null;
+  const marks = mine.flatMap(t => (t.stairs || []).filter(([x, z]) => whole || inBox({ x, z }, b.box, 4)));
+  return slabs.length || mine.some(t => !t.shapes.length && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)) ? { slabs, fills: mine.flatMap(t => (t.walls || []).filter(inside)), marks } : null;
 };
 function drawHandFloors() {
   const map = mapView.map;
@@ -692,6 +698,8 @@ function drawHandFloors() {
     for (const w of f.fills || []) L.polygon(w.map(ll), { ...o, color: '#1c242c', weight: 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const t of f.tanks || []) L.polygon(ring(t), { ...o, stroke: false, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const st of f.stairs || []) L.polygon(ll(st), { ...o, color: '#1c242c', weight: 1, fillColor: '#f2d43b', fillOpacity: 1 }).addTo(g);
+    // Stairs found in the traced pictures, as on Labs (green up, red down).
+    for (const [x, z, k] of f.marks || []) L.marker([z, x], { pane: 'tf-hand', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="stair-ic ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
   }
   g.addTo(map);
   mapView.handLayer = g;
@@ -819,7 +827,7 @@ function applyFloorDim() {
 // One small column of floor buttons beside each building; the whole-map floors sit in the corner.
 function pickerHtml(meta, b) {
   const sel = mapView.floorSel.get(b.key);
-  return b.order.map(i => `<button type="button" data-bld="${esc(b.key)}" data-fl="${i}" class="${i === sel ? 'on' : ''}" title="${esc(floorName(meta, i))}">${esc(b.whole ? floorName(meta, i) : floorShort(meta, i))}</button>`).join('');
+  return b.order.map(i => `<button type="button" data-bld="${esc(b.key)}" data-fl="${i}" class="${i === sel ? 'on' : ''}" title="${esc(floorName(meta, i, b))}">${esc(b.whole ? floorName(meta, i, b) : floorShort(meta, i, b))}</button>`).join('');
 }
 function drawFloorPickers() {
   const map = mapView.map, meta = metaFor(app.viewMap);
@@ -878,7 +886,7 @@ function place(group, p, icon, popupHtml, opts = {}) {
       const { b, f } = floorAt(meta, p);
       if (!b) return popupHtml;
       const sel = mapView.floorSel.get(b.key);
-      return popupHtml + `<div class="muted popup-floor">${esc(floorName(meta, f))}${f !== sel ? ` · <a href="#" data-bld="${esc(b.key)}" data-floor="${f}">Show this floor</a>` : ''}</div>`;
+      return popupHtml + `<div class="muted popup-floor">${esc(floorName(meta, f, b))}${f !== sel ? ` · <a href="#" data-bld="${esc(b.key)}" data-floor="${f}">Show this floor</a>` : ''}</div>`;
     });
   }
   m.addTo(group);
@@ -1074,7 +1082,7 @@ function drawOverlays() {
     if (add === 90 || add === 270) add += 180;
     const deg = (p.yaw || 0) + add;
     const icon = L.divIcon({ className: 'me', html: `<svg width="28" height="28" viewBox="0 0 28 28" style="transform:rotate(${deg}deg)"><path d="M14 2 L24 24 L14 18 L4 24 Z" fill="#5be36b" stroke="#0b0c0d" stroke-width="2"/></svg>`, iconSize: [28, 28], iconAnchor: [14, 14] });
-    const me = L.marker(pos(p), { icon, zIndexOffset: 1000, title: 'You (last screenshot)' }).bindTooltip(`You, from screenshot at ${new Date(p.at).toLocaleTimeString()}${floorAt(meta, p).b ? `, ${floorName(meta, floorAt(meta, p).f)}` : ''}`);
+    const me = L.marker(pos(p), { icon, zIndexOffset: 1000, title: 'You (last screenshot)' }).bindTooltip(`You, from screenshot at ${new Date(p.at).toLocaleTimeString()}${floorAt(meta, p).b ? `, ${floorName(meta, floorAt(meta, p).f, floorAt(meta, p).b)}` : ''}`);
     me.addTo(map); mapView.layers.me = me;
   }
 
