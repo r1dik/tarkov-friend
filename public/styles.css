@@ -209,3 +209,6 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .hazard-ic b { background: #ff9f1c; color: #111; padding: 0 4px; border-radius: 2px; }
 .stair-ic .d { color: #e5302b; }
 .tf-rooms-small .leaflet-tf-rooms-pane .room-no:not(.area) { display: none; }
+.shop-name { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font: 700 9px/1 system-ui, sans-serif; color: #12301c; text-shadow: 0 0 2px #cfe8d4; }
+.shop-name.turned { transform: translate(-50%, -50%) rotate(-90deg); }
+.tf-rooms-small .leaflet-tf-rooms-pane .shop-name { display: none; }

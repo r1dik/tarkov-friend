@@ -681,7 +681,12 @@ const tracedFloorOf = (b, floor) => {
   const slabs = mine.flatMap(t => t.shapes.filter(inside));
   const marks = mine.flatMap(t => (t.stairs || []).filter(([x, z]) => whole || inBox({ x, z }, b.box, 4)));
   const flights = mine.flatMap(t => (t.flights || []).filter(([r]) => inside([r])));
-  return slabs.length || mine.some(t => !t.shapes.length && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)) ? { slabs, fills: mine.flatMap(t => (t.walls || []).filter(inside)), dark: mine.flatMap(t => (t.dark || []).filter(inside)), flights, marks, bare: mine.some(t => t.bare && t.shapes.some(inside)) } : null;
+  const shopNames = mine.flatMap(t => (t.shopNames || []).filter(([, x, z]) => whole || inBox({ x, z }, b.box, 4)));
+  return slabs.length || mine.some(t => !t.shapes.length && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)) ? {
+    slabs, fills: mine.flatMap(t => (t.walls || []).filter(inside)), dark: mine.flatMap(t => (t.dark || []).filter(inside)), flights, marks,
+    shops: mine.flatMap(t => (t.shops || []).filter(inside)), stores: mine.flatMap(t => (t.stores || []).filter(([, p]) => inside(p))), shopNames,
+    walkway: mine.some(t => t.walkway), bare: mine.some(t => t.bare && t.shapes.some(inside)),
+  } : null;
 };
 function drawHandFloors() {
   const map = mapView.map;
@@ -700,6 +705,10 @@ function drawHandFloors() {
     if (!f) continue;
     // bare: plans whose outer walls are drawn as walls, so their door gaps show (no outline around the floor).
     for (const sl of f.slabs || []) L.polygon(Array.isArray(sl[0][0]) ? sl.map(ll) : ll(sl), { ...o, stroke: !f.bare, color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
+    // Interchange's mall (Bryan, Dec 15): IDEA, Goshan and OLI filled in their colours, every shop a colour of
+    // its own apart from the walkway outside it.
+    for (const [c, p] of f.stores || []) L.polygon(p.map(ll), { ...o, stroke: false, fillColor: c, fillOpacity: 1 }).addTo(g);
+    for (const p of f.shops || []) L.polygon(p.map(ll), { ...o, stroke: false, fillColor: '#9fcfa8', fillOpacity: 1 }).addTo(g);
     // Rooms the community map shades dark (closed off, or open to another level).
     for (const d of f.dark || []) L.polygon(d.map(ll), { ...o, stroke: false, fillColor: '#4a535d', fillOpacity: 1 }).addTo(g);
     for (const w of f.walls || []) L.polyline(ll(w), { ...o, color: '#1c242c', weight: 3 }).addTo(g);
@@ -712,6 +721,9 @@ function drawHandFloors() {
       const cx = r.reduce((t, p) => t + p[0], 0) / r.length, cz = r.reduce((t, p) => t + p[1], 0) / r.length;
       L.marker([cz, cx], { pane: 'tf-hand', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="stair-ic ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
     }
+    // Shop names, shown once the shops are big enough on screen to read them.
+    if (f.shopNames?.length && !map.getPane('tf-rooms')) { const p = map.createPane('tf-rooms'); p.style.zIndex = 610; p.style.pointerEvents = 'none'; }
+    for (const [name, x, z, turned] of f.shopNames || []) L.marker([z, x], { pane: 'tf-rooms', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="shop-name${turned ? ' turned' : ''}">${esc(name)}</span>`, iconSize: [0, 0] }) }).addTo(g);
     // Stairs found in the traced pictures, as on Labs (green up, red down).
     for (const [x, z, k] of f.marks || []) L.marker([z, x], { pane: 'tf-hand', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="stair-ic ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
   }
@@ -1065,8 +1077,10 @@ function drawOverlays() {
   const stores = STORES[app.viewMap] || [];
   if (stores.length) {
     const sg = L.layerGroup();
+    // Above the app's own floor drawing, so the outlines stay on the mall's drawn floors.
+    if (!map.getPane('tf-stores')) map.createPane('tf-stores').style.zIndex = 460;
     for (const st of stores) {
-      const shape = L.polygon(st.outline.map(([x, z]) => [z, x]), { color: st.color, weight: 3, fillColor: st.color, fillOpacity: 0.1, interactive: false }).addTo(sg);
+      const shape = L.polygon(st.outline.map(([x, z]) => [z, x]), { pane: 'tf-stores', color: st.color, weight: 3, fillColor: st.color, fillOpacity: 0.1, interactive: false }).addTo(sg);
       mapView.storeShapes.push({ shape, p: st.at });
       place(sg, st.at, L.divIcon({ className: '', html: `<span class="store-name" style="--c:${st.color}">${esc(st.name)}</span>`, iconSize: [0, 0] }), null, { interactive: false });
     }
