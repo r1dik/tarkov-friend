@@ -22,6 +22,7 @@ const puppeteer = require('puppeteer-core');
     console.log(`${name}: ${blds.length} pickers: ${blds.map(b => b.key).join(' | ')}`);
     for (const b of blds) {
       await page.evaluate(b => {
+        if (!b.box) { mapView.map.fitBounds(mapView.bounds || mapView.map.getBounds(), { animate: false }); return; }  // a whole-map picker has no box
         const pad = 35, bb = L.latLngBounds([b.box.z0 - pad, b.box.x0 - pad], [b.box.z1 + pad, b.box.x1 + pad]);
         mapView.map.fitBounds(bb, { animate: false });
       }, b);
