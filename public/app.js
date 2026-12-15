@@ -517,8 +517,38 @@ function applyFloorDrawing() {
 }
 // The app's own drawing of a map tarkov.dev has only pictures for (drawn-maps.js): the ground floor,
 // faded under a building while another floor is picked, that floor on top, and the shown floors'
-// stairs (green up, red down) and doors (orange).
+// stairs (yellow up, orange down, see drawStair) and doors (orange).
 const STAIR_ICON = { up: '▲', down: '▼', both: '<span class="u">▲</span><span class="d">▼</span>' };
+// One look for every stair on every map (Bryan, Dec 15: "make them identical" in the style of the plans he
+// liked): the flight drawn yellow going up or orange going down, its steps as lines across it, and a dark
+// arrow in the middle. Stairs known only as a point get a flight of a set size.
+const STAIR_FILL = { up: '#f2d43b', down: '#e0892b', both: '#f2d43b' };
+function stairRing(x, z, half = 1.6) { return [[x - half, z - half], [x + half, z - half], [x + half, z + half], [x - half, z + half]]; }
+function drawStair(g, ring, k = 'up', pane, title) {
+  k = STAIR_FILL[k] ? k : 'up';
+  const ll = r => r.map(([x, z]) => [z, x]);
+  L.polygon(ll(ring), { pane, interactive: false, color: '#1c242c', weight: 1, fillColor: STAIR_FILL[k], fillOpacity: 1 }).addTo(g);
+  // Steps: lines across the flight's long side.
+  let best = null;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], len = Math.hypot(bx - ax, bz - az);
+    if (!best || len > best.len) best = { len, ux: (bx - ax) / len, uz: (bz - az) / len };
+  }
+  if (best && best.len > 0) {
+    const { ux, uz } = best, vx = -uz, vz = ux;
+    const us = ring.map(([x, z]) => x * ux + z * uz), vs = ring.map(([x, z]) => x * vx + z * vz);
+    const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+    const n = Math.max(3, Math.min(12, Math.round((u1 - u0) / 0.6)));
+    const lines = [];
+    for (let i = 1; i < n; i++) {
+      const u = u0 + (u1 - u0) * i / n;
+      lines.push([[u * ux + v0 * vx, u * uz + v0 * vz], [u * ux + v1 * vx, u * uz + v1 * vz]].map(([x, z]) => [z, x]));
+    }
+    L.polyline(lines, { pane, interactive: false, color: '#1c242c', weight: 1, opacity: 0.55 }).addTo(g);
+  }
+  const cx = ring.reduce((t, p) => t + p[0], 0) / ring.length, cz = ring.reduce((t, p) => t + p[1], 0) / ring.length;
+  L.marker([cz, cx], { pane, keyboard: false, interactive: !!title, title: title || '', icon: L.divIcon({ className: '', html: `<span class="stair-ar ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
+}
 function drawnFloorsShown() {
   const meta = metaFor(app.viewMap), ls = floorsOf(meta);
   const D = window.DRAWN_MAPS?.[app.viewMap];
@@ -545,7 +575,10 @@ function drawDrawnMap() {
   const ll = r => r.map(([x, z]) => [z, x]);
   const o = { pane: 'tf-drawn', interactive: false };
   const floor = f => {
-    for (const sh of f.slabs || []) L.polygon(sh.map(ll), { ...o, color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
+    // A light edge round the floor so its outer walls stand out from the dark around it, and rooms filled
+    // a warmer colour than the corridors (Bryan, Dec 15: Labs hard to read).
+    for (const sh of f.slabs || []) L.polygon(sh.map(ll), { ...o, color: '#d7dde2', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
+    for (const sh of f.rooms || []) L.polygon(sh.map(ll), { ...o, stroke: false, fillColor: '#b5a47a', fillOpacity: 1 }).addTo(g);
     for (const sh of f.walls || []) L.polygon(sh.map(ll), { ...o, color: '#1c242c', weight: 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
   };
   const shown = drawnFloorsShown();
@@ -553,7 +586,8 @@ function drawDrawnMap() {
   for (const s of shown) {
     if (s.name === 'ground') continue;
     const bounds = s.b.whole || coversMap(s.b) ? toBounds(meta.bounds).pad(0.5) : L.latLngBounds([s.b.box.z0 - 4, s.b.box.x0 - 4], [s.b.box.z1 + 4, s.b.box.x1 + 4]);
-    L.rectangle(bounds, { ...o, stroke: false, fillColor: '#0b0c0d', fillOpacity: VEIL }).addTo(g);
+    // A floor that covers the whole map (Labs) hides the one below almost fully, so only one floor reads.
+    L.rectangle(bounds, { ...o, stroke: false, fillColor: '#0b0c0d', fillOpacity: s.b.whole || coversMap(s.b) ? 0.94 : VEIL }).addTo(g);
     floor(D.floors[s.name]);
   }
   const top = { pane: 'tf-drawn-top', interactive: false };
@@ -563,7 +597,7 @@ function drawDrawnMap() {
     for (const [x1, z1, x2, z2] of D.doors?.[s.name] || []) if (inside(x1, z1)) L.polyline([[z1, x1], [z2, x2]], { ...top, color: '#ff9f1c', weight: 5, lineCap: 'butt' }).addTo(g);
     for (const [x, z, k] of D.stairs?.[s.name] || []) {
       if (!inside(x, z)) continue;
-      L.marker([z, x], { pane: 'tf-drawn-top', keyboard: false, title: words[k], icon: L.divIcon({ className: '', html: `<span class="stair-ic ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
+      drawStair(g, stairRing(x, z), k, 'tf-drawn-top', words[k]);
     }
   }
   // Labyrinth's trap chambers and alarm zone.
@@ -737,18 +771,14 @@ function drawHandFloors() {
     for (const w of f.walls || []) L.polyline(ll(w), { ...o, color: '#1c242c', weight: 3 }).addTo(g);
     for (const w of f.fills || []) L.polygon(w.map(ll), { ...o, color: '#1c242c', weight: 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const t of f.tanks || []) L.polygon(ring(t), { ...o, stroke: false, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
-    for (const st of f.stairs || []) L.polygon(ll(st), { ...o, color: '#1c242c', weight: 1, fillColor: '#f2d43b', fillOpacity: 1 }).addTo(g);
-    // Stair flights: yellow going up, orange going down, each with its arrow (Bryan, Dec 15).
-    for (const [r, k] of f.flights || []) {
-      L.polygon(ll(r), { ...o, color: '#1c242c', weight: 1, fillColor: k === 'up' ? '#f2d43b' : '#e0892b', fillOpacity: 1 }).addTo(g);
-      const cx = r.reduce((t, p) => t + p[0], 0) / r.length, cz = r.reduce((t, p) => t + p[1], 0) / r.length;
-      L.marker([cz, cx], { pane: 'tf-hand', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="stair-ic ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
-    }
+    for (const st of f.stairs || []) drawStair(g, st, 'up', 'tf-hand');
+    // Stair flights: yellow going up, orange going down, each with its steps and arrow (Bryan, Dec 15).
+    for (const [r, k] of f.flights || []) drawStair(g, r, k, 'tf-hand');
     // Shop names, shown once the shops are big enough on screen to read them.
     if (f.shopNames?.length && !map.getPane('tf-rooms')) { const p = map.createPane('tf-rooms'); p.style.zIndex = 610; p.style.pointerEvents = 'none'; }
     for (const [name, x, z, turned] of f.shopNames || []) L.marker([z, x], { pane: 'tf-rooms', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="shop-name${turned ? ' turned' : ''}">${esc(name)}</span>`, iconSize: [0, 0] }) }).addTo(g);
-    // Stairs found in the traced pictures, as on Labs (green up, red down).
-    for (const [x, z, k] of f.marks || []) L.marker([z, x], { pane: 'tf-hand', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="stair-ic ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
+    // Stairs found in the traced pictures, drawn like every other stair.
+    for (const [x, z, k] of f.marks || []) drawStair(g, stairRing(x, z), k, 'tf-hand');
   }
   g.addTo(map);
   mapView.handLayer = g;
@@ -866,7 +896,9 @@ function applyFloorDim() {
   for (const { m, p } of mapView.placed) {
     const off = offFloor(meta, p);
     // In the Underground view, markers above ground are hidden, not just faded.
-    let gone = false;
+    // On a map with one floor picker for everything (Labs), markers on other floors are hidden too, so the
+    // floor shown reads on its own (Bryan, Dec 15); a quest's click still switches to its floor.
+    let gone = off && ONE_PICKER.has(app.viewMap);
     if (ug) { const { b, f } = floorAt(meta, p); gone = !(b && b.key === ug.b.key && f === ug.sel); }
     m.setOpacity(gone ? 0 : off ? OFF_FLOOR : 1);
     m.getElement()?.classList.toggle('tf-gone', gone);
@@ -1126,7 +1158,7 @@ function drawOverlays() {
       if (pl.outline) L.polygon(ll(pl.outline), { color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 0.9, interactive: false }).addTo(pg);
       for (const w of pl.walls || []) L.polyline(ll(w), { color: pl.outline ? '#1c242c' : '#e5484d', weight: pl.outline ? 2 : 4, interactive: false }).addTo(pg);
       for (const r of pl.rooms || []) L.polygon(ll(r), { color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 0.9, interactive: false }).addTo(pg);
-      for (const st of pl.stairs || []) L.polygon(ll(st), { color: '#1c242c', weight: 1, fillColor: '#f2d43b', fillOpacity: 1, interactive: false }).addTo(pg);
+      for (const st of pl.stairs || []) drawStair(pg, st, 'up', 'overlayPane');
       place(pg, pl.at, L.divIcon({ className: '', html: `<span class="store-name place-name${pl.small ? ' small' : ''}" style="--c:${pl.outline ? '#8b929a' : '#e5484d'}">${esc(pl.name)}</span>`, iconSize: [0, 0] }), `<h4>${esc(pl.name)}</h4><p>${esc(pl.note || '')}</p>`);
     }
     pg.addTo(map); mapView.layers.places = pg;
