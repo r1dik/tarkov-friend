@@ -535,6 +535,12 @@ function drawHandFloors() {
 }
 // Places tarkov.dev's map leaves out, placed by hand from Bryan's screenshots (game metres, [x, z]).
 const HAND_PLACES = {
+  // Bryan: the outside area east of Gate 2 doesn't open into the hallway; it's a one-way entrance.
+  factory: [{
+    name: 'One-way', small: true, at: { x: 42.5, y: 0, z: -58.6 },
+    note: 'This way between the outside area and the hallway is one-way only. Drawn by hand, may need nudging.',
+    walls: [[[41.2, -55.4], [41.2, -62.0]]],
+  }],
   woods: [{
     name: 'Bunker', at: { x: -276, y: 0, z: -415 },
     note: 'Bunker built into the rock, east of the middle road. Its stairs go up into the rock on the east side. Placed by hand, may need nudging.',
@@ -799,10 +805,10 @@ function drawOverlays() {
     const pg = L.layerGroup();
     const ll = pts => pts.map(([x, z]) => [z, x]);
     for (const pl of places) {
-      L.polygon(ll(pl.outline), { color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 0.9, interactive: false }).addTo(pg);
-      for (const w of pl.walls || []) L.polyline(ll(w), { color: '#1c242c', weight: 2, interactive: false }).addTo(pg);
+      if (pl.outline) L.polygon(ll(pl.outline), { color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 0.9, interactive: false }).addTo(pg);
+      for (const w of pl.walls || []) L.polyline(ll(w), { color: pl.outline ? '#1c242c' : '#e5484d', weight: pl.outline ? 2 : 4, interactive: false }).addTo(pg);
       for (const st of pl.stairs || []) L.polygon(ll(st), { color: '#1c242c', weight: 1, fillColor: '#f2d43b', fillOpacity: 1, interactive: false }).addTo(pg);
-      place(pg, pl.at, L.divIcon({ className: '', html: `<span class="store-name place-name" style="--c:#8b929a">${esc(pl.name)}</span>`, iconSize: [0, 0] }), `<h4>${esc(pl.name)}</h4><p>${esc(pl.note || '')}</p>`);
+      place(pg, pl.at, L.divIcon({ className: '', html: `<span class="store-name place-name${pl.small ? ' small' : ''}" style="--c:${pl.outline ? '#8b929a' : '#e5484d'}">${esc(pl.name)}</span>`, iconSize: [0, 0] }), `<h4>${esc(pl.name)}</h4><p>${esc(pl.note || '')}</p>`);
     }
     pg.addTo(map); mapView.layers.places = pg;
   }

@@ -243,10 +243,7 @@ const puppeteer = require('puppeteer-core');
   await new Promise(r => setTimeout(r, 800));
   const places = await page.$$eval('#map .place-name', e => e.map(x => x.textContent));
   if (!places.includes('Bunker')) errors.push('Woods shows no Bunker');
-  await gridOn(-330, -220, -470, -360, 5, 25);
-  await snap('WOODSBUNKER', -450, -320, -380, -230);
-  await page.evaluate(() => window._grid?.remove());
-  await snap('WOODSBUNKER2', -520, -390, -310, -160);
+  await snap('WOODSBUNKER', -460, -340, -370, -210);
   // Customs: the oilrig & panda building's hand-drawn floors in the Drawing style.
   await page.select('#map-select', 'customs');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
@@ -262,11 +259,7 @@ const puppeteer = require('puppeteer-core');
       const n = f < 0 ? 'G' : orb.floors[f].replace(/\D/g, '') || f;
       console.log(`Oilrig hand floor ${n}: ${parts} shapes`);
       if (!parts) errors.push(`the oilrig & panda building has no hand drawing on floor ${n}`);
-      await gridOn(236, 296, -90, 10, 2, 10);
-      await snap(`ORH_${n}`, -86, 238, 6, 294);
     }
-    await page.evaluate(() => window._grid?.remove());
-    await snap('ORH_AREA', -160, 160, 80, 370);
   }
   // Factory: no Gate 2 extract, and a look at the east side under a grid.
   await page.select('#map-select', 'factory');
@@ -285,15 +278,47 @@ const puppeteer = require('puppeteer-core');
   console.log('MAP_FACTORYALL_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   if (g2) {
     const gx = Math.round(g2.x / 10) * 10, gz = Math.round(g2.z / 10) * 10;
-    for (const style of ['svg', 'tile']) {
-      await page.select('#map-style', style);
-      await new Promise(r => setTimeout(r, 1500));
-      await gridOn(gx - 60, gx + 60, gz - 60, gz + 60, 2, 10);
-      await snap(`FG2_${style}`, gz - 35, gx - 35, gz + 35, gx + 35);
-    }
-    await page.select('#map-style', 'svg');
+    await snap('FG2_svg', gz - 35, gx - 35, gz + 35, gx + 35);
     await page.evaluate(() => window._grid?.remove());
   }
+  // Lab: Customs dorms under a grid, on every floor, in both styles.
+  await page.select('#map-select', 'customs');
+  for (const style of ['svg', 'tile']) {
+    if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', style);
+    await page.waitForFunction(() => mapView.svgEls || mapView.ghostSvg, { timeout: 20000 }).catch(() => {});
+    await new Promise(r => setTimeout(r, 1500));
+    const dorms = await page.evaluate(() => mapView.buildings.filter(b => b.names.some(n => /dorm/i.test(n))).map(b => ({ key: b.key, names: b.names, box: b.box, order: b.order, floors: floorsOf(metaFor('customs')).map(l => l.name) })));
+    console.log(`Dorms ${style}: ${JSON.stringify(dorms)}`);
+    for (const d of dorms) {
+      const { x0, x1, z0, z1 } = d.box;
+      const X0 = Math.floor(x0 / 10) * 10 - 10, X1 = Math.ceil(x1 / 10) * 10 + 10, Z0 = Math.floor(z0 / 10) * 10 - 10, Z1 = Math.ceil(z1 / 10) * 10 + 10;
+      for (const f of [-1, ...d.order.filter(f => f >= 0)]) {
+        await page.evaluate((k, f) => setBuildingFloor(k, f), d.key, f);
+        await gridOn(X0, X1, Z0, Z1, 2, 10);
+        const n = f < 0 ? 'G' : d.floors[f].replace(/\D/g, '') || f;
+        const tag = d.names.join('_').replace(/[^a-z0-9]+/gi, '').slice(0, 12);
+        await snap(`DORM_${tag}_${style}_${n}`, Z0, X0, Z1, X1);
+      }
+    }
+    await page.evaluate(() => window._grid?.remove());
+  }
+  // Lab: how Interchange's drawing paints escalators.
+  await page.select('#map-select', 'interchange');
+  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 1500));
+  console.log('Interchange fills: ' + await page.evaluate(() => {
+    const c = {};
+    for (const e of mapView.svgInner.querySelectorAll('path,rect,polygon,polyline,circle,ellipse,use')) {
+      const f = (e.getAttribute('fill') || e.style.fill || getComputedStyle(e).fill || '') + '|' + (e.closest('g[id]')?.id || '');
+      (c[f] = c[f] || { n: 0, ex: e.outerHTML.slice(0, 160) }).n++;
+    }
+    return JSON.stringify(Object.entries(c).sort((a, b) => b[1].n - a[1].n).slice(0, 40));
+  }));
+  console.log('Interchange defs: ' + await page.evaluate(() => [...(mapView.svgInner.ownerSVGElement || mapView.svgInner).querySelectorAll('defs > *')].map(d => `${d.nodeName}#${d.id}`).join(', ').slice(0, 2000)));
+  await snap('ICESC', -120, -110, -40, -10);
+  await page.evaluate(() => { const b = mapView.buildings.find(b => b.whole) || mapView.buildings[0]; if (b) setBuildingFloor(b.key, b.order.find(f => f >= 0)); });
+  await snap('ICESC2', -120, -110, -40, -10);
   // Clicking a quest switches its building to the quest's floor.
   await page.select('#map-select', 'shoreline');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
