@@ -182,11 +182,49 @@ function floorOrder(meta, floors) {
 //     its picker; its markers count as ground level. So do places on the map's FLOOR_FIXES list.
 //     In the Drawing style, a floor with no drawing for that building shows its picture instead.
 //  4. Buildings less than 12 m apart with the same floors share one picker.
-const GAP = 20, NEAR = 12, SPLIT_GAP = 8, FLOOR_MIN_AREA = 20;
+const GAP = 20, NEAR = 12, SPLIT_GAP = 8, FLOOR_MIN_AREA = 20, HUGE = 160;
 // Places whose floors tarkov.dev outlines but that have no real upstairs or downstairs (Bryan, Dec 15).
 // Extracts tarkov.dev lists that aren't extracts in the game (Bryan, Dec 15: Factory's Gate 2 is only a door).
 const EXTRACT_FIXES = { factory: { drop: ['gate 2'] } };
 const FLOOR_FIXES = { customs: { drop: ['zb-1012', 'chemical warehouse sniper scav', 'old gas'] } };
+// Buildings set by hand, each with its own picker and name on the map (Bryan, Dec 15: Reserve by chess
+// piece, as on Jindouz's community map). from: tarkov.dev outline names whose floors it takes;
+// box (game metres x0, z0, x1, z1) where one outline holds two buildings, from where tarkov.dev's floor
+// pictures draw each. A floor stays only where the traced drawing shows something inside the box.
+const BUILDING_PLAN = {
+  reserve: [
+    { name: 'White King', from: ['white king'], box: [-81, -16, -22, 39] },
+    { name: 'White Bishop', from: ['white bishop'], box: [-91, -49, -48, -17] },
+    { name: 'Black Bishop', from: ['black bishop'], box: [-177, -38, -104, 5] },
+    { name: 'White Pawn', from: ['pawns'], box: [-132, 73, -78, 104] },
+    { name: 'Black Pawn', from: ['pawns'], box: [-180, 24, -149, 79] },
+    { name: 'White Knight', from: ['knights'], box: [64, -52, 98, -11] },
+    { name: 'Black Knight', from: ['knights'], box: [-2, -34, 31, 13] },
+    { name: 'Dome', from: ['dome', 'dome tunnels'] },
+    { name: 'Underground South', from: ['command bunkers', 'D2'], label: false },
+    { name: 'Underground North', from: ['storage bunker', 'bunker hermetic door bunkers', 'bunkers'], label: false },
+  ],
+};
+const shapeCentre = sh => { const o = Array.isArray(sh[0][0]) ? sh[0] : sh; return { x: o.reduce((t, q) => t + q[0], 0) / o.length, z: o.reduce((t, q) => t + q[1], 0) / o.length }; };
+const ringArea = o => Math.abs(o.reduce((t, q, i) => { const r = o[(i + 1) % o.length]; return t + q[0] * r[1] - r[0] * q[1]; }, 0) / 2);
+// Whether a traced floor draws anything inside a box (true when that floor was never traced).
+function tracedShows(floor, box) {
+  const list = (window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.floor === floor);
+  if (!list.length) return true;
+  return list.flatMap(t => t.shapes).filter(sh => inBox(shapeCentre(sh), box, 4)).reduce((t, sh) => t + ringArea(sh[0]), 0) >= FLOOR_MIN_AREA;
+}
+function plannedBuildings(meta) {
+  const ls = floorsOf(meta), out = [];
+  for (const p of BUILDING_PLAN[app.viewMap] || []) {
+    const bounds = [];
+    ls.forEach((l, i) => { for (const e of l.extents || []) for (const b of e.bounds || []) if (p.from.includes(b[2])) bounds.push({ i, r: rectOf(b) }); });
+    if (!bounds.length) continue;
+    const box = p.box ? { x0: p.box[0], z0: p.box[1], x1: p.box[2], z1: p.box[3] } : bounds.map(b => b.r).reduce(joinBox);
+    const floors = new Set(bounds.filter(b => overlapArea(b.r, box) > 0 && tracedShows(ls[b.i].name, box)).map(b => b.i));
+    if (floors.size) out.push({ box, floors, names: [p.name], parts: [], outline: true, label: p.label !== false });
+  }
+  return out;
+}
 const boxArea = b => Math.max(0, b.x1 - b.x0) * Math.max(0, b.z1 - b.z0);
 const overlapArea = (a, b) => boxArea({ x0: Math.max(a.x0, b.x0), x1: Math.min(a.x1, b.x1), z0: Math.max(a.z0, b.z0), z1: Math.min(a.z1, b.z1) });
 const mostlyOver = (a, b) => { const small = Math.min(boxArea(a), boxArea(b)); return small > 0 && overlapArea(a, b) >= 0.3 * small; };
@@ -194,6 +232,7 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   const ls = floorsOf(meta);
   const free = freeSvgFloorsOf(meta);
   const wide = new Set();
+  const planned = new Set((BUILDING_PLAN[app.viewMap] || []).flatMap(p => p.from));
   const drawnFloors = new Set(svgParts.map(s => s.floor));
   const mk = (box, floor, name, part) => ({ box: { ...box }, floors: new Set([floor]), names: name ? [name] : [], parts: part != null ? [part] : [], outline: part == null });
   const join = (a, g) => { a.box = joinBox(a.box, g.box); g.floors.forEach(f => a.floors.add(f)); a.names.push(...g.names); a.parts.push(...g.parts); a.outline = a.outline && g.outline; };
@@ -211,7 +250,7 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   const outlines = [];
   ls.forEach((l, i) => {
     for (const e of l.extents || []) {
-      if (e.bounds?.length) for (const b of e.bounds) outlines.push(mk(rectOf(b), i, typeof b[2] === 'string' ? b[2] : null));
+      if (e.bounds?.length) { for (const b of e.bounds) if (!planned.has(b[2])) outlines.push(mk(rectOf(b), i, typeof b[2] === 'string' ? b[2] : null)); }
       else if (!drawnFloors.has(i) && !svgPending.has(i)) wide.add(i);
     }
   });
@@ -228,7 +267,9 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   });
   // 2b. One outline around several separate drawn buildings splits into them; scraps join the nearest.
   groups = groups.flatMap(g => {
-    if (!g.outline || g.parts.length < 2) return [g];
+    // Free-floor groups split too when they sprawl (Streets' blocks chained into one, Bryan Dec 15).
+    const huge = g.box.x1 - g.box.x0 > HUGE || g.box.z1 - g.box.z0 > HUGE;
+    if (!(g.outline || huge) || g.parts.length < 2) return [g];
     const idx = g.parts;
     const root = idx.map((_, k) => k);
     const find = k => (root[k] === k ? k : (root[k] = find(root[k])));
@@ -268,6 +309,7 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   // 4. Neighbours with the same floors share a picker.
   const sameFloors = (a, b) => a.floors.size === b.floors.size && [...a.floors].every(f => b.floors.has(f));
   groups = settle(groups, (a, b) => sameFloors(a, b) && boxesNear(a.box, b.box, NEAR));
+  groups = [...plannedBuildings(meta), ...groups];
   mapView.droppedBuildings = dropped;
   // Every building gets its own key, even when two share a name, so each picker changes only its own.
   const used = new Set();
@@ -279,7 +321,7 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
     used.add(key);
     const drawn = {};
     for (const i of g.parts) { const sp = svgParts[i]; if (sp) drawn[sp.floor] = (drawn[sp.floor] || 0) + boxArea(sp.box); }
-    return { key, name: g.names[0] || null, names: [...new Set(g.names)], box: g.box, floors, order: floorOrder(meta, floors), parts: g.parts, drawn };
+    return { key, name: g.names[0] || null, names: [...new Set(g.names)], box: g.box, floors, order: floorOrder(meta, floors), parts: g.parts, drawn, label: !!g.label, planned: g.label != null };
   });
   if (wide.size) { const floors = [...wide]; blds.push({ key: '*', whole: true, floors, order: floorOrder(meta, floors), parts: [] }); }
   for (const b of blds) {
@@ -526,12 +568,16 @@ const handFloorOf = (b, sel) => {
   return tracedFloorOf(b, floorsOf(meta)[sel]?.name);
 };
 // Floors tarkov.dev has only pictures for, traced into flat shapes (tools/trace-floors.js) so the Drawing
-// style stays drawn (Bryan, Dec 15). A traced floor belongs to the building around its box's centre.
+// style stays drawn (Bryan, Dec 15).
 const tracedFloorOf = (b, floor) => {
   const list = (window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.floor === floor);
   const whole = b.whole || coversMap(b);
-  const mine = list.filter(t => (t.whole ? whole : !whole && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)));
-  return mine.length ? { slabs: mine.flatMap(t => t.shapes), fills: mine.flatMap(t => t.walls || []) } : null;
+  // Shapes go to the building around their centre, so one traced picture can serve several buildings.
+  const mine = list.filter(t => (t.whole ? whole : !whole));
+  if (!mine.length) return null;
+  const inside = sh => whole || inBox(shapeCentre(sh), b.box, 4);
+  const slabs = mine.flatMap(t => t.shapes.filter(inside));
+  return slabs.length || mine.some(t => !t.shapes.length && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)) ? { slabs, fills: mine.flatMap(t => (t.walls || []).filter(inside)) } : null;
 };
 function drawHandFloors() {
   const map = mapView.map;
@@ -688,7 +734,8 @@ function drawFloorPickers() {
       mapView.wholePicker = c.addTo(map);
       continue;
     }
-    const icon = L.divIcon({ className: 'fp-pin', html: `<div class="fp" data-for="${esc(b.key)}">${pickerHtml(meta, b)}</div>`, iconSize: [0, 0] });
+    const icon = L.divIcon({ className: 'fp-pin', html: `<div class="fp" data-for="${esc(b.key)}"${b.planned ? ` title="${esc(b.name)}"` : ''}>${pickerHtml(meta, b)}</div>`, iconSize: [0, 0] });
+    if (b.label) L.marker([(b.box.z0 + b.box.z1) / 2, (b.box.x0 + b.box.x1) / 2], { icon: L.divIcon({ className: '', html: `<span class="store-name place-name small bld-name" style="--c:#8b929a">${esc(b.name)}</span>`, iconSize: [0, 0] }), interactive: false, keyboard: false, zIndexOffset: 1500 }).addTo(g);
     const m = L.marker([0, 0], { icon, zIndexOffset: 2000, keyboard: false });
     m.tfBuilding = b;
     m.addTo(g);

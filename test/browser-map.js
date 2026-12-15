@@ -299,9 +299,32 @@ const puppeteer = require('puppeteer-core');
       await page.evaluate(() => { const b = mapView.buildings.find(x => x.names.includes('boiler')); const ls = floorsOf(metaFor('customs')); if (b) setBuildingFloor(b.key, b.floors.find(f => /under/i.test(ls[f].name))); });
       await snap('BOILERUG', -80, 70, -20, 140);
     } else {
-      await page.evaluate(() => { const b = mapView.buildings.find(x => x.names.includes('pawns')); const ls = floorsOf(metaFor('reserve')); if (b) setBuildingFloor(b.key, b.floors.find(f => /bunker/i.test(ls[f].name))); });
+      const rb = await page.evaluate(() => { const ls = floorsOf(metaFor('reserve')); return mapView.buildings.map(b => `${b.key}${b.label ? ' (labelled)' : ''}: ${b.order.map(i => floorShort(metaFor('reserve'), i)).join('/')}`); });
+      console.log('Reserve buildings: ' + rb.join(' | '));
+      for (const n of ['White King', 'White Bishop', 'Black Bishop', 'White Pawn', 'Black Pawn', 'White Knight', 'Black Knight', 'Dome', 'Underground South', 'Underground North']) if (!rb.some(r => r.startsWith(n + ' ') || r.startsWith(n + ':'))) errors.push(`Reserve has no ${n} picker`);
+      await page.evaluate(() => { const b = mapView.buildings.find(x => x.key === 'Underground South'); const ls = floorsOf(metaFor('reserve')); if (b) setBuildingFloor(b.key, b.floors.find(f => /bunker/i.test(ls[f].name))); });
       await snap('RESTUNNELS', -60, -190, 140, -10);
+      await page.evaluate(() => { for (const b of mapView.buildings) setBuildingFloor(b.key, -1); for (const k of ['White King', 'White Bishop', 'Black Bishop', 'White Pawn', 'Black Pawn', 'White Knight', 'Black Knight']) { const b = mapView.buildings.find(x => x.key === k); if (b) setBuildingFloor(b.key, b.order[b.order.length > 2 ? 1 : 0]); } });
+      await snap('RESCHESS', -60, -190, 110, 105);
     }
+  }
+  // Streets: every block its own picker (Bryan, Dec 15). Picture the blocks by Stylobate and Pinewood.
+  await page.select('#map-select', 'streets-of-tarkov');
+  await page.select('#map-style', 'svg');
+  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 1500));
+  const st = await page.evaluate(() => {
+    const m = apiMapFor('streets-of-tarkov');
+    const big = mapView.buildings.filter(b => !b.whole && (b.box.x1 - b.box.x0 > 160 || b.box.z1 - b.box.z0 > 160)).map(b => b.key);
+    const at = re => (m.extracts || []).find(e => re.test(e.name))?.position;
+    return { count: mapView.buildings.length, big, stylobate: at(/stylobate/i), pinewood: at(/pinewood/i) };
+  });
+  console.log('Streets pickers: ' + JSON.stringify(st));
+  if (st.big.length) errors.push(`Streets still has pickers over 160 m wide: ${st.big.join(', ')}`);
+  for (const [label, p] of [['STYLOBATE', st.stylobate], ['PINEWOOD', st.pinewood]]) {
+    if (!p) continue;
+    await page.evaluate(p => { const b = buildingAt(p); if (b) setBuildingFloor(b.key, b.floors.find(f => /^2nd/.test(floorsOf(metaFor(app.viewMap))[f].name)) ?? b.floors[0]); }, p);
+    await snap(label, p.z - 70, p.x - 90, p.z + 70, p.x + 90);
   }
   // Night Factory is shown as Factory, with Tagilla's night chance on his marker.
   const opts = await page.$$eval('#map-select option', o => o.map(x => x.value));
