@@ -25,7 +25,7 @@ jobs:
           node server.js --no-open &
           sleep 5
           if [ "${{ inputs.capture }}" = yes ]; then
-            TRACE_MAPS="${{ inputs.maps }}" node tools/capture-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" captures
+            CAPTURE_LOG=1 TRACE_MAPS="${{ inputs.maps }}" node tools/capture-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" captures
           else
             TRACE_MAPS="${{ inputs.maps }}" node tools/trace-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" traced.json
           fi

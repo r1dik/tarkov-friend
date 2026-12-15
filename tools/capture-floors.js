@@ -100,6 +100,8 @@ const WIN = [60, 40];    // metres per screenshot (along z, along x)
       const data = await page.evaluate(() => window._out.toDataURL('image/png').split(',')[1]);
       const file = `${f.map}--${f.floor.replace(/[^a-z0-9]+/gi, '_')}.png`;
       fs.writeFileSync(path.join(outDir, file), Buffer.from(data, 'base64'));
+      // Artifacts may be out of reach, so the picture also goes to the log in pieces.
+      if (process.env.CAPTURE_LOG) for (let i = 0, n = 0; i < data.length; i += 900000, n++) console.log(`CAP ${file} ${n} ${data.slice(i, i + 900000)}`);
       index.push({ file, map: f.map, floor: f.floor, K, x0: f.box.x0, z0: f.box.z0, x1: f.box.x1, z1: f.box.z1, width: W, height: H });
       console.log(`Captured ${f.map} ${f.floor}: ${shots} shots, ${W}x${H}`);
       await page.evaluate(() => { window._trace?.remove(); mapView.map.getContainer().classList.remove('tf-tracing'); });
