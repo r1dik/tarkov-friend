@@ -53,7 +53,7 @@ async function loadModeData() {
   fillMapSelect();
   fillQuestFilters();
   renderQuests();
-  if (!app.viewMap) app.viewMap = localStorage.getItem('tf-map') || 'customs';
+  if (!app.viewMap) app.viewMap = viewOf(localStorage.getItem('tf-map') || 'customs');
   showMap(app.viewMap);
 }
 
@@ -85,12 +85,17 @@ function metaFor(normalizedName) {
   return g?.maps?.find(m => m.projection === 'interactive') || null;
 }
 function apiMapFor(normalizedName) { return app.maps.find(m => m.normalizedName === normalizedName); }
+// Maps shown as another map (Bryan, Dec 15: Night Factory is Factory, with Tagilla's night chance on his marker).
+const SAME_MAP = { 'night-factory': 'factory' };
+const viewOf = n => SAME_MAP[n] || n;
+// The map itself plus the maps shown as it.
+const mapsOf = n => [apiMapFor(n), ...Object.keys(SAME_MAP).filter(k => SAME_MAP[k] === n).map(apiMapFor)].filter(Boolean);
 function mapName(n) { return apiMapFor(n)?.name; }
 
 function fillMapSelect() {
   const sel = $('#map-select');
   // Ground Zero's tutorial isn't a map he plays (Bryan, Dec 15).
-  const usable = app.maps.filter(m => metaFor(m.normalizedName) && !/tutorial/i.test(m.normalizedName)).sort((a, b) => a.name.localeCompare(b.name));
+  const usable = app.maps.filter(m => metaFor(m.normalizedName) && !/tutorial/i.test(m.normalizedName) && !SAME_MAP[m.normalizedName]).sort((a, b) => a.name.localeCompare(b.name));
   sel.innerHTML = usable.map(m => `<option value="${esc(m.normalizedName)}">${esc(m.name)}</option>`).join('');
   sel.value = app.viewMap || '';
 }
@@ -144,9 +149,14 @@ function floorOf(meta, p, among) {
   }
   return -1;
 }
-const floorName = (meta, i) => (i < 0 ? groundName(meta) : floorsOf(meta)[i]?.name || 'Ground level');
+// Floors named the way players name them where tarkov.dev counts differently (Bryan's community maps,
+// Dec 15): Interchange's ground level is the parking garage, and the mall's floors above it are 1F and 2F.
+const FLOOR_NAMES = { interchange: { '': ['Parking', 'P'], '2nd Floor': ['1st Floor', '1F'], '3rd Floor': ['2nd Floor', '2F'] } };
+const renamed = (meta, i) => (meta === metaFor(app.viewMap) ? FLOOR_NAMES[app.viewMap]?.[i < 0 ? '' : floorsOf(meta)[i]?.name] : null);
+const floorName = (meta, i) => renamed(meta, i)?.[0] || (i < 0 ? groundName(meta) : floorsOf(meta)[i]?.name || 'Ground level');
 const groundName = meta => (floorsOf(meta).some(l => /^2nd/i.test(l.name)) ? '1st Floor' : 'Ground level');
 function floorShort(meta, i) {
+  if (renamed(meta, i)) return renamed(meta, i)[1];
   if (i < 0) return floorsOf(meta).some(l => /^2nd/i.test(l.name)) ? '1F' : 'G';
   const n = floorsOf(meta)[i]?.name || '';
   const d = n.match(/^(\d+)/);
@@ -728,6 +738,7 @@ function place(group, p, icon, popupHtml, opts = {}) {
 }
 
 async function showMap(normalizedName, force = false) {
+  normalizedName = viewOf(normalizedName);
   if (!normalizedName) return;
   const meta = metaFor(normalizedName);
   if (!meta) return;
@@ -812,9 +823,9 @@ function colorFor(id) { let h = 0; for (const ch of String(id)) h = (h * 31 + ch
 
 // All objective markers for one map: [{ task, obj, latlng, kind }]
 function objectivePoints(mapNorm, tasks) {
-  const map = apiMapFor(mapNorm);
-  if (!map) return [];
-  const onMap = m => m && (m.id === map.id || m.normalizedName === mapNorm);
+  const maps = mapsOf(mapNorm);
+  if (!maps.length) return [];
+  const onMap = m => m && maps.some(x => m.id === x.id || m.normalizedName === x.normalizedName);
   const out = [];
   for (const t of tasks) {
     for (const obj of t.objectives || []) {
@@ -905,7 +916,7 @@ function drawOverlays() {
 
   // Me
   const p = app.state.position;
-  if ($('#layer-me').checked && p && (!p.map || p.map === app.viewMap)) {
+  if ($('#layer-me').checked && p && (!p.map || viewOf(p.map) === app.viewMap)) {
     let add = meta?.coordinateRotation || 0;
     if (add === 90 || add === 270) add += 180;
     const deg = (p.yaw || 0) + add;
@@ -972,14 +983,17 @@ function drawBosses(map, entries, layerKey) {
   const spots = [];
   for (const list of byBoss.values()) {
     const b = list[0];
-    const chance = 1 - list.reduce((a, e) => a * (1 - Math.min(1, e.chance)), 1);
+    // Night Factory's entries count as that boss's night chance (Bryan, Dec 15).
+    const odds = l => (l.length ? 1 - l.reduce((a, e) => a * (1 - Math.min(1, e.chance)), 1) : null);
+    const day = odds(list.filter(e => !e.night)), night = odds(list.filter(e => e.night));
+    const chance = day ?? night;
     const escorts = list.flatMap(e => e.escorts).filter((x, i, a) => a.findIndex(y => y.name === x.name) === i);
     const items = [];
     for (const e of list) for (const loc of e.locations) for (const p of loc.positions) items.push({ p, zone: loc.name, chance: loc.chance });
     for (const a of areasOf(items, 120, 60)) {
       const zones = new Map();
       for (const it of a.items) zones.set(it.zone, Math.max(zones.get(it.zone) || 0, it.chance));
-      spots.push({ p: a.p, boss: b, chance, escorts, zones });
+      spots.push({ p: a.p, boss: b, chance, day, night, escorts, zones });
     }
   }
   // Different bosses that share an area become one marker.
@@ -990,7 +1004,9 @@ function drawBosses(map, entries, layerKey) {
     const popup = here.map(s => {
       const zones = [...s.zones].map(([n, c]) => `${esc(n)} (${pct(c)} of the time when ${esc(s.boss.name)} spawns)`).join('<br>');
       const guards = s.escorts.length ? `<p>Guards: ${s.escorts.map(x => `${x.min === x.max ? x.min : `${x.min} to ${x.max}`} ${esc(x.name)}`).join(', ')}</p>` : '';
-      return `<h4>${esc(s.boss.name)}</h4><p>Spawns in ${pct(s.chance)} of raids${layerKey === 'cultists' ? ', at night only' : ''}.</p><p class="muted">${zones}</p>${guards}`;
+      const when = s.night == null ? `Spawns in ${pct(s.chance)} of raids${layerKey === 'cultists' ? ', at night only' : ''}.`
+        : s.day == null ? `Spawns in ${pct(s.night)} of night raids only.` : `Spawns in ${pct(s.day)} of day raids and ${pct(s.night)} of night raids.`;
+      return `<h4>${esc(s.boss.name)}</h4><p>${when}</p><p class="muted">${zones}</p>${guards}`;
     }).join('');
     place(g, a.p, icon, popup, { title: here.map(s => `${s.boss.name} ${pct(s.chance)}`).join(', '), zIndexOffset: 400 });
   }
@@ -1001,8 +1017,9 @@ function drawBosses(map, entries, layerKey) {
 function drawMapExtras(map, apiMap, tasks) {
   if (!apiMap) return;
   // Bosses and cultists: one marker per area. Cultists only come out at night, so they have their own box.
-  if ($('#layer-bosses').checked) drawBosses(map, (apiMap.bosses || []).filter(b => !isCultist(b)), 'bosses');
-  if ($('#layer-cultists').checked) drawBosses(map, (apiMap.bosses || []).filter(isCultist), 'cultists');
+  const bosses = [...(apiMap.bosses || []), ...mapsOf(app.viewMap).slice(1).flatMap(m => (m.bosses || []).map(b => ({ ...b, night: true })))];
+  if ($('#layer-bosses').checked) drawBosses(map, bosses.filter(b => !isCultist(b)), 'bosses');
+  if ($('#layer-cultists').checked) drawBosses(map, bosses.filter(isCultist), 'cultists');
   // Locked doors: quest keys always show with the quests; the rest when "Locked doors" is ticked.
   const needed = questKeys();
   const showDoors = $('#layer-doors').checked, showQuests = $('#layer-quests').checked;
@@ -1074,10 +1091,10 @@ function renderMapQuestList(tasks, pts) {
   const byTask = new Map();
   for (const pt of pts) byTask.set(pt.task.id, pt.task);
   // Also list active quests that name this map but have no fixed spot (kill X on Customs, etc.).
-  const apiMap = apiMapFor(app.viewMap);
+  const ids = new Set(mapsOf(app.viewMap).map(m => m.id));
   for (const t of tasks) {
     if (byTask.has(t.id)) continue;
-    const mentions = t.map?.id === apiMap?.id || (t.objectives || []).some(o => (o.maps || []).some(m => m.id === apiMap?.id));
+    const mentions = ids.has(t.map?.id) || (t.objectives || []).some(o => (o.maps || []).some(m => ids.has(m.id)));
     if (mentions && taskStatus(t.id) === 'active') byTask.set(t.id, t);
   }
   const list = $('#map-quest-list');
@@ -1331,10 +1348,10 @@ function connectEvents() {
     if (typeof renderCaptureHint === 'function') renderCaptureHint();
     if (typeof renderStashHint === 'function') renderStashHint();
     if (typeof lootHotkeyHint === 'function') lootHotkeyHint();
-    if (app.settings.followRaidMap && app.state.currentMap && app.state.currentMap !== prev.currentMap && app.state.currentMap !== app.viewMap) showMap(app.state.currentMap);
+    if (app.settings.followRaidMap && app.state.currentMap && app.state.currentMap !== prev.currentMap && viewOf(app.state.currentMap) !== app.viewMap) showMap(app.state.currentMap);
     const p = app.state.position;
     if (p && JSON.stringify(p) !== JSON.stringify(prev.position)) {
-      if (app.settings.followRaidMap && p.map && p.map !== app.viewMap) showMap(p.map); else drawOverlays();
+      if (app.settings.followRaidMap && p.map && viewOf(p.map) !== app.viewMap) showMap(p.map); else drawOverlays();
       if (mapView.layers.me) mapView.map.panTo(mapView.layers.me.getLatLng());
       $('#position-hint').hidden = true;
     }

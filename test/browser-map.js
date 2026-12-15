@@ -241,18 +241,10 @@ const puppeteer = require('puppeteer-core');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
   await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
   await new Promise(r => setTimeout(r, 1500));
-  // Lab: Interchange floors, buildings and extracts, to hold against Bryan's community map.
-  console.log('Interchange floors: ' + JSON.stringify(await page.evaluate(() => floorsOf(metaFor('interchange')).map(l => ({ name: l.name, svg: l.svgLayer || null, tile: !!l.tilePath, outlines: (l.extents || []).map(e => (e.bounds || []).map(b => (typeof b[2] === 'string' ? b[2] : '?'))) })))));
-  console.log('Interchange buildings: ' + JSON.stringify(await page.evaluate(() => mapView.buildings.map(b => ({ key: b.key, names: b.names, box: b.box && [b.box.x0, b.box.z0, b.box.x1, b.box.z1].map(Math.round), floors: b.order.map(i => floorName(metaFor('interchange'), i)) })))));
-  console.log('Interchange extracts: ' + JSON.stringify(await page.evaluate(() => { const m = apiMapFor('interchange'); return { extracts: (m.extracts || []).map(e => `${e.name} [${e.faction}] @${Math.round(e.position?.x)},${Math.round(e.position?.z)}`), transits: (m.transits || []).map(t => `${t.description || t.name} @${Math.round(t.position?.x)},${Math.round(t.position?.z)}`), switches: (m.switches || []).map(t => `${t.name} @${Math.round(t.position?.x)},${Math.round(t.position?.z)}`) }; })));
-  const mall = await page.evaluate(() => { const b = mapView.buildings.slice().sort((x, y) => (y.box.x1 - y.box.x0) * (y.box.z1 - y.box.z0) - (x.box.x1 - x.box.x0) * (x.box.z1 - x.box.z0))[0]; return b && { key: b.key, box: b.box, order: b.order, floors: floorsOf(metaFor('interchange')).map(l => l.name) }; });
-  if (mall) for (const f of mall.order) {
-    await page.evaluate((k, f) => setBuildingFloor(k, f), mall.key, f);
-    await snap(`IC_${f < 0 ? 'G' : mall.floors[f].replace(/\W/g, '')}`, mall.box.z0 - 10, mall.box.x0 - 10, mall.box.z1 + 10, mall.box.x1 + 10);
-  }
-  await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor('interchange').bounds)));
-  await new Promise(r => setTimeout(r, 2000));
-  console.log('MAP_ICALL_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 65, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  // Interchange floors carry the names players use: Parking, 1F, 2F.
+  const icLabels = await page.$$eval('#map .fp button', e => e.map(x => x.textContent));
+  console.log(`Interchange floor buttons: ${icLabels.join(' ')}`);
+  if (!icLabels.includes('P') || icLabels.includes('3F')) errors.push(`Interchange floor buttons read ${icLabels.join(' ')}`);
   const ramps = await page.evaluate(() => [...mapView.svgInner.querySelectorAll('stop')].filter(s => /242, 212, 59|f2d43b/i.test(s.style.stopColor)).length);
   console.log(`Interchange ramp colours changed: ${ramps}`);
   if (!ramps) errors.push('Interchange escalators were not painted yellow');
@@ -283,6 +275,43 @@ const puppeteer = require('puppeteer-core');
   if (qf && qf.want !== qf.got) errors.push(`clicking a quest left ${qf.building} on ${qf.got}, not ${qf.want}`);
   await new Promise(r => setTimeout(r, 2500));
   console.log('MAP_QUESTFLOOR_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  // Drawn floors everywhere in the Drawing style: no floor pictures on Customs or Reserve.
+  for (const name of ['customs', 'reserve']) {
+    await page.select('#map-select', name);
+    await page.select('#map-style', 'svg');
+    await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+    await new Promise(r => setTimeout(r, 1200));
+    const res = await page.evaluate(() => {
+      const out = { floors: 0, pictured: [], drawn: 0 };
+      const ls = floorsOf(metaFor(app.viewMap));
+      for (const b of mapView.buildings) for (const f of b.order.filter(i => i >= 0)) {
+        setBuildingFloor(b.key, f); out.floors++;
+        if (mapView.floorTiles.length) out.pictured.push(`${b.key} ${ls[f].name}`);
+        if (handFloorOf(b, f)) out.drawn++;
+      }
+      for (const b of mapView.buildings) setBuildingFloor(b.key, -1);
+      return out;
+    });
+    console.log(`${name}: ${res.floors} building floors, ${res.drawn} hand-drawn or traced, pictures: ${res.pictured.join(' | ') || 'none'}`);
+    if (res.pictured.length) errors.push(`${name} still shows pictures for ${res.pictured.join(', ')}`);
+    if (name === 'customs') {
+      console.log('Customs extracts: ' + JSON.stringify(await page.evaluate(() => { const m = apiMapFor('customs'); return { extracts: (m.extracts || []).map(e => `${e.name} [${e.faction}]`), transits: (m.transits || []).map(t => t.description || t.name) }; })));
+      await page.evaluate(() => { const b = mapView.buildings.find(x => x.names.includes('boiler')); const ls = floorsOf(metaFor('customs')); if (b) setBuildingFloor(b.key, b.floors.find(f => /under/i.test(ls[f].name))); });
+      await snap('BOILERUG', -80, 70, -20, 140);
+    } else {
+      await page.evaluate(() => { const b = mapView.buildings.find(x => x.names.includes('pawns')); const ls = floorsOf(metaFor('reserve')); if (b) setBuildingFloor(b.key, b.floors.find(f => /bunker/i.test(ls[f].name))); });
+      await snap('RESTUNNELS', -60, -190, 140, -10);
+    }
+  }
+  // Night Factory is shown as Factory, with Tagilla's night chance on his marker.
+  const opts = await page.$$eval('#map-select option', o => o.map(x => x.value));
+  if (opts.includes('night-factory')) errors.push('Night Factory is still its own map in the list');
+  await page.evaluate(() => showMap('night-factory'));
+  await new Promise(r => setTimeout(r, 1500));
+  const nf = await page.evaluate(() => ({ view: app.viewMap, popups: [...mapView.layers.bosses?.getLayers() || []].map(m => { const c = m.getPopup?.()?.getContent?.(); return String((typeof c === 'function' ? c(m) : c) || ''); }).map(h => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()) }));
+  console.log(`Night Factory shows as: ${nf.view}; boss popups: ${JSON.stringify(nf.popups)}`);
+  if (nf.view !== 'factory') errors.push(`picking Night Factory showed ${nf.view}`);
+  if (!nf.popups.some(t => /night raids/.test(t))) errors.push("Factory's boss popup has no night chance");
   // Factory's tunnels, as Bryan saw them.
   await page.select('#map-select', 'factory');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
