@@ -197,7 +197,8 @@ const EXTRACT_FIXES = { factory: { drop: ['gate 2'] } };
 const FLOOR_FIXES = {
   customs: { drop: ['zb-1012', 'chemical warehouse sniper scav', 'old gas', 'scav checkpoint', 'construction 2nd',
     { name: 'mechanic', at: [108, -86] }, { name: 'skeleton', at: [202, -14] }] },
-  reserve: { drop: ['towers', 'checkpoint fence tower'] },
+  // Reserve (Bryan, Dec 15): the sniper towers, the checkpoint fence tower and the scav lands building.
+  reserve: { drop: ['towers', 'checkpoint fence tower', 'scav lands'] },
 };
 // Buildings set by hand, each with its own picker and name on the map (Bryan, Dec 15: Reserve by chess
 // piece, as on Jindouz's community map). from: tarkov.dev outline names whose floors it takes;
@@ -674,12 +675,12 @@ const tracedFloorOf = (b, floor) => {
   const list = (window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.floor === floor);
   const whole = b.whole || coversMap(b);
   // Shapes go to the building around their centre, so one traced picture can serve several buildings.
-  const mine = list.filter(t => (t.whole ? whole : !whole));
+  const mine = list.filter(t => !t.always && (t.whole ? whole : !whole));
   if (!mine.length) return null;
   const inside = sh => whole || inBox(shapeCentre(sh), b.box, 4);
   const slabs = mine.flatMap(t => t.shapes.filter(inside));
   const marks = mine.flatMap(t => (t.stairs || []).filter(([x, z]) => whole || inBox({ x, z }, b.box, 4)));
-  return slabs.length || mine.some(t => !t.shapes.length && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)) ? { slabs, fills: mine.flatMap(t => (t.walls || []).filter(inside)), marks } : null;
+  return slabs.length || mine.some(t => !t.shapes.length && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)) ? { slabs, fills: mine.flatMap(t => (t.walls || []).filter(inside)), marks, bare: mine.some(t => t.bare && t.shapes.some(inside)) } : null;
 };
 function drawHandFloors() {
   const map = mapView.map;
@@ -691,10 +692,13 @@ function drawHandFloors() {
   const ll = pts => pts.map(([x, z]) => [z, x]);
   const ring = ([x, z, r]) => Array.from({ length: 24 }, (_, i) => [z + r * Math.sin(i * Math.PI / 12), x + r * Math.cos(i * Math.PI / 12)]);
   const o = { pane: 'tf-hand', interactive: false };
-  for (const b of mapView.buildings) {
-    const f = handFloorOf(b, mapView.floorSel.get(b.key));
+  // One-floor buildings drawn from a community map, shown without a picker (Reserve, Bryan Dec 15).
+  const always = (window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.always)
+    .map(t => ({ slabs: t.shapes, fills: t.walls || [], marks: t.stairs || [], bare: t.bare }));
+  for (const f of [...always, ...mapView.buildings.map(b => handFloorOf(b, mapView.floorSel.get(b.key)))]) {
     if (!f) continue;
-    for (const sl of f.slabs || []) L.polygon(Array.isArray(sl[0][0]) ? sl.map(ll) : ll(sl), { ...o, color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
+    // bare: plans whose outer walls are drawn as walls, so their door gaps show (no outline around the floor).
+    for (const sl of f.slabs || []) L.polygon(Array.isArray(sl[0][0]) ? sl.map(ll) : ll(sl), { ...o, stroke: !f.bare, color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
     for (const w of f.walls || []) L.polyline(ll(w), { ...o, color: '#1c242c', weight: 3 }).addTo(g);
     for (const w of f.fills || []) L.polygon(w.map(ll), { ...o, color: '#1c242c', weight: 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const t of f.tanks || []) L.polygon(ring(t), { ...o, stroke: false, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
