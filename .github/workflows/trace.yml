@@ -8,7 +8,7 @@ on:
         description: Picture-only maps (comma list)
         default: ''
       capture:
-        description: Save floor pictures instead of tracing (yes/no), shots for building screenshots, or floorshots for every floor of every picker
+        description: Save floor pictures instead of tracing (yes/no), shots for building screenshots, floorshots for every floor of every picker, or svg to save tarkov.dev's drawings (maps = svg file names)
         default: 'no'
       boxes:
         description: Capture boxes per map (JSON), optional
@@ -27,14 +27,16 @@ jobs:
           export TF_DATA_DIR="$RUNNER_TEMP/tf" PORT=7399
           node server.js --no-open &
           sleep 5
-          if [ "${{ inputs.capture }}" = shots ] || [ "${{ inputs.capture }}" = floorshots ]; then
+          if [ "${{ inputs.capture }}" = svg ]; then
+            mkdir -p captures && for m in ${{ inputs.maps }}; do curl -sfL "https://assets.tarkov.dev/maps/svg/$m.svg" -o "captures/$m.svg"; done; ls -la captures
+          elif [ "${{ inputs.capture }}" = shots ] || [ "${{ inputs.capture }}" = floorshots ]; then
             SHOT_FLOORS="${{ inputs.capture == 'floorshots' && '1' || '' }}" SHOT_MAPS="${{ inputs.maps }}" node tools/building-shots.js http://localhost:7399 "$(which google-chrome || which chromium)"
           elif [ "${{ inputs.capture }}" = yes ]; then
             CAPTURE_BOXES='${{ inputs.boxes }}' CAPTURE_LOG=1 TRACE_MAPS="${{ inputs.maps }}" node tools/capture-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" captures
           else
             TRACE_MAPS="${{ inputs.maps }}" node tools/trace-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" traced.json
           fi
-      - if: inputs.capture == 'yes'
+      - if: inputs.capture == 'yes' || inputs.capture == 'svg'
         uses: actions/upload-artifact@v4
         with:
           name: captures
