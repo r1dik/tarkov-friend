@@ -296,3 +296,19 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 .trade-num .loss { color: #e5534b; font-weight: 700; }
 .log-report { width: 100%; min-height: 180px; margin-top: 6px; font: 12px/1.4 ui-monospace, Consolas, monospace; background: #111416; color: #cfcac0; border: 1px solid #333; border-radius: 4px; }
 .log-clean { margin-top: 6px; padding: 8px 10px; border: 1px solid #333; border-radius: 4px; background: #15181b; }
+/* Quest chain view */
+#tab-quests.chain-view #quest-search, #tab-quests.chain-view #quest-map, #tab-quests.chain-view #quest-status { display: none; }
+#tab-quests.chain-view .quest-list { display: block; }
+.chain { display: flex; gap: 10px; overflow-x: auto; align-items: flex-start; padding-bottom: 8px; }
+.chain-step { flex: 0 0 280px; display: flex; flex-direction: column; gap: 8px; }
+.chain-step h3 { margin: 0; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.chain-card { padding: 8px; }
+.chain-card.done { opacity: .55; }
+.chain-card.available { border-color: #6ac2e6; }
+.chain-card.locked { opacity: .8; }
+.chain-card.failed { border-color: var(--bad); }
+.chain-card.flash { outline: 2px solid var(--accent); }
+.chain-sec { font-size: 12px; margin-top: 6px; color: var(--muted); }
+.chain-sec ul { margin: 2px 0 0; padding-left: 16px; color: var(--text); }
+.chain-sec li.met { color: var(--muted); text-decoration: line-through; }
+.chain-card .chain-state { color: var(--text); }

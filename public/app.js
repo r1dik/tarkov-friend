@@ -1449,6 +1449,7 @@ function fillQuestFilters() {
 ['#quest-search', '#quest-trader', '#quest-map', '#quest-status', '#quest-kappa'].forEach(s => $(s).addEventListener('input', renderQuests));
 
 function renderQuests() {
+  if ($('#quest-view')?.value === 'chain' && typeof renderQuestChain === 'function') return renderQuestChain();
   const q = $('#quest-search').value.toLowerCase().trim();
   const trader = $('#quest-trader').value;
   const mapId = $('#quest-map').value;
