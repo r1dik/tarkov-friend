@@ -235,3 +235,4 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .hideout-keep h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; color: var(--muted); }
 .hideout-tag { color: var(--blue); }
 #hideout-ocr table { margin: 8px 0; }
+.hideout-items li.money b { color: var(--accent); }

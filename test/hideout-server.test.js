@@ -31,6 +31,7 @@ test('hideout: levels per character, keep list, Intelligence Center level, loot 
   assert.strictEqual(h.items[LEDX].shortName, 'LEDX');
   assert.ok(h.items[LEDX].buy > 0);
   assert.strictEqual(h.keep.find(k => k.id === LEDX).count, 4); // Medstation 1 + Intelligence Center 3
+  assert.deepStrictEqual(h.money, {});
 
   // Build Intelligence Center 2 and Medstation 1 on PvP; the Settings level follows.
   let r = await post('/api/hideout', { mode: 'regular', levels: { 'st-intel': 2, 'st-med': 1, nonsense: 3 } });

@@ -524,7 +524,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         const a = analyzeItem(it, items.data.flea, settings.profile(mode));
         itemInfo[it.id] = { name: it.name, shortName: it.shortName, icon: it.icon || it.iconLink || null, buy: [a?.fleaPrice, a?.cheapestBuy?.priceRUB].filter(v => v > 0).reduce((m, v) => (m == null || v < m ? v : m), null) };
       }
-      return json(res, { mode, stations: st.data, built, items: itemInfo, keep: hideoutLib.itemsToKeep(st.data, built), keepNext: hideoutLib.itemsToKeep(st.data, built, { nextOnly: true }), profile: settings.profile(mode), error: st.error || null, stale: st.stale, fetchedAt: st.fetchedAt });
+      return json(res, { mode, stations: st.data, built, items: itemInfo, keep: hideoutLib.itemsToKeep(st.data, built), keepNext: hideoutLib.itemsToKeep(st.data, built, { nextOnly: true }), money: hideoutLib.moneyNeeded(st.data, built), moneyNext: hideoutLib.moneyNeeded(st.data, built, { nextOnly: true }), moneyIds: hideoutLib.MONEY, profile: settings.profile(mode), error: st.error || null, stale: st.stale, fetchedAt: st.fetchedAt });
     }
     if (p === '/api/hideout/match' && req.method === 'POST') {
       const body = await readBody(req, 4e6);

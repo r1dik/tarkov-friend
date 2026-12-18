@@ -47,6 +47,15 @@ test('hideout: levels already built drop out of what the loot check and keep lis
 // A word list laid out like the game's Hideout screen: station names with the level beside them.
 function word(text, x, y, w = text.length * 12) { return { text, x0: x, y0: y, x1: x + w, y1: y + 20 }; }
 
+test('hideout: money is counted on its own, not as items to keep or loot', () => {
+  const { moneyNeeded } = require('../lib/hideout');
+  const st = normalizeStations({ data: { hideoutStations: [{ id: 'g', name: 'Generator', levels: [{ level: 1, itemRequirements: [{ item: { id: '5449016a4bdc2d6f028b456f' }, count: 100000 }, { item: { id: 'plug' }, count: 1 }] }, { level: 2, itemRequirements: [{ item: { id: '569668774bdc2da2298b4568' }, count: 500 }] }] }] } }, {});
+  assert.deepStrictEqual(itemsToKeep(st).map(k => k.id), ['plug']);
+  assert.deepStrictEqual(moneyNeeded(st), { '₽': 100000, '€': 500 });
+  assert.deepStrictEqual(moneyNeeded(st, { g: 1 }), { '€': 500 });
+  assert.deepStrictEqual(levelsStillNeeded(st).map(l => l.level), [1]);
+});
+
 test('reading a Hideout picture: station names and the level next to each', () => {
   const words = [
     word('MEDSTATION', 100, 100), word('LEVEL', 100, 126), word('2', 170, 126, 10),

@@ -25,6 +25,8 @@ async function loadHideout(force = false) {
 }
 
 function hideoutItemLine(id, count, extra = '') {
+  const cur = hideoutUi.data.moneyIds?.[id];
+  if (cur) return `<li class="money"><b>${cur}${Math.round(count).toLocaleString('en-US')}</b></li>`;
   const it = hideoutUi.data.items[id] || {};
   return `<li title="${esc(it.name || id)}${extra ? `\n${esc(extra)}` : ''}">${it.icon ? `<img src="${esc(it.icon)}" alt="" loading="lazy">` : ''}<span class="hn">${esc(it.shortName || it.name || id)}</span> <b>×${count}</b></li>`;
 }
@@ -71,10 +73,12 @@ function renderHideout() {
 
 function renderKeepList() {
   const d = hideoutUi.data;
-  const list = $('#hideout-next-only').checked ? d.keepNext : d.keep;
-  if (!list.length) { $('#hideout-keep-list').innerHTML = '<p class="muted">Nothing left to collect. Every station is built.</p>'; return; }
+  const next = $('#hideout-next-only').checked;
+  const list = next ? d.keepNext : d.keep;
+  const money = Object.entries((next ? d.moneyNext : d.money) || {}).map(([c, n]) => `${c}${Math.round(n).toLocaleString('en-US')}`).join(', ');
+  if (!list.length && !money) { $('#hideout-keep-list').innerHTML = '<p class="muted">Nothing left to collect. Every station is built.</p>'; return; }
   const total = list.reduce((a, k) => a + (d.items[k.id]?.buy || 0) * k.count, 0);
-  $('#hideout-keep-list').innerHTML = `<p class="muted small">${list.length} kinds of item${total ? `, about ${rub(total)} to buy them all` : ''}. Hover an item to see which stations want it.</p>
+  $('#hideout-keep-list').innerHTML = `${money ? `<p>Money: <b>${money}</b></p>` : ''}<p class="muted small">${list.length} kinds of item${total ? `, about ${rub(total)} to buy them all at today's prices` : ''}. Hover an item to see which stations want it.</p>
     <ul class="hideout-items keep">${list.map(k => hideoutItemLine(k.id, k.count, k.uses.map(u => `${u.station} level ${u.level}: ${u.count}`).join('\n'))).join('')}</ul>`;
 }
 
