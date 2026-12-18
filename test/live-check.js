@@ -64,7 +64,9 @@ const { analyzeItem, searchItems } = require('../lib/flea');
       const tools = rows.filter(r => r.inputs.some(i => i.tool)).length;
       return `${tr.crafts.length} crafts, ${tr.barters.length} barters, ${tr.traders.length} traders; priced ${priced.length}; named places ${named}/${rows.length}; with tools ${tools}; best per hour ${top.join('; ')}`;
     });
- and extract conditions (${mode})`, async () => {
+  }
+  for (const mode of ['regular', 'pvp-season']) {
+    await check(`ammo stats and extract conditions (${mode})`, async () => {
       const { data } = await td.getItems(mode);
       const ammo = data.items.filter(i => i.ammo);
       if (ammo.length < 100) throw new Error(`only ${ammo.length} rounds with stats`);
