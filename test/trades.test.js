@@ -31,6 +31,7 @@ test('trades: profit, per hour, tools free, and what this character can do', () 
   let rows = tradeTable({ crafts, barters, items, flea, profile: { playerLevel: 20 }, built: { st: 2 }, traderLevels: { tp: 2 }, done: new Set(['q1']) });
   const c = rows.find(r => r.id === 'c'), b = rows.find(r => r.id === 'b');
   assert.strictEqual(c.cost, 3000); // the tool isn't used up
+  assert.strictEqual(c.out.thin, false); // offers unknown
   assert.ok(c.out.sell > 3000 && c.out.sellTo === 'Flea');
   assert.strictEqual(c.profit, c.out.sell * 2 - 3000);
   assert.strictEqual(c.perHour, c.profit * 2); // half an hour

@@ -45,9 +45,9 @@ function renderTrades() {
   const d = tradesUi.data;
   if (!d) return;
   $('#trades-mode').textContent = MODE_LABEL[d.mode] || d.mode;
-  const kind = $('#trades-kind').value, now = $('#trades-now').checked, sort = $('#trades-sort').value;
+  const kind = $('#trades-kind').value, now = $('#trades-now').checked, sort = $('#trades-sort').value, solid = $('#trades-solid').checked;
   const q = $('#trades-search').value.trim().toLowerCase();
-  let rows = d.rows.filter(r => (!kind || r.kind === kind) && (!now || r.available) && r.profit != null);
+  let rows = d.rows.filter(r => (!kind || r.kind === kind) && (!now || r.available) && r.profit != null && (!solid || !r.out.thin));
   if (q) rows = rows.filter(r => [r.out.name, r.out.shortName, r.where, ...r.inputs.map(i => i.name)].some(s => (s || '').toLowerCase().includes(q)));
   const key = r => (sort === 'hour' ? (r.perHour ?? (r.kind === 'barter' ? r.profit : -Infinity)) : sort === 'saves' ? (r.saves ?? -Infinity) : r.profit);
   rows.sort((a, b) => key(b) - key(a));
@@ -60,7 +60,7 @@ function renderTrades() {
         <div class="muted small">${esc(r.where)} ${r.level}${r.kind === 'barter' && r.buyLimit ? ` · limit ${r.buyLimit}` : ''}${r.needs.length ? ` · needs ${esc(r.needs.join(', '))}` : ''}</div></div></div>
       <div class="trade-ins">${ins}</div>
       <div class="trade-num"><span class="${r.profit >= 0 ? 'gain' : 'loss'}">${tradeRub(r.profit)}</span>
-        <div class="muted small">costs ${tradeRub(r.cost)} · sells ${tradeRub(r.value)}${r.out.sellTo ? ' to ' + esc(r.out.sellTo) : ''}</div><div class="muted small">${extra}</div></div>
+        <div class="muted small">costs ${tradeRub(r.cost)} · sells ${tradeRub(r.value)}${r.out.sellTo ? ' to ' + esc(r.out.sellTo) : ''}</div><div class="muted small">${extra}</div>${r.out.thin ? '<div class="muted small">few flea offers, the price may not hold</div>' : ''}</div>
     </div>`;
   }).join('');
   const unpriced = d.rows.filter(r => (!kind || r.kind === kind) && (!now || r.available) && r.profit == null).length;
@@ -80,7 +80,7 @@ $('#trades-traders').addEventListener('change', async e => {
   await api('/api/trades/traders', { method: 'POST', body: JSON.stringify({ mode: app.mode, levels: { [sel.dataset.trader]: Number(sel.value) } }) });
   loadTrades();
 });
-for (const id of ['#trades-kind', '#trades-now', '#trades-sort']) $(id).addEventListener('change', renderTrades);
+for (const id of ['#trades-kind', '#trades-now', '#trades-sort', '#trades-solid']) $(id).addEventListener('change', renderTrades);
 $('#trades-search').addEventListener('input', renderTrades);
 document.querySelector('.tabs button[data-tab="trades"]').addEventListener('click', loadTrades); // prices move
 if (tradesShowing()) loadTrades();

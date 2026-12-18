@@ -13,7 +13,7 @@ const list = d => { const v = d?.data ?? d; return Array.isArray(v) ? v : v && t
 (async () => {
   const td = new TarkovDev({ cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tf-probe-')) });
   for (const m of ['regular', 'pvp-season']) {
-    for (const f of ['items', 'crafts', 'barters', 'maps', 'traders']) {
+    for (const f of ['items']) {
       try {
         const raw = await td.getJsonSet(`${m}/${f}`);
         const d = raw?.data ?? raw;
@@ -26,6 +26,10 @@ const list = d => { const v = d?.data ?? d; return Array.isArray(v) ? v : v && t
           console.log(`PROBE ammo props ${cut(ex.properties, 1500)}`);
           console.log(`PROBE ammo calibers ${JSON.stringify([...new Set(ammo.map(a => a.properties?.caliber))])}`);
           console.log(`PROBE ammo types ${JSON.stringify(ammo.slice(0, 5).map(a => a.types))}; grenades etc ${ammo.filter(a => !a.properties?.penetrationPower).map(a => a.shortName).slice(0, 20).join(',')}`);
+          for (const sn of ['M856A1', 'M855', 'PS gs', 'BS gs']) {
+            const a = ammo.find(x => x.shortName === sn);
+            console.log(`PROBE ammo buy ${sn}: buyFromTrader ${cut(a?.buyFromTrader, 600)} lastLow ${a?.lastLowPrice} avg ${a?.avg24hPrice} offers ${a?.lastOfferCount} types ${cut(a?.types)}`);
+          }
           const plate = items.find(i => i.properties?.armorClass);
           console.log(`PROBE armorClass item ${plate?.name} ${cut(plate?.properties, 400)}`);
           const armor = items.find(i => (i.types || []).includes('armor'));
