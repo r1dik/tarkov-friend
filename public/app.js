@@ -881,7 +881,8 @@ function drawRoomLabels() {
     }
   }
   // tarkov.dev's room names on maps with the app's own drawing, on the floor their height belongs to.
-  if (mapView.drawnOnly) {
+  // Skipped where the drawing names its own rooms (Labs), so names don't print twice.
+  if (mapView.drawnOnly && !window.DRAWN_MAPS?.[app.viewMap]?.names) {
     const shown = new Set(drawnFloorsShown().map(s => s.name));
     for (const l of meta.labels || []) {
       const y = (Math.max(l.bottom ?? -50, -50) + Math.min(l.top ?? 50, 50)) / 2;

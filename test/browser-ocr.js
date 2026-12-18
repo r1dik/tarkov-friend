@@ -18,7 +18,7 @@ const puppeteer = require('puppeteer-core');
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof app !== 'undefined' && app.tasks.length > 100, { timeout: 60000 });
   // Every checkbox on the map's sidebar sits on the line of its own words.
-  const boxes = await page.evaluate(() => [...document.querySelectorAll('#tab-map .check')].map(l => {
+  const boxes = await page.evaluate(() => [...document.querySelectorAll('#tab-map .check')].filter(l => !l.hidden).map(l => {
     const box = l.querySelector('input').getBoundingClientRect(), lab = l.getBoundingClientRect();
     const mid = box.top + box.height / 2;
     return { text: l.textContent.trim(), height: Math.round(lab.height), sameLine: mid > lab.top && mid < lab.bottom && box.left < lab.left + 30 };
