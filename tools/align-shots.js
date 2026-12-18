@@ -32,12 +32,12 @@ const puppeteer = require('puppeteer-core');
     ['IDEA', -110, -320, 40, -190],
   ];
   let n = 0;
-  for (const style of ['tile', 'svg']) {
+  for (const style of ['svg']) {
     if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', style);
     await new Promise(r => setTimeout(r, 3000));
     for (const fl of meta.filter(l => /2nd|3rd|1st/i.test(l.name))) {
-      const drawn = fl.name === '1st Floor' ? '2nd Floor' : fl.name === '2nd Floor' ? '3rd Floor' : null;
-      const y = fl.name === '1st Floor' ? [26, 33] : [33, 42];
+      const drawn = fl.name;
+      const y = fl.name === '2nd Floor' ? [26, 33] : [33, 42];
       await page.evaluate((fi, drawn, y, spots) => {
         for (const b of mapView.buildings) if (b.floors.includes(fi)) mapView.floorSel.set(b.key, fi);
         applyFloorDrawing(); applyFloorDim();
@@ -54,12 +54,28 @@ const puppeteer = require('puppeteer-core');
         for (const l of spots.locks) if (l.p.y >= y[0] && l.p.y < y[1]) L.circleMarker([l.p.z, l.p.x], { radius: 5, color: '#ffd000', weight: 2, fillOpacity: 0.3, interactive: false }).bindTooltip(l.n || '', { permanent: true, className: '' }).addTo(g);
       }, fl.i, drawn, y, spots);
       for (const [label, x0, z0, x1, z1] of shots) {
-        if (fl.name !== '2nd Floor' && label === 'ULTRA') continue;
+        if (fl.name !== '3rd Floor' && label === 'ULTRA') continue;
         await page.evaluate((x0, z0, x1, z1) => mapView.map.fitBounds(L.latLngBounds([z0, x0], [z1, x1])), x0, z0, x1, z1);
         await new Promise(r => setTimeout(r, 2500));
         console.log(`MAP_ALIGN_${n++}_JPG ${style} ${fl.name} ${label} ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
       }
     }
+  }
+  // Every map's drawing: which groups hold stairs, ramps, escalators and ladders (Bryan, Dec 18: one stair look everywhere).
+  for (const name of await page.$$eval('#map-select option', o => o.map(x => x.value))) {
+    await page.select('#map-select', name);
+    await page.waitForFunction(() => mapView.svgInner, { timeout: 15000 }).catch(() => {});
+    await new Promise(r => setTimeout(r, 1500));
+    const info = await page.evaluate(() => {
+      const svg = mapView.svgInner;
+      const ids = svg ? [...svg.querySelectorAll('g[id]')].map(g => g.id) : [];
+      const st = ids.filter(id => /stair|ramp|escal|ladder|step/i.test(id)).map(id => `${id}(${svg.querySelector(`[id="${CSS.escape(id)}"]`).querySelectorAll('path,rect,polygon,polyline,line').length})`);
+      const traced = (window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap);
+      const D = window.DRAWN_MAPS?.[app.viewMap];
+      return { svg: !!svg, stairGroups: st, tracedFlights: traced.reduce((n, t) => n + (t.flights || []).length, 0), tracedMarks: traced.reduce((n, t) => n + (t.stairs || []).length, 0),
+        drawnStairs: D ? Object.values(D.stairs || {}).reduce((n, a) => n + a.length, 0) : 0, allIds: ids.slice(0, 80).join(',') };
+    });
+    console.log(`Stairs on ${name}: ${JSON.stringify(info)}`);
   }
   await browser.close();
 })().catch(e => { console.log('align failed: ' + e.message); process.exit(0); });
