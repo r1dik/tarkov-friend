@@ -582,6 +582,8 @@ async function identify(a, f, worker, picture) {
   const t = normName(text);
   for (const s of scored) {
     s.sim = t.length >= 2 ? textSim(normName(s.it.shortName), t) : 0;
+    // A short name cut off by the tooltip over it ("PARAC" for Paracord) counts when only this item starts so.
+    if (t.length >= 4 && normName(s.it.shortName).startsWith(t) && scored.filter(o => normName(o.it.shortName).startsWith(t)).length === 1) s.sim = Math.max(s.sim, 0.86);
     // The picture decides; a name read cleanly (most letters right) adds to it.
     s.score = -s.d * 10 + (s.sim >= 0.75 ? s.sim : 0);
   }

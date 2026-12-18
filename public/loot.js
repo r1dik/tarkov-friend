@@ -502,9 +502,78 @@ async function readStackCount(a, f, worker) {
   } catch { return null; } finally { await worker.setParameters({ tessedit_char_whitelist: '' }); }
 }
 
-// The game shows the hovered item's full name next to the pointer. Read the first line of light
-// text just below and to the right of it and match it against full item names.
+// The game's name tooltip: a black box with a thin grey frame, above or below and to the right of
+// the pointer (Bryan's 4K screenshot, Dec 18: it sat above the pointer and over the item's own
+// short name, so a search only below the pointer missed it). Found by its frame: a top edge with
+// black under it and a bottom edge with black over it, the same width, the inside mostly black.
+function findTooltipBox(a, cur, L) {
+  const x0 = Math.max(1, Math.round(cur.x - 3 * L)), x1 = Math.min(a.W - 2, Math.round(cur.x + 12 * L));
+  const y0 = Math.max(1, Math.round(cur.y - 3 * L)), y1 = Math.min(a.H - 2, Math.round(cur.y + 3 * L));
+  const p = a.px, W = a.W;
+  const mx = i => Math.max(p[i], p[i + 1], p[i + 2]);
+  const isEdge = (x, y) => { const i = (y * W + x) * 4, m = mx(i); return m >= 55 && m <= 150 && m - Math.min(p[i], p[i + 1], p[i + 2]) < 25; };
+  const isDark = (x, y) => mx((y * W + x) * 4) <= 14;
+  const minRun = 0.6 * L, tops = [], bots = [];
+  for (let y = y0; y < y1; y++) {
+    for (const [list, nb] of [[tops, y + 1], [bots, y - 1]]) {
+      let s = -1;
+      for (let x = x0; x <= x1; x++) {
+        const on = x < x1 && isEdge(x, y) && isDark(x, nb);
+        if (on) { if (s < 0) s = x; continue; }
+        if (s >= 0 && x - s >= minRun) list.push({ y, a: s, b: x });
+        s = -1;
+      }
+    }
+  }
+  const boxes = [];
+  for (const t of tops) for (const b of bots) {
+    const h = b.y - t.y;
+    if (h < 0.25 * L || h > 3 * L || Math.abs(t.a - b.a) > 4 || Math.abs(t.b - b.b) > 4) continue;
+    let dk = 0, n = 0;
+    for (let y = t.y + 2; y < b.y - 1; y += 2) for (let x = t.a + 2; x < t.b - 2; x += 2) { n++; if (isDark(x, y)) dk++; }
+    if (n && dk / n >= 0.7) boxes.push({ x: t.a, y: t.y, w: t.b - t.a, h, d: Math.hypot(Math.max(t.a - cur.x, 0, cur.x - t.b), Math.max(t.y - cur.y, 0, cur.y - b.y)) });
+  }
+  return boxes.sort((p, q) => p.d - q.d)[0] || null;
+}
+
+// The best full-name match for a line of tooltip text; items that share a name come back together.
+function matchFullName(text) {
+  const t = normName(text);
+  if (t.length < 4) return null;
+  let item = null, sim = 0;
+  for (const it of stashUi.catalog) {
+    const n = normName(it.name);
+    if (Math.abs(n.length - t.length) > Math.max(4, t.length * 0.4)) continue;
+    const v = textSim(n, t);
+    if (v > sim) { sim = v; item = it; }
+  }
+  return item ? { text, item, sim, same: stashUi.catalog.filter(it => it.name === item.name) } : null;
+}
+
 async function readTooltip(a, cur, L, worker) {
+  // The framed box first: its first line of text is the item's full name.
+  const box = findTooltipBox(a, cur, L);
+  if (box) {
+    const light = (x, y) => { const q = (y * a.W + x) * 4, m = Math.max(a.px[q], a.px[q + 1], a.px[q + 2]); return m > 120 && m - Math.min(a.px[q], a.px[q + 1], a.px[q + 2]) < 55; };
+    let r0 = -1, r1 = -1;
+    for (let y = box.y + 2; y < box.y + box.h - 1; y++) {
+      let n = 0;
+      for (let x = box.x + 2; x < box.x + box.w - 2; x++) if (light(x, y)) n++;
+      if (n >= 2) { if (r0 < 0) r0 = y; r1 = y; } else if (r0 >= 0 && y - r1 > 2) break;
+    }
+    if (r0 >= 0) {
+      const strip = textStrip(a.canvas, box.x + 2, Math.max(box.y + 1, r0 - 3), box.w - 4, Math.min(box.y + box.h - 1, r1 + 4) - Math.max(box.y + 1, r0 - 3), { fromLeft: true });
+      if (strip.ink >= 20) {
+        const m = matchFullName((await worker.recognize(strip)).data.text.trim());
+        if (m) return { ...m, box };
+      }
+    }
+  }
+  return readTooltipLoose(a, cur, L, worker);
+}
+
+// No framed box found: the first line of light text just below and to the right of the pointer.
+async function readTooltipLoose(a, cur, L, worker) {
   const x0 = Math.max(0, Math.round(cur.x + 2)), x1 = Math.min(a.W, Math.round(cur.x + 10 * L));
   const y0 = Math.max(0, Math.round(cur.y - 0.3 * L)), y1 = Math.min(a.H, Math.round(cur.y + 1.6 * L));
   if (x1 - x0 < L || y1 - y0 < L * 0.3) return null;
@@ -527,18 +596,10 @@ async function readTooltip(a, cur, L, worker) {
     const sy = y0 + band.r0 - 3, sh = band.r1 - band.r0 + 7;
     const strip = textStrip(a.canvas, x0, sy, x1 - x0, sh, { fromLeft: true, widest: true });
     if (strip.ink < 30) continue;
-    const text = (await worker.recognize(strip)).data.text.trim();
-    const t = normName(text);
-    if (t.length < 4) continue;
-    let item = null, sim = 0;
-    for (const it of stashUi.catalog) {
-      const n = normName(it.name);
-      if (Math.abs(n.length - t.length) > Math.max(4, t.length * 0.4)) continue;
-      const v = textSim(n, t);
-      if (v > sim) { sim = v; item = it; }
-    }
-    if (!best || sim > best.sim) best = { text, item, sim };
-    if (sim >= 0.9) break;
+    const m = matchFullName((await worker.recognize(strip)).data.text.trim());
+    if (!m) continue;
+    if (!best || m.sim > best.sim) best = m;
+    if (m.sim >= 0.9) break;
   }
   return best;
 }
@@ -560,12 +621,24 @@ async function lootCheck(img, info) {
   }
   const worker = await getStashWorker();
   let named = f ? await nameItem(a, f, { worker, allowText: true }) : null;
-  // The tooltip's full name settles it when it reads cleanly.
+  // The tooltip's full name settles it when it reads cleanly, whatever the picture says: the
+  // tooltip often covers part of the item's picture and its short name (Bryan, Dec 18).
   const tip = await readTooltip(a, cur, L, worker).catch(() => null);
   if (tip?.item && tip.sim >= 0.8) {
-    const fits = !f || (tip.item.w === f.w && tip.item.h === f.h) || (tip.item.w === f.h && tip.item.h === f.w);
-    if (named && named.id === tip.item.id) { named.sure = true; named.why = ''; }
-    else if (fits || !named?.sure || tip.sim >= 0.95) named = { id: tip.item.id, sure: tip.sim >= 0.9 && (fits || !named?.sure), why: fits ? 'Named from the tooltip.' : "Named from the tooltip; the item's outline didn't match its size." };
+    const fitsSize = it => !f || (it.w === f.w && it.h === f.h) || (it.w === f.h && it.h === f.w);
+    // Items that share the name (versions of one thing): the one that fits the outline, then the closest picture.
+    let pick = tip.item;
+    if (tip.same.length > 1) {
+      const ids = new Set(tip.same.map(it => it.id));
+      const byIcon = f ? iconCandidates(a, f).filter(c => ids.has(c.it.id)) : [];
+      pick = byIcon[0]?.it || tip.same.find(fitsSize) || tip.item;
+    }
+    const clean = tip.sim >= 0.85;
+    if (named?.id === pick.id) { named.sure = clean || named.sure; named.why = named.sure ? '' : named.why; }
+    else if (clean || !named?.sure) {
+      named = { id: pick.id, sure: clean, alternatives: [...new Set([pick.id, ...(named?.alternatives || [])])].slice(0, 5),
+        why: !clean ? `The tooltip read "${tip.text}", which only partly matches.` : fitsSize(pick) ? 'Named from the tooltip.' : "Named from the tooltip; the item's outline didn't match its size." };
+    }
   }
   const crop = f ? cropOf(a.canvas, f) : null;
   // A hover check that finds no item (the pointer resting on the game world or a menu) stays quiet.
@@ -579,7 +652,8 @@ async function lootCheck(img, info) {
   let count = named.count || 1;
   const it = stashUi.byId.get(named.id);
   if (it?.stack && f && !named.count) count = (await readStackCount(a, f, worker)) || 1;
-  const res = await api('/api/loot/value', { method: 'POST', body: JSON.stringify({ mode: app.mode, items: [{ id: named.id, count }], popupAt: info.screenCursor || null }) });
+  // An unsure guess gets no price by the mouse: the tab says it's unsure and names the likely items.
+  const res = await api('/api/loot/value', { method: 'POST', body: JSON.stringify({ mode: app.mode, items: [{ id: named.id, count }], popupAt: named.sure ? info.screenCursor || null : null }) });
   const r = res.results[0];
   lootUi.last = { at: Date.now(), crop, result: r, sure: named.sure, why: named.why, alternatives: named.alternatives || [], ms: performance.now() - t0, popup: res.popup, hideoutKnown: res.hideoutKnown, pricesFrom: res.pricesFrom };
   lootUi.history.unshift(lootUi.last);
@@ -664,6 +738,20 @@ function renderLootLast() {
     return;
   }
   const r = L.result;
+  // Not sure which item it is: no price, the likely items instead (Bryan, Dec 18: a wrong item with a
+  // price looks like an answer).
+  if (!L.sure) {
+    const names = [...new Set((L.alternatives?.length ? L.alternatives : [r.id]).map(id => stashUi.byId.get(id)?.name).filter(Boolean))].slice(0, 3);
+    el.innerHTML = `<div class="loot-card unsure">
+      ${L.crop ? `<img src="${L.crop}" alt="">` : ''}
+      <div>
+        <div class="loot-name">Not sure which item this is <span class="badge warn">unsure</span></div>
+        ${names.length ? `<div class="muted">Maybe ${names.map(esc).join(', ')}</div>` : ''}
+        ${L.why ? `<div class="muted small">${esc(L.why)}</div>` : ''}
+        <div class="muted small">Hold the mouse still on the item until the game shows its name, then it checks again. Read in ${(L.ms / 1000).toFixed(1)} s</div>
+      </div></div>`;
+    return;
+  }
   el.innerHTML = `<div class="loot-card${L.sure ? '' : ' unsure'}">
     ${L.crop ? `<img src="${L.crop}" alt="">` : ''}
     <div>

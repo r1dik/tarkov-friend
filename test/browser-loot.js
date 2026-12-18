@@ -140,19 +140,28 @@ const puppeteer = require('puppeteer-core');
         k.width = W; k.height = H;
         const kx = k.getContext('2d');
         kx.drawImage(c, 0, 0);
-        if (withTip) {
+        if (withTip === 'below') {
           kx.font = `${Math.round(cell * 0.21)}px Arial`;
           const tw = kx.measureText(p.name).width + 16, th = Math.round(cell * 0.36);
           const tx = cx + 14, ty = cy + 18;
           kx.fillStyle = 'rgba(16,17,18,.95)'; kx.fillRect(tx, ty, tw, th);
           kx.strokeStyle = '#4a4d50'; kx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, th - 1);
           kx.fillStyle = '#d8d8d8'; kx.textBaseline = 'middle'; kx.fillText(p.name, tx + 8, ty + th / 2);
+        } else if (withTip) {
+          // The way the game draws it (Bryan's 4K screenshot, Dec 18): black box with a thin grey
+          // frame, its bottom left corner at the pointer, so it covers the item's short name.
+          kx.font = `${Math.round(cell * 0.22)}px Arial`;
+          const tw = kx.measureText(p.name).width + Math.round(cell * 0.56), th = Math.round(cell * 0.62);
+          const tx = cx + 4, ty = cy - th - 2;
+          kx.fillStyle = '#000'; kx.fillRect(tx, ty, tw, th);
+          kx.strokeStyle = 'rgb(82,89,90)'; kx.lineWidth = Math.max(1, Math.round(cell / 126)); kx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, th - 1);
+          kx.fillStyle = '#c8c8c8'; kx.textBaseline = 'middle'; kx.fillText(p.name, tx + Math.round(cell * 0.28), ty + th / 2);
         }
         return { url: k.toDataURL('image/jpeg', 0.9), cursor: { x: cx, y: cy } };
       };
       const hover = { tries: 0, right: 0, rightSure: 0, wrongSure: 0, none: 0, ms: [], notes: [] };
       for (const [k, p] of placed.filter((_, i) => i % 2 === 0).slice(0, 14).entries()) {
-        const withTip = k % 2 === 0;
+        const withTip = k % 4 === 0 ? 'game' : k % 4 === 2 ? 'below' : false;
         const cx = Math.round(p.x + p.w * cell * (0.3 + 0.4 * rnd())), cy = Math.round(p.y + p.h * cell * (0.3 + 0.4 * rnd()));
         const { url, cursor } = withPointer(cx, cy, withTip, p);
         const img = await load(url);
@@ -180,6 +189,26 @@ const puppeteer = require('puppeteer-core');
     if (res.shot) console.log(`LOOT_SCENE_JPG ${res.shot}`);
     if (scan.right < res.placed * 0.6 || scan.wrongSure > Math.max(1, res.placed * 0.1) || hover.right < hover.tries * 0.6 || hover.wrongSure > 1) failed = true;
   }
+  // ---- a real game screenshot (Bryan's, 4K, Dec 18): Paracord in a special slot, with the game's
+  // tooltip over its short name. It used to read as Army cap with a price.
+  const fx = 'data:image/png;base64,' + require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'loot-tooltip-4k.png')).toString('base64');
+  const real = await page.evaluate(async src => {
+    const img = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = src; });
+    const out = [];
+    // The crop starts at 1850,560 of the 3840x2160 screen; pointers on the item near the tooltip and mid item.
+    for (const cursor of [{ x: 290, y: 160 }, { x: 250, y: 180 }, { x: 285, y: 170 }]) {
+      await lootCheck(img, { cursor, screenSize: '3840x2160' });
+      const L = lootUi.last;
+      out.push({ cursor, name: L.none ? null : L.result.name, sure: !!L.sure, why: L.why });
+    }
+    return out;
+  }, fx);
+  for (const r of real) {
+    const ok = r.name === 'Paracord' && r.sure;
+    console.log(`  REAL 4K screenshot, pointer ${r.cursor.x},${r.cursor.y}: ${r.name || 'nothing'}${r.sure ? ' (sure)' : ' (unsure)'}${ok ? '' : ` FAIL ${r.why || ''}`}`);
+    if (!ok) failed = true;
+  }
+
   const panel = await page.$('#tab-loot');
   console.log('LOOT_PANEL_JPG ' + await panel.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60 }));
   await browser.close();
