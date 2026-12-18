@@ -17,6 +17,7 @@
       <button data-tab="loot">Loot</button>
       <button data-tab="hideout">Hideout</button>
       <button data-tab="needed">Needed items</button>
+      <button data-tab="ammo">Ammo</button>
       <button data-tab="settings">Settings</button>
     </nav>
     <div class="status">
@@ -220,6 +221,16 @@
       <div id="needed-list" class="needed-list"></div>
     </section>
 
+    <section id="tab-ammo" class="tab">
+      <p class="muted">Every round of one caliber for your <b id="ammo-mode">PvP</b> character, with the cheapest place you can buy it now. Click a heading to sort. The armor class boxes are a rough guide: green when penetration is at least 10 × the class, amber when it's close.</p>
+      <div class="needed-filters">
+        <label class="field inline">Caliber <select id="ammo-caliber"></select></label>
+        <label class="check"><input type="checkbox" id="ammo-buyable"> Only rounds I can buy</label>
+      </div>
+      <div id="ammo-meta" class="muted small"></div>
+      <div id="ammo-table" class="ammo-wrap"></div>
+    </section>
+
     <section id="tab-settings" class="tab">
       <form id="settings-form" class="settings">
         <fieldset>
@@ -299,5 +310,6 @@
   <script src="loot.js"></script>
   <script src="hideout.js"></script>
   <script src="needed.js"></script>
+  <script src="ammo.js"></script>
 </body>
 </html>

@@ -17,6 +17,7 @@ const { Capturer, CaptureStore, WindowsHelper } = require('./lib/capture');
 const { GameShotCleaner } = require('./lib/gameshots');
 const hideoutLib = require('./lib/hideout');
 const { neededList } = require('./lib/needed');
+const { ammoTable } = require('./lib/ammo');
 const { Updater } = require('./lib/updater');
 const VERSION = require('./package.json').version;
 
@@ -535,6 +536,13 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         itemInfo[it.id] = { name: it.name, shortName: it.shortName, icon: it.icon || it.iconLink || null, buy: [a?.fleaPrice, a?.cheapestBuy?.priceRUB].filter(v => v > 0).reduce((m, v) => (m == null || v < m ? v : m), null) };
       }
       return json(res, { mode, stations: st.data, built, items: itemInfo, keep: hideoutLib.itemsToKeep(st.data, built), keepNext: hideoutLib.itemsToKeep(st.data, built, { nextOnly: true }), money: hideoutLib.moneyNeeded(st.data, built), moneyNext: hideoutLib.moneyNeeded(st.data, built, { nextOnly: true }), moneyIds: hideoutLib.MONEY, profile: settings.profile(mode), error: st.error || null, stale: st.stale, fetchedAt: st.fetchedAt });
+    }
+    // ---- ammo chart
+    if (p === '/api/ammo') {
+      const mode = VALID_MODES.includes(url.searchParams.get('mode')) ? url.searchParams.get('mode') : effectiveMode();
+      const items = await td.getItems(mode);
+      const t = ammoTable(items.data.items, items.data.flea, settings.profile(mode));
+      return json(res, { mode, ...t, fleaLevel: items.data.flea?.minPlayerLevel ?? null, profile: settings.profile(mode), note: items.error || null, error: items.error || null, stale: items.stale, fetchedAt: items.fetchedAt });
     }
     // ---- every item open quests and the hideout still want
     if (p === '/api/needed') {

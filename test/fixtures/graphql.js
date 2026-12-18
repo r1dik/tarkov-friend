@@ -62,6 +62,16 @@ const items = [
     avg24hPrice: 260000, lastLowPrice: 255000, low24hPrice: 250000, changeLast48hPercent: 1.2, lastOfferCount: 400, iconLink: null, wikiLink: null,
     sellFor: [{ price: 255000, priceRUB: 255000, currency: 'RUB', vendor: { name: 'Flea Market', normalizedName: 'flea-market' } }, { price: 297000, priceRUB: 297000, currency: 'RUB', vendor: { name: 'Therapist', normalizedName: 'therapist' } }],
     buyFor: [] },
+  { id: 'm855a1', name: '5.56x45mm M855A1', shortName: 'M855A1', normalizedName: '556x45mm-m855a1', basePrice: 900, width: 1, height: 1, types: ['ammo'],
+    avg24hPrice: 1300, lastLowPrice: 1250, low24hPrice: 1200, changeLast48hPercent: 0, lastOfferCount: 50, iconLink: null, wikiLink: null,
+    sellFor: [], buyFor: [{ price: 9, priceRUB: 1100, currency: 'USD', vendor: { name: 'Peacekeeper', normalizedName: 'peacekeeper', minTraderLevel: 3 } }],
+    properties: { __typename: 'ItemPropertiesAmmo', caliber: 'Caliber556x45NATO', damage: 49, projectileCount: 1, penetrationPower: 44, armorDamage: 47, fragmentationChance: 0.44, initialSpeed: 945, tracer: false, ammoType: 'bullet' } },
+  { id: 'ps556', name: '5.56x45mm FMJ', shortName: 'FMJ', normalizedName: '556x45mm-fmj', basePrice: 200, width: 1, height: 1, types: ['ammo'],
+    avg24hPrice: 300, lastLowPrice: 280, low24hPrice: 260, changeLast48hPercent: 0, lastOfferCount: 50, iconLink: null, wikiLink: null,
+    sellFor: [], buyFor: [{ price: 120, priceRUB: 120, currency: 'RUB', vendor: { name: 'Prapor', normalizedName: 'prapor', minTraderLevel: 1 } }],
+    properties: { __typename: 'ItemPropertiesAmmo', caliber: 'Caliber556x45NATO', damage: 57, projectileCount: 1, penetrationPower: 23, armorDamage: 33, fragmentationChance: 0.4, initialSpeed: 957, tracer: false, ammoType: 'bullet' } },
+  { id: 'rgd5', name: 'RGD-5 hand grenade', shortName: 'RGD-5', normalizedName: 'rgd-5', basePrice: 9000, width: 1, height: 1, types: ['grenade'],
+    avg24hPrice: 12000, lastLowPrice: 11000, low24hPrice: 10000, changeLast48hPercent: 0, lastOfferCount: 50, iconLink: null, wikiLink: null, sellFor: [], buyFor: [], properties: { __typename: 'ItemPropertiesGrenade' } },
 ];
 
 const fleaMarket = { minPlayerLevel: 15, enabled: true, sellOfferFeeRate: 0.03, sellRequirementFeeRate: 0.03 };

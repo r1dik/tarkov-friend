@@ -38,7 +38,7 @@ jobs:
           sleep 5
           # Run every check even when one fails, then fail at the end.
           bad=0
-          for t in ocr map stash loot hideout; do node test/browser-$t.js http://localhost:7399 "$(which google-chrome || which chromium)" || { echo "::error::browser-$t failed"; bad=1; }; done
+          for t in ocr map stash loot hideout ammo; do node test/browser-$t.js http://localhost:7399 "$(which google-chrome || which chromium)" || { echo "::error::browser-$t failed"; bad=1; }; done
           exit $bad
 
   windows:

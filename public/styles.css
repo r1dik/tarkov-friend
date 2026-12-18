@@ -266,3 +266,17 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .ex-row .muted { font-size: 0.85em; }
 .ex-cond { color: #f0b429; }
 .ex-conds { margin: 4px 0 0; padding-left: 18px; }
+
+/* Ammo tab */
+.ammo-wrap { overflow-x: auto; }
+table.ammo { border-collapse: collapse; min-width: 820px; }
+table.ammo th, table.ammo td { padding: 5px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+table.ammo th { cursor: pointer; user-select: none; }
+table.ammo th.sorted { color: var(--accent, #d4b26a); }
+.ammo-name { display: flex; align-items: center; gap: 8px; }
+.ammo-name img { width: 28px; height: 28px; object-fit: contain; }
+.ac-cell { display: flex; gap: 3px; }
+.ac { display: inline-block; width: 20px; text-align: center; border-radius: 3px; font-size: .85em; font-weight: 700; }
+.ac.good { background: #2f7d32; color: #fff; }
+.ac.some { background: #b8860b; color: #fff; }
+.ac.poor { background: #3a3a3a; color: #888; }

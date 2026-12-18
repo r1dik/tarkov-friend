@@ -1520,6 +1520,7 @@ function onModeChanged() {
   if (typeof onStashModeChanged === 'function') onStashModeChanged();
   if (typeof onHideoutModeChanged === 'function') onHideoutModeChanged();
   if (typeof onNeededChanged === 'function') onNeededChanged(true);
+  if (typeof onAmmoChanged === 'function') onAmmoChanged();
 }
 
 // ---------------------------------------------------------------- flea tab

@@ -52,6 +52,17 @@ const { analyzeItem, searchItems } = require('../lib/flea');
       return `${data.length} stations, ${lv.length} levels; with traders ${tr}, skills ${sk}, stations ${sn}; station ids without a name ${named}; e.g. ${JSON.stringify({ traders: ex?.traders, stations: ex?.stations?.map(s => s.name), skills: ex?.skills, seconds: ex?.seconds })}`;
     });
   }
+  for (const mode of ['regular', 'pvp-season']) {
+    await check(`ammo stats and extract conditions (${mode})`, async () => {
+      const { data } = await td.getItems(mode);
+      const ammo = data.items.filter(i => i.ammo);
+      if (ammo.length < 100) throw new Error(`only ${ammo.length} rounds with stats`);
+      const maps = (await td.getMaps(mode)).data;
+      const paid = maps.flatMap(m => m.extracts.filter(e => e.pay).map(e => `${m.name}: ${e.name} ${e.pay.count}× ${e.pay.name}`));
+      const sw = maps.flatMap(m => m.extracts.filter(e => e.switches).map(e => `${m.name}: ${e.name} (${e.switches.join(', ')})`));
+      return `${ammo.length} rounds; paid extracts ${paid.length}: ${paid.slice(0, 8).join('; ')}; switch extracts ${sw.length}: ${sw.slice(0, 8).join('; ')}`;
+    });
+  }
   for (const mode of ['regular', 'pve', 'pvp-season']) {
     await check(`map extras (${mode})`, async () => {
       const { data } = await td.getMaps(mode);
