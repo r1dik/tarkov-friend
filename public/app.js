@@ -1521,6 +1521,7 @@ function onModeChanged() {
   if (typeof onHideoutModeChanged === 'function') onHideoutModeChanged();
   if (typeof onNeededChanged === 'function') onNeededChanged(true);
   if (typeof onAmmoChanged === 'function') onAmmoChanged();
+  if (typeof onTradesChanged === 'function') onTradesChanged();
 }
 
 // ---------------------------------------------------------------- flea tab
@@ -1695,6 +1696,7 @@ function connectEvents() {
   });
   es.addEventListener('hideout', e => { if (typeof onHideoutEvent === 'function') onHideoutEvent(JSON.parse(e.data)); });
   for (const ev of ['hideout', 'progress', 'needed']) es.addEventListener(ev, () => { if (typeof onNeededChanged === 'function') onNeededChanged(); });
+  for (const ev of ['hideout', 'progress', 'trades']) es.addEventListener(ev, () => { if (typeof onTradesChanged === 'function') onTradesChanged(); });
   es.addEventListener('toast', e => { const d = JSON.parse(e.data); toast(d.text, d.kind); });
   es.addEventListener('update', e => { app.update = JSON.parse(e.data); renderUpdate(); });
   es.addEventListener('capture', e => { if (typeof onCapture === 'function') onCapture(JSON.parse(e.data)); });

@@ -280,3 +280,17 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 .ac.good { background: #2f7d32; color: #fff; }
 .ac.some { background: #b8860b; color: #fff; }
 .ac.poor { background: #3a3a3a; color: #888; }
+
+/* Crafts and barters tab */
+.trades-traders { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; }
+.trader-lv select { margin-left: 4px; }
+.trades-list { display: flex; flex-direction: column; gap: 4px; max-width: 1200px; }
+.trade-row { display: grid; grid-template-columns: minmax(220px, 1.2fr) 2fr minmax(200px, 1fr); gap: 12px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+.trade-row.locked { opacity: .6; }
+.trade-out { display: flex; align-items: center; gap: 8px; }
+.trade-out img, .trade-in img { width: 28px; height: 28px; object-fit: contain; }
+.trade-ins { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.trade-in { display: inline-flex; align-items: center; gap: 4px; }
+.trade-in.tool { font-style: italic; opacity: .8; }
+.trade-num .gain { color: #57ab5a; font-weight: 700; }
+.trade-num .loss { color: #e5534b; font-weight: 700; }

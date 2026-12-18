@@ -53,7 +53,18 @@ const { analyzeItem, searchItems } = require('../lib/flea');
     });
   }
   for (const mode of ['regular', 'pvp-season']) {
-    await check(`ammo stats and extract conditions (${mode})`, async () => {
+    await check(`crafts and barters with prices (${mode})`, async () => {
+      const { tradeTable } = require('../lib/trades');
+      const [{ data: tr }, { data: it }] = await Promise.all([td.getTrades(mode), td.getItems(mode)]);
+      if (tr.crafts.length < 100 || tr.barters.length < 300) throw new Error(`crafts ${tr.crafts.length}, barters ${tr.barters.length}`);
+      const rows = tradeTable({ crafts: tr.crafts, barters: tr.barters, items: it.items, flea: it.flea, profile: { playerLevel: 40 }, built: {}, traderLevels: {}, done: new Set() });
+      const priced = rows.filter(r => r.profit != null);
+      const named = rows.filter(r => r.where && r.where.length > 0 && !/^[0-9a-f]{24}$/.test(r.where)).length;
+      const top = priced.filter(r => r.kind === 'craft').sort((a, b) => b.perHour - a.perHour).slice(0, 3).map(r => `${r.out.shortName} at ${r.where} ${r.level}: ${r.perHour}/h`);
+      const tools = rows.filter(r => r.inputs.some(i => i.tool)).length;
+      return `${tr.crafts.length} crafts, ${tr.barters.length} barters, ${tr.traders.length} traders; priced ${priced.length}; named places ${named}/${rows.length}; with tools ${tools}; best per hour ${top.join('; ')}`;
+    });
+ and extract conditions (${mode})`, async () => {
       const { data } = await td.getItems(mode);
       const ammo = data.items.filter(i => i.ammo);
       if (ammo.length < 100) throw new Error(`only ${ammo.length} rounds with stats`);

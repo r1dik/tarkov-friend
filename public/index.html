@@ -18,6 +18,7 @@
       <button data-tab="hideout">Hideout</button>
       <button data-tab="needed">Needed items</button>
       <button data-tab="ammo">Ammo</button>
+      <button data-tab="trades">Crafts &amp; barters</button>
       <button data-tab="settings">Settings</button>
     </nav>
     <div class="status">
@@ -231,6 +232,19 @@
       <div id="ammo-table" class="ammo-wrap"></div>
     </section>
 
+    <section id="tab-trades" class="tab">
+      <p class="muted">Hideout crafts and trader barters for your <b id="trades-mode">PvP</b> character, by what they earn at today's prices. Inputs are priced where you can buy them cheapest now, results where they sell best after the flea fee. Tools aren't used up, so they don't count toward the cost. Station levels come from the Hideout tab; set your trader levels here.</p>
+      <div id="trades-traders" class="trades-traders"></div>
+      <div class="needed-filters">
+        <input type="search" id="trades-search" placeholder="Search items, stations or traders" autocomplete="off">
+        <select id="trades-kind" aria-label="Kind"><option value="">Crafts and barters</option><option value="craft">Crafts only</option><option value="barter">Barters only</option></select>
+        <select id="trades-sort" aria-label="Sort"><option value="profit">Most profit each</option><option value="hour">Most profit per hour</option><option value="saves">Barters: most saved next to buying</option></select>
+        <label class="check"><input type="checkbox" id="trades-now" checked> Only what I can do now</label>
+      </div>
+      <div id="trades-meta" class="muted small"></div>
+      <div id="trades-list" class="trades-list"></div>
+    </section>
+
     <section id="tab-settings" class="tab">
       <form id="settings-form" class="settings">
         <fieldset>
@@ -311,5 +325,6 @@
   <script src="hideout.js"></script>
   <script src="needed.js"></script>
   <script src="ammo.js"></script>
+  <script src="trades.js"></script>
 </body>
 </html>

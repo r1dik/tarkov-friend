@@ -101,6 +101,7 @@ function makeFetch({ failHosts = [], calls = [] } = {}) {
       else if (/^query Maps/.test(query)) data = { data: { maps } };
       else if (/^query Items/.test(query)) data = { data: { items, fleaMarket } };
       else if (/^query TarkovFriendStations/.test(query)) data = { data: { hideoutStations } };
+      else if (/^query TarkovFriendTrades/.test(query)) data = { data: trades };
       else return { ok: false, status: 400, json: async () => ({}), text: async () => '{}' };
     } else if (url.includes('maps.json')) data = metaJson;
     else return { ok: false, status: 404, json: async () => ({}), text: async () => '{}' };
@@ -108,4 +109,20 @@ function makeFetch({ failHosts = [], calls = [] } = {}) {
   };
 }
 
-module.exports = { tasks, maps, items, fleaMarket, hideoutStations, makeFetch };
+// Two crafts at the Medstation and one Peacekeeper barter (5.56 FMJ and a Salewa-free trade).
+const trades = {
+  crafts: [
+    { id: 'c1', level: 1, duration: 3600, station: { id: 'st-med', name: 'Medstation' }, taskUnlock: null,
+      requiredItems: [{ item: { id: '59faff1d86f7746c51718c9c' }, count: 1, attributes: [] }, { item: { id: '5d235bb686f77443f4331278' }, count: 1, attributes: [{ type: 'tool', name: 'tool', value: 'true' }] }],
+      rewardItems: [{ item: { id: '5c0530ee86f774697952d952' }, count: 1 }] },
+    { id: 'c2', level: 2, duration: 7200, station: { id: 'st-med', name: 'Medstation' }, taskUnlock: null,
+      requiredItems: [{ item: { id: 'ps556' }, count: 10, attributes: [] }], rewardItems: [{ item: { id: 'm855a1' }, count: 5 }] },
+  ],
+  barters: [
+    { id: 'b1', level: 2, buyLimit: 5, trader: { id: 'tr-pk', name: 'Peacekeeper' }, taskUnlock: { id: 't1', name: 'Debut' },
+      requiredItems: [{ item: { id: '59faff1d86f7746c51718c9c' }, count: 1 }], rewardItems: [{ item: { id: '5c0530ee86f774697952d952' }, count: 1 }] },
+  ],
+  traders: [{ id: 'tr-pk', name: 'Peacekeeper', normalizedName: 'peacekeeper', levels: [{ level: 1 }, { level: 2 }, { level: 3 }, { level: 4 }] }],
+};
+
+module.exports = { tasks, maps, items, fleaMarket, hideoutStations, trades, makeFetch };

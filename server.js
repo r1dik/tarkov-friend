@@ -18,6 +18,7 @@ const { GameShotCleaner } = require('./lib/gameshots');
 const hideoutLib = require('./lib/hideout');
 const { neededList } = require('./lib/needed');
 const { ammoTable } = require('./lib/ammo');
+const { tradeTable } = require('./lib/trades');
 const { Updater } = require('./lib/updater');
 const VERSION = require('./package.json').version;
 
@@ -543,6 +544,26 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       const items = await td.getItems(mode);
       const t = ammoTable(items.data.items, items.data.flea, settings.profile(mode));
       return json(res, { mode, ...t, fleaLevel: items.data.flea?.minPlayerLevel ?? null, profile: settings.profile(mode), note: items.error || null, error: items.error || null, stale: items.stale, fetchedAt: items.fetchedAt });
+    }
+    // ---- hideout crafts and trader barters, with profit for this character
+    if (p === '/api/trades' || p === '/api/trades/traders') {
+      const mode = VALID_MODES.includes(url.searchParams.get('mode')) ? url.searchParams.get('mode') : effectiveMode();
+      if (p === '/api/trades/traders' && req.method === 'POST') {
+        const body = await readBody(req);
+        const m = VALID_MODES.includes(body.mode) ? body.mode : effectiveMode();
+        const tr = await td.getTrades(m);
+        const known = new Set(tr.data.traders.map(x => x.id));
+        const levels = progress.setTraders(m, Object.fromEntries(Object.entries(body.levels || {}).filter(([id]) => known.has(id))));
+        broadcast('trades', { mode: m });
+        return json(res, { mode: m, traderLevels: levels });
+      }
+      const [tr, items] = await Promise.all([td.getTrades(mode), td.getItems(mode)]);
+      const done = new Set(Object.entries(progress.get(mode)).filter(([, s]) => s === 'done').map(([id]) => id));
+      const rows = tradeTable({ crafts: tr.data.crafts, barters: tr.data.barters, items: items.data.items, flea: items.data.flea,
+        profile: settings.profile(mode), built: progress.hideout(mode), traderLevels: progress.traders(mode), done });
+      return json(res, { mode, rows, traders: tr.data.traders, traderLevels: progress.traders(mode), hideoutSet: Object.keys(progress.hideout(mode)).length > 0,
+        fleaLocked: (settings.profile(mode).playerLevel ?? 1) < (items.data.flea?.minPlayerLevel ?? 15), fleaLevel: items.data.flea?.minPlayerLevel ?? null,
+        error: tr.error || items.error || null, stale: tr.stale || items.stale, fetchedAt: tr.fetchedAt });
     }
     // ---- every item open quests and the hideout still want
     if (p === '/api/needed') {
