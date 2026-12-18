@@ -15,6 +15,7 @@ const { scanLogHistory } = require('./lib/history');
 const { missingPrerequisites, matchQuestNames } = require('./lib/quests');
 const { Capturer, CaptureStore, WindowsHelper } = require('./lib/capture');
 const { GameShotCleaner } = require('./lib/gameshots');
+const hideoutLib = require('./lib/hideout');
 const { Updater } = require('./lib/updater');
 const VERSION = require('./package.json').version;
 
@@ -58,6 +59,24 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   function broadcast(type, data) {
     const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const res of clients) res.write(msg);
+  }
+  // Hideout levels this character still has to build, as the flat list the loot check reads. If the
+  // station list can't load, every level counts (the older behaviour), so no need is dropped.
+  async function hideoutStillNeeded(mode) {
+    try {
+      const st = await td.getHideoutStations(mode);
+      return hideoutLib.levelsStillNeeded(st.data, progress.hideout(mode));
+    } catch (err) {
+      log.warn?.(`hideout stations: ${err.message}`);
+      try { return (await td.getHideout(mode)).data; } catch { return null; }
+    }
+  }
+  // itemId -> { count, uses: [{ station, level, count }] } for the flea results.
+  async function hideoutKeep(mode) {
+    try {
+      const st = await td.getHideoutStations(mode);
+      return new Map(hideoutLib.itemsToKeep(st.data, progress.hideout(mode)).map(k => [k.id, { count: k.count, uses: k.uses }]));
+    } catch { return new Map(); }
   }
   function publicState() { return { ...state, mode: effectiveMode() }; }
   function note(text, kind = 'info') {
@@ -394,7 +413,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       if (!capturer.supported) return json(res, { error: 'Screen capture works on Windows only. Drop or paste a picture instead.' }, 400);
       try {
         const body = await readBody(req).catch(() => ({}));
-        const purpose = ['stash', 'quests', 'loot-scan'].includes(body.purpose) ? body.purpose : null;
+        const purpose = ['stash', 'quests', 'loot-scan', 'hideout'].includes(body.purpose) ? body.purpose : null;
         return json(res, await capturer.capture({ which: settings.get('captureScreen'), source: 'button', purpose }));
       } catch (err) {
         return json(res, { error: `Couldn't take the screenshot: ${err.message}` }, 500);
@@ -426,9 +445,9 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       return json(res, { mode, tasks: {} });
     }
     if (p === '/api/flea/search') {
-      const data = await td.getItems(modeParam);
+      const [data, keep] = await Promise.all([td.getItems(modeParam), hideoutKeep(modeParam)]);
       const results = searchItems(data.data.items, url.searchParams.get('q'), 40)
-        .map(item => ({ item, analysis: analyzeItem(item, data.data.flea, settings.profile(modeParam)) }));
+        .map(item => ({ item, analysis: analyzeItem(item, data.data.flea, settings.profile(modeParam)), hideout: keep.get(item.id) || null }));
       return json(res, { mode: data.mode, requestedMode: modeParam, results, flea: data.data.flea, source: data.data.source, error: data.error || null, stale: data.stale, fetchedAt: data.fetchedAt });
     }
     // ---- stash value from a picture
@@ -469,10 +488,10 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       const [data, tasks, hideout] = await Promise.all([
         td.getItems(mode),
         td.getTasks(mode).catch(() => null),
-        td.getHideout(mode).catch(err => { log.warn?.(`hideout: ${err.message}`); return null; }),
+        hideoutStillNeeded(mode),
       ]);
       const picks = (Array.isArray(body.items) ? body.items : []).slice(0, 500).filter(x => x && typeof x.id === 'string');
-      const idx = loot.needsIndex(tasks?.data || [], progress.get(mode), hideout?.data || []);
+      const idx = loot.needsIndex(tasks?.data || [], progress.get(mode), hideout || []);
       const results = loot.withNeeds(stash.value(data.data.items, data.data.flea, settings.profile(mode), picks), data.data.items, idx);
       let popup = null, popupWindow = null;
       const at = body.popupAt;
@@ -480,6 +499,43 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         popup = await capturer.popup(at.x, at.y, loot.popupText(results[0]), 4000).then(r => { popupWindow = r?.handle ? { handle: r.handle, drawn: r.drawn, byTitle: r.byTitle, rouble: r.rouble } : null; return r?.visible === false ? 'made but not showing' : 'shown'; }, err => `failed: ${err.message}`);
       }
       return json(res, { mode, pricesFrom: data.mode, results, hideoutKnown: !!hideout, questsKnown: !!tasks, popup, popupWindow, flea: data.data.flea, error: data.error || null, fetchedAt: data.fetchedAt });
+    }
+    // ---- hideout: levels built per character, what the next levels need, reading the Hideout screen
+    if (p === '/api/hideout') {
+      const mode = VALID_MODES.includes(url.searchParams.get('mode')) ? url.searchParams.get('mode') : effectiveMode();
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        const m = VALID_MODES.includes(body.mode) ? body.mode : mode;
+        const st = await td.getHideoutStations(m);
+        const known = new Set(st.data.map(x => x.id));
+        const levels = Object.fromEntries(Object.entries(body.levels || {}).filter(([id]) => known.has(id)));
+        const built = progress.setHideout(m, levels, body.source === 'screenshot' ? 'screenshot' : 'manual');
+        const intel = st.data.find(x => /intelligence/i.test(x.name) || x.key === 'intelligence-center');
+        if (intel && intel.id in levels) settings.update({ profiles: { [m]: { intelCenter: Math.min(3, built[intel.id] || 0) } } });
+        broadcast('hideout', { mode: m, built });
+        return json(res, { mode: m, built, profile: settings.profile(m) });
+      }
+      const [st, items] = await Promise.all([td.getHideoutStations(mode), td.getItems(mode).catch(() => null)]);
+      const built = progress.hideout(mode);
+      const ids = new Set(st.data.flatMap(x => x.levels.flatMap(lv => lv.items.map(i => i.id))));
+      const itemInfo = {};
+      for (const it of items?.data?.items || []) {
+        if (!ids.has(it.id)) continue;
+        const a = analyzeItem(it, items.data.flea, settings.profile(mode));
+        itemInfo[it.id] = { name: it.name, shortName: it.shortName, icon: it.icon || it.iconLink || null, buy: [a?.fleaPrice, a?.cheapestBuy?.priceRUB].filter(v => v > 0).reduce((m, v) => (m == null || v < m ? v : m), null) };
+      }
+      return json(res, { mode, stations: st.data, built, items: itemInfo, keep: hideoutLib.itemsToKeep(st.data, built), keepNext: hideoutLib.itemsToKeep(st.data, built, { nextOnly: true }), profile: settings.profile(mode), error: st.error || null, stale: st.stale, fetchedAt: st.fetchedAt });
+    }
+    if (p === '/api/hideout/match' && req.method === 'POST') {
+      const body = await readBody(req, 4e6);
+      const mode = VALID_MODES.includes(body.mode) ? body.mode : effectiveMode();
+      const st = await td.getHideoutStations(mode);
+      const words = (Array.isArray(body.words) ? body.words : []).slice(0, 4000)
+        .filter(w => w && typeof w.text === 'string')
+        .map(w => ({ text: w.text.slice(0, 60), x0: Number(w.x0), y0: Number(w.y0), x1: Number(w.x1), y1: Number(w.y1) }));
+      const found = hideoutLib.readHideoutWords(words, st.data);
+      const built = progress.hideout(mode);
+      return json(res, { mode, pmcLevel: found.pmcLevel, stations: found.stations.map(f => ({ ...f, current: built[f.stationId] || 0 })), playerLevel: settings.profile(mode).playerLevel });
     }
     if (p === '/api/settings') {
       if (req.method === 'POST') {

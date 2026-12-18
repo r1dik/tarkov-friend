@@ -216,3 +216,22 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 /* Every stair's arrow (drawStair): dark on the yellow or orange flight, no box around it. */
 .stair-ar { position: absolute; transform: translate(-50%, -50%); font: 900 11px/1 system-ui, sans-serif; color: #1c242c; text-shadow: 0 0 2px #fff8d0, 0 0 2px #fff8d0; white-space: nowrap; pointer-events: none; }
 .stair-ar .u, .stair-ar .d { color: #1c242c; }
+
+/* Hideout tab */
+#tab-hideout.active { display: block; overflow: auto; padding: 12px 16px; }
+.hideout-head { max-width: 1100px; }
+.hideout-cols { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.hideout-stations { flex: 1 1 560px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.hideout-station { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.hideout-station.maxed { opacity: .6; }
+.hs-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.hs-head select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
+.hs-next p { margin: 4px 0 0; }
+.hideout-items { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.hideout-items li { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.hideout-items img { width: 26px; height: 26px; object-fit: contain; background: var(--panel2); border-radius: 3px; }
+.hideout-items.keep { flex-direction: column; gap: 4px; }
+.hideout-keep { flex: 0 1 300px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; max-height: 80vh; overflow: auto; }
+.hideout-keep h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; color: var(--muted); }
+.hideout-tag { color: var(--blue); }
+#hideout-ocr table { margin: 8px 0; }

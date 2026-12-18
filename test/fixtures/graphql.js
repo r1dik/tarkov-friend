@@ -66,6 +66,18 @@ const items = [
 
 const fleaMarket = { minPlayerLevel: 15, enabled: true, sellOfferFeeRate: 0.03, sellRequirementFeeRate: 0.03 };
 
+const hideoutStations = [
+  { id: 'st-med', name: 'Medstation', normalizedName: 'medstation', levels: [
+    { level: 1, constructionTime: 0, itemRequirements: [{ item: { id: '5c0530ee86f774697952d952' }, count: 1 }], traderRequirements: [], skillRequirements: [], stationLevelRequirements: [] },
+    { level: 2, constructionTime: 7200, itemRequirements: [{ item: { id: '59faff1d86f7746c51718c9c' }, count: 2 }], traderRequirements: [{ trader: { id: 't', name: 'Therapist' }, value: 2 }], skillRequirements: [], stationLevelRequirements: [{ station: { id: 'st-intel', name: 'Intelligence Center' }, level: 1 }] },
+  ] },
+  { id: 'st-intel', name: 'Intelligence Center', normalizedName: 'intelligence-center', levels: [
+    { level: 1, constructionTime: 3600, itemRequirements: [{ item: { id: '59faff1d86f7746c51718c9c' }, count: 1 }], traderRequirements: [], skillRequirements: [{ skill: { name: 'Attention' }, level: 3 }], stationLevelRequirements: [] },
+    { level: 2, constructionTime: 3600, itemRequirements: [], traderRequirements: [], skillRequirements: [], stationLevelRequirements: [] },
+    { level: 3, constructionTime: 3600, itemRequirements: [{ item: { id: '5c0530ee86f774697952d952' }, count: 3 }], traderRequirements: [], skillRequirements: [], stationLevelRequirements: [] },
+  ] },
+];
+
 function makeFetch({ failHosts = [], calls = [] } = {}) {
   const metaJson = require('./maps-meta.json');
   return async (url, opts = {}) => {
@@ -78,6 +90,7 @@ function makeFetch({ failHosts = [], calls = [] } = {}) {
       if (/^query Tasks/.test(query)) data = { data: { tasks: variables.mode === 'pve' ? tasks.slice(0, 2) : tasks } };
       else if (/^query Maps/.test(query)) data = { data: { maps } };
       else if (/^query Items/.test(query)) data = { data: { items, fleaMarket } };
+      else if (/^query TarkovFriendStations/.test(query)) data = { data: { hideoutStations } };
       else return { ok: false, status: 400, json: async () => ({}), text: async () => '{}' };
     } else if (url.includes('maps.json')) data = metaJson;
     else return { ok: false, status: 404, json: async () => ({}), text: async () => '{}' };
@@ -85,4 +98,4 @@ function makeFetch({ failHosts = [], calls = [] } = {}) {
   };
 }
 
-module.exports = { tasks, maps, items, fleaMarket, makeFetch };
+module.exports = { tasks, maps, items, fleaMarket, hideoutStations, makeFetch };

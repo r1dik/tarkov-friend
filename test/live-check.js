@@ -40,6 +40,18 @@ const { analyzeItem, searchItems } = require('../lib/flea');
       return `${hideout.data.length} hideout upgrades over ${st.size} stations (e.g. ${[...st].slice(0, 3).join(', ')}); ${idx.size} items wanted; most wanted ${gp[0]} by ${gp[1].length}; objective types ${JSON.stringify(types)}`;
     });
   }
+  for (const mode of ['regular', 'pvp-season']) {
+    await check(`hideout stations with every requirement (${mode})`, async () => {
+      const { data } = await td.getHideoutStations(mode);
+      if (data.length < 15) throw new Error(`only ${data.length} stations`);
+      const lv = data.flatMap(s => s.levels);
+      const tr = lv.filter(l => l.traders.length).length, sk = lv.filter(l => l.skills.length).length, sn = lv.filter(l => l.stations.length).length;
+      if (!tr || !sn) throw new Error(`requirements missing: traders ${tr}, stations ${sn}`);
+      const ex = lv.find(l => l.traders.length && l.stations.length);
+      const named = lv.flatMap(l => l.stations).filter(s => s.name === s.id).length;
+      return `${data.length} stations, ${lv.length} levels; with traders ${tr}, skills ${sk}, stations ${sn}; station ids without a name ${named}; e.g. ${JSON.stringify({ traders: ex?.traders, stations: ex?.stations?.map(s => s.name), skills: ex?.skills, seconds: ex?.seconds })}`;
+    });
+  }
   for (const mode of ['regular', 'pve', 'pvp-season']) {
     await check(`map extras (${mode})`, async () => {
       const { data } = await td.getMaps(mode);

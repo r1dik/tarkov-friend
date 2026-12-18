@@ -15,6 +15,7 @@
       <button data-tab="quests">Quests</button>
       <button data-tab="flea">Flea market</button>
       <button data-tab="loot">Loot</button>
+      <button data-tab="hideout">Hideout</button>
       <button data-tab="settings">Settings</button>
     </nav>
     <div class="status">
@@ -181,6 +182,29 @@
       </div>
     </section>
 
+    <section id="tab-hideout" class="tab">
+      <div class="hideout-head">
+        <p class="muted">Set the level you've built for each station. The <b id="hideout-mode">PvP</b> character has its own hideout. What the next level needs shows under each station, and the loot check and flea prices mark items you still need.</p>
+        <div class="capture-row">
+          <button type="button" id="hideout-capture">Take a screenshot</button>
+          <select id="hideout-delay" aria-label="When to take it"><option value="0">now</option><option value="3">in 3 seconds</option><option value="5" selected>in 5 seconds</option></select>
+          <label class="drop-zone small-drop" id="hideout-drop">or drop a Hideout or Character screen picture here <input type="file" id="hideout-file" accept="image/*" multiple></label>
+        </div>
+        <p class="muted small">Open the Hideout in the game, with the station list showing their levels, then take the picture. A picture of the Character screen reads your PMC level. You check what it read before anything is saved, and the picture is deleted after.</p>
+        <div id="hideout-ocr-status" class="muted"></div>
+        <div id="hideout-ocr"></div>
+      </div>
+      <div id="hideout-banner" class="banner" hidden></div>
+      <div class="hideout-cols">
+        <div id="hideout-stations" class="hideout-stations"></div>
+        <div class="hideout-keep">
+          <h3>Items to keep</h3>
+          <label class="check"><input type="checkbox" id="hideout-next-only"> Only for each station's next level</label>
+          <div id="hideout-keep-list"></div>
+        </div>
+      </div>
+    </section>
+
     <section id="tab-settings" class="tab">
       <form id="settings-form" class="settings">
         <fieldset>
@@ -189,7 +213,7 @@
           <label class="check"><input type="checkbox" name="followGameMode"> Switch automatically to the mode the game reports in its log</label>
           <p class="subhead">Your <b id="profile-mode">PvP</b> character</p>
           <label class="field">PMC level <input type="number" data-profile="playerLevel" min="1" max="79"></label>
-          <label class="field">Intelligence Center level <input type="number" data-profile="intelCenter" min="0" max="3"></label>
+          <p class="muted small">Intelligence Center level: <b id="intel-from-hideout">0</b>, set on the Hideout tab.</p>
           <label class="field">Hideout Management skill <input type="number" data-profile="hideoutManagement" min="0" max="51"></label>
         </fieldset>
         <fieldset>
@@ -258,5 +282,6 @@
   <script src="import.js"></script>
   <script src="stash.js"></script>
   <script src="loot.js"></script>
+  <script src="hideout.js"></script>
 </body>
 </html>

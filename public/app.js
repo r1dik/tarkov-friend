@@ -1505,6 +1505,7 @@ function onModeChanged() {
   if ($('#flea-search').value.trim().length >= 2) runFleaSearch();
   if (typeof renderOcrResults === 'function') renderOcrResults();
   if (typeof onStashModeChanged === 'function') onStashModeChanged();
+  if (typeof onHideoutModeChanged === 'function') onHideoutModeChanged();
 }
 
 // ---------------------------------------------------------------- flea tab
@@ -1526,7 +1527,8 @@ async function runFleaSearch() {
   banner.textContent = data.error || (data.stale ? "Couldn't reach tarkov.dev, these prices are from the last update." : '');
   $('#flea-meta').textContent = `${MODE_LABEL[data.mode] || data.mode} prices · updated ${new Date(data.fetchedAt).toLocaleTimeString()} · flea from level ${data.flea.minPlayerLevel}`;
   if (!data.results.length) { tbody.innerHTML = '<tr><td colspan="8" class="muted">No items match.</td></tr>'; return; }
-  tbody.innerHTML = data.results.map(({ item, analysis: a }) => {
+  tbody.innerHTML = data.results.map(({ item, analysis: a, hideout: hk }) => {
+    const keepTag = hk ? `<br><small class="hideout-tag" title="${esc(hk.uses.map(u => `${u.station} level ${u.level}: ${u.count}`).join('\n'))}">Hideout: ${esc(hideoutUsesText(hk))}</small>` : '';
     const ch = item.change48hPct;
     const v = a.verdict;
     const sell = v.sellTo === 'flea' ? `<span class="sell flea">Flea${v.locked ? ' (locked)' : ''}<small>${esc(v.reason)}</small></span>`
@@ -1534,7 +1536,7 @@ async function runFleaSearch() {
         : `<span class="muted">${esc(v.reason)}</span>`;
     const buy = a.cheapestBuy ? `${rub(a.cheapestBuy.priceRUB)}<br><small class="muted">${esc(a.cheapestBuy.trader)}${a.cheapestBuy.level ? ` LL${a.cheapestBuy.level}` : ''}</small>` : '<span class="muted">–</span>';
     return `<tr>
-      <td><div class="item-cell">${item.icon ? `<img src="${esc(item.icon)}" alt="" loading="lazy">` : ''}<div><a href="${esc(item.wiki || '#')}" target="_blank" rel="noopener">${esc(item.name)}</a><br><small class="muted">${esc(item.shortName)} · ${item.slots} slot${item.slots > 1 ? 's' : ''}${item.offers != null ? ` · ${item.offers} offers` : ''}</small></div></div></td>
+      <td><div class="item-cell">${item.icon ? `<img src="${esc(item.icon)}" alt="" loading="lazy">` : ''}<div><a href="${esc(item.wiki || '#')}" target="_blank" rel="noopener">${esc(item.name)}</a><br><small class="muted">${esc(item.shortName)} · ${item.slots} slot${item.slots > 1 ? 's' : ''}${item.offers != null ? ` · ${item.offers} offers` : ''}</small>${keepTag}</div></div></td>
       <td class="num">${item.noFlea ? '<span class="muted">Not on flea</span>' : rub(a.fleaPrice)}${ch != null && !item.noFlea ? `<br><small class="${ch >= 0 ? 'up' : 'down'}">${ch >= 0 ? '+' : ''}${ch.toFixed(1)}% 48h</small>` : ''}${item.avg24h ? `<br><small class="muted">avg ${rub(item.avg24h)}</small>` : ''}</td>
       <td class="num">${a.fee != null ? rub(a.fee) : '–'}</td>
       <td class="num">${a.fleaNet != null ? rub(a.fleaNet) : '–'}</td>
@@ -1544,6 +1546,12 @@ async function runFleaSearch() {
       <td class="num">${buy}</td>
     </tr>`;
   }).join('');
+}
+
+// "keep 3 for Workbench 2, Lavatory 3" for a hideout need.
+function hideoutUsesText(hk) {
+  const first = hk.uses.slice(0, 2).map(u => `${u.station} ${u.level}`).join(', ');
+  return `keep ${hk.count} for ${first}${hk.uses.length > 2 ? ` +${hk.uses.length - 2} more` : ''}`;
 }
 
 // ---------------------------------------------------------------- settings tab
@@ -1561,6 +1569,8 @@ function fillProfile() {
   const p = profile();
   $('#profile-mode').textContent = MODE_LABEL[app.mode] || app.mode;
   for (const el of document.querySelectorAll('#settings-form [data-profile]')) el.value = p[el.dataset.profile] ?? '';
+  const ic = $('#intel-from-hideout');
+  if (ic) ic.textContent = p.intelCenter ?? 0;
 }
 function renderTrackerStatus() {
   const s = app.state;
@@ -1668,6 +1678,7 @@ function connectEvents() {
     app.progress = d.tasks;
     renderQuests(); drawOverlays();
   });
+  es.addEventListener('hideout', e => { if (typeof onHideoutEvent === 'function') onHideoutEvent(JSON.parse(e.data)); });
   es.addEventListener('toast', e => { const d = JSON.parse(e.data); toast(d.text, d.kind); });
   es.addEventListener('update', e => { app.update = JSON.parse(e.data); renderUpdate(); });
   es.addEventListener('capture', e => { if (typeof onCapture === 'function') onCapture(JSON.parse(e.data)); });

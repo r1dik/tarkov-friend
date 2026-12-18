@@ -90,7 +90,7 @@ dz.addEventListener('drop', async e => {
   if (files.length) readPictures(await Promise.all(files.map(fileToImage)));
 });
 document.addEventListener('paste', async e => {
-  if ($('#import-panel').hidden || (typeof stashWants === 'function' && stashWants())) return;
+  if ($('#import-panel').hidden || (typeof stashWants === 'function' && stashWants()) || (typeof hideoutWants === 'function' && hideoutWants())) return;
   const files = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean);
   if (files.length) readPictures(await Promise.all(files.map(fileToImage)));
 });
@@ -279,11 +279,13 @@ $('#capture-now').addEventListener('click', async () => {
 
 // Called for the button, the hotkey (through the live event stream) and on reopen.
 async function onCapture(item) {
-  if (!item?.id || importUi.captures.has(item.id) || (typeof stashUi !== 'undefined' && stashUi.captures.has(item.id))) return;
+  if (!item?.id || importUi.captures.has(item.id) || (typeof stashUi !== 'undefined' && stashUi.captures.has(item.id)) || (typeof hideoutUi !== 'undefined' && hideoutUi.captures.has(item.id))) return;
   // Loot checks and scans go to the loot checker, which reads them and deletes them at once.
   if (String(item.purpose || '').startsWith('loot') && typeof lootOnCapture === 'function') return lootOnCapture(item);
   // Stash pictures: asked for by the stash panel, or taken with the hotkey while it's open.
   if (item.purpose === 'stash' || (!item.purpose && typeof stashWants === 'function' && stashWants())) return stashOnCapture(item);
+  // Hideout pictures: asked for by the Hideout tab, or taken with the hotkey while it's showing.
+  if (typeof hideoutOnCapture === 'function' && (item.purpose === 'hideout' || (!item.purpose && typeof hideoutWants === 'function' && hideoutWants()))) return hideoutOnCapture(item);
   const url = `/api/captures/file?id=${encodeURIComponent(item.id)}`;
   importUi.captures.set(item.id, { id: item.id, url });
   if ($('#import-panel').hidden) { showTab('quests'); $('#import-panel').hidden = false; loadRecentShots(); }
@@ -301,8 +303,9 @@ async function syncCaptures() {
 }
 
 function onCapturesCleared(d) {
-  if (Array.isArray(d?.ids)) for (const id of d.ids) { importUi.captures.delete(id); stashUi.captures.delete(id); }
-  else { importUi.captures.clear(); stashUi.captures.clear(); }
+  const hc = typeof hideoutUi !== 'undefined' ? hideoutUi.captures : new Map();
+  if (Array.isArray(d?.ids)) for (const id of d.ids) { importUi.captures.delete(id); stashUi.captures.delete(id); hc.delete(id); }
+  else { importUi.captures.clear(); stashUi.captures.clear(); hc.clear(); }
   renderCaptureHint();
 }
 
