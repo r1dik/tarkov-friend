@@ -941,27 +941,28 @@ function restyleSvgStairs(inner, meta) {
         } catch { /* not measurable */ }
         if (d != null) { pen = pts[pts.length - 1] || pen; probe.remove(); }
         const tp = pts.map(p => new DOMPoint(p.x, p.y).matrixTransform(m));
-        if (tp.length) pieces.push(tp);
+        if (tp.length) pieces.push({ tp, el });
       }
-      el.setAttribute('data-tf-old-stair', '1');
     }
     for (const [e, v] of hidden) e.style.display = v;
     // Pieces that touch or nearly touch are one flight.
-    const gap = 0.9 * perM, boxes = pieces.map(ps => ({ ps, x0: Math.min(...ps.map(p => p.x)), x1: Math.max(...ps.map(p => p.x)), y0: Math.min(...ps.map(p => p.y)), y1: Math.max(...ps.map(p => p.y)) }));
+    const gap = 0.9 * perM, boxes = pieces.map(({ tp: ps, el }) => ({ ps, el, x0: Math.min(...ps.map(p => p.x)), x1: Math.max(...ps.map(p => p.x)), y0: Math.min(...ps.map(p => p.y)), y1: Math.max(...ps.map(p => p.y)) }));
     const parent = boxes.map((_, i) => i), root = i => (parent[i] === i ? i : (parent[i] = root(parent[i])));
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], c = boxes[j];
       if (a.x0 - gap <= c.x1 && c.x0 - gap <= a.x1 && a.y0 - gap <= c.y1 && c.y0 - gap <= a.y1) parent[root(i)] = root(j);
     }
     const flights = new Map();
-    boxes.forEach((bx, i) => { const r = root(i); flights.set(r, (flights.get(r) || []).concat(bx.ps)); });
+    boxes.forEach((bx, i) => { const r = root(i), f = flights.get(r) || { ps: [], els: new Set() }; f.ps.push(...bx.ps); f.els.add(bx.el); flights.set(r, f); });
     if (!flights.size) continue;
     const out = document.createElementNS(SVG_NS, 'g');
     out.setAttribute('class', 'tf-stairs');
-    for (const ps of flights.values()) {
+    for (const { ps, els } of flights.values()) {
       const ring = orientedBox(ps);
       const w = Math.hypot(ring[1].x - ring[0].x, ring[1].y - ring[0].y), h = Math.hypot(ring[2].x - ring[1].x, ring[2].y - ring[1].y);
-      if (Math.max(w, h) < 0.8 * perM) continue;
+      // Too small to be a flight, or so long it is something else drawn with the stairs (a rail, a hall): left as drawn.
+      if (Math.max(w, h) < 0.8 * perM || Math.max(w, h) > 12 * perM) continue;
+      for (const e of els) e.setAttribute('data-tf-old-stair', '1');
       // A flight drawn as a thin line gets a stair's width.
       const minW = 1.2 * perM;
       if (Math.min(w, h) < minW) widen(ring, minW);
