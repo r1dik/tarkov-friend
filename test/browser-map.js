@@ -302,9 +302,9 @@ const puppeteer = require('puppeteer-core');
   const icLabels = await page.$$eval('#map .fp button', e => e.map(x => x.textContent));
   console.log(`Interchange floor buttons: ${icLabels.join(' ')}`);
   if (!icLabels.includes('P') || icLabels.includes('3F')) errors.push(`Interchange floor buttons read ${icLabels.join(' ')}`);
-  const ramps = await page.evaluate(() => [...mapView.svgInner.querySelectorAll('stop')].filter(s => /185, 191, 197|b9bfc5/i.test(s.style.stopColor)).length);
+  const ramps = await page.evaluate(() => [...mapView.svgInner.querySelectorAll('stop')].filter(s => /242, 212, 59|f2d43b/i.test(s.style.stopColor)).length);
   console.log(`Interchange ramp colours changed: ${ramps}`);
-  if (!ramps) errors.push('Interchange escalators were not painted the stair grey');
+  if (!ramps) errors.push('Interchange escalators were not painted the stair yellow');
   await snap('ICESC', -330, -240, 230, 140);
   await snap('ICESC2', -120, -110, -40, -10);
   // Clicking a quest switches its building to the quest's floor.
@@ -552,9 +552,10 @@ const puppeteer = require('puppeteer-core');
   if (!tun) errors.push('no Tunnels button on Factory');
   await new Promise(r => setTimeout(r, 2000));
   console.log('MAP_TUNNELS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
-  // Bryan, Dec 18: Streets' stairs went diagonal. In the Drawing style tarkov.dev's own stairs keep their shape and
-  // place (so they line up with the walls) and only turn the quiet grey; nothing gold is left.
-  for (const name of ['streets-of-tarkov', 'factory', 'customs', 'shoreline', 'terminal']) {
+  // Bryan, Dec 18: the yellow (up) and orange (down) flights with steps and an arrow are the stair look, but every
+  // flight must line up with the walls around it, never diagonal. tarkov.dev draws its stairs square to the walls,
+  // so each flight's turn must match the tightest box around tarkov.dev's own shape, and nothing gold is left.
+  for (const name of ['streets-of-tarkov', 'factory', 'customs', 'shoreline', 'terminal', 'interchange', 'woods', 'lighthouse']) {
     if (!(await page.evaluate(n => app.maps.some(m => m.normalizedName === n), name))) continue;
     await page.select('#map-select', name);
     if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
@@ -563,14 +564,35 @@ const puppeteer = require('puppeteer-core');
     const st = await page.evaluate(() => {
       const svg = mapView.svgInner;
       if (!svg) return null;
-      const els = [...svg.querySelectorAll('.stairs path, .stairs use, .stairs rect, .stairs polygon')];
-      const fills = els.map(e => getComputedStyle(e).fill);
-      const gold = [...svg.querySelectorAll('path, rect, polygon, use')].filter(e => getComputedStyle(e).fill === 'rgb(255, 215, 0)' && getComputedStyle(e).display !== 'none').length;
-      return { stairs: els.length, grey: fills.filter(f => f === 'rgb(185, 191, 197)').length, gold, boxes: svg.querySelectorAll('[data-tf-old-stair], .tf-stairs').length };
+      const list = mapView.svgStairList || [];
+      const off = d => { const t = Math.abs(d) % 90; return Math.min(t, 90 - t); };
+      const skew = list.filter(f => off(f.turn - f.tight) > 3);
+      const fills = [...svg.querySelectorAll('.tf-stairs polygon')].map(e => e.getAttribute('fill'));
+      const gold = [...svg.querySelectorAll('path, rect, polygon, use')].filter(e => getComputedStyle(e).fill === 'rgb(255, 215, 0)' && getComputedStyle(e).display !== 'none' && e.getBBox().width > 0).length;
+      const groups = [...svg.querySelectorAll('g[id]')].filter(g => /^stairs/i.test(g.id)).length;
+      return { groups, flights: list.length, up: fills.filter(f => f === '#f2d43b').length, down: fills.filter(f => f === '#e0892b').length,
+        other: fills.filter(f => f !== '#f2d43b' && f !== '#e0892b').length, skew: skew.length, skewed: skew.slice(0, 4), gold, steps: svg.querySelectorAll('.tf-stairs path').length,
+        hidden: svg.querySelectorAll('[data-tf-old-stair]').length };
     });
     console.log(`Drawing-style stairs on ${name}: ${JSON.stringify(st)}`);
     if (!st) { errors.push(`${name}: no drawing loaded`); continue; }
-    if (st.grey !== st.stairs || st.gold || st.boxes) errors.push(`${name}: stairs not all the quiet grey or redrawn: ${JSON.stringify(st)}`);
+    if (st.groups && !st.flights) errors.push(`${name}: tarkov.dev's stairs weren't redrawn in the stair look`);
+    if (st.skew) errors.push(`${name}: ${st.skew} stair flights don't line up with their walls: ${JSON.stringify(st.skewed)}`);
+    if (st.other || st.gold) errors.push(`${name}: stairs not all yellow/orange: ${JSON.stringify(st)}`);
+    // A close picture of a few flights, to look at by eye.
+    if (st.flights) {
+      const spots = await page.evaluate(() => {
+        const r = document.getElementById('map').getBoundingClientRect();
+        const polys = [...mapView.svgInner.querySelectorAll('.tf-stairs polygon')].filter(e => getComputedStyle(e.closest('g')).display !== 'none' && e.getBoundingClientRect().width > 0);
+        const pick = [polys[0], polys[Math.floor(polys.length / 2)], polys[polys.length - 1]].filter(Boolean);
+        return pick.map(e => { const b = e.getBoundingClientRect(); return mapView.map.containerPointToLatLng([b.x + b.width / 2 - r.left, b.y + b.height / 2 - r.top]); }).map(ll => [ll.lat, ll.lng]);
+      });
+      for (const [i, ll] of spots.entries()) {
+        await page.evaluate(ll => mapView.map.setView(ll, mapView.map.getMaxZoom() - 0.5, { animate: false }), ll);
+        await new Promise(r => setTimeout(r, 1200));
+        console.log(`STAIRS_${name.toUpperCase().replace(/-/g, '_')}${i}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: { x: 300, y: 60, width: 1100, height: 800 } }));
+      }
+    }
     if (name !== 'streets-of-tarkov') continue;
     // Pictures of Streets' buildings with a floor above the ground picked, to compare with tarkov.dev's drawing.
     const blds = await page.evaluate(() => mapView.buildings.filter(b => !b.whole && b.box && (b.order?.length || 0) > 1)
