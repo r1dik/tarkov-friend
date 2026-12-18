@@ -551,15 +551,15 @@ function applyFloorDrawing() {
 // faded under a building while another floor is picked, that floor on top, and the shown floors'
 // stairs (yellow up, orange down, see drawStair) and doors (orange).
 const STAIR_ICON = { up: '▲', down: '▼', both: '<span class="u">▲</span><span class="d">▼</span>' };
-// One look for every stair on every map (Bryan, Dec 15: "make them identical" in the style of the plans he
-// liked): the flight drawn yellow going up or orange going down, its steps as lines across it, and a dark
-// arrow in the middle. Stairs known only as a point get a flight of a set size.
-const STAIR_FILL = { up: '#f2d43b', down: '#e0892b', both: '#f2d43b' };
+// One look for every stair the app draws itself. Stairs known only as a point get a flight of a set size.
+// Quiet look (Bryan, Dec 18 disliked the yellow and orange striped boxes): a light grey flight with thin step
+// lines and a small arrow.
+const STAIR_FILL = { up: '#b9bfc5', down: '#b9bfc5', both: '#b9bfc5' };
 function stairRing(x, z, half = 1.6) { return [[x - half, z - half], [x + half, z - half], [x + half, z + half], [x - half, z + half]]; }
 function drawStair(g, ring, k = 'up', pane, title) {
   k = STAIR_FILL[k] ? k : 'up';
   const ll = r => r.map(([x, z]) => [z, x]);
-  L.polygon(ll(ring), { pane, interactive: false, color: '#1c242c', weight: 1, fillColor: STAIR_FILL[k], fillOpacity: 1 }).addTo(g);
+  L.polygon(ll(ring), { pane, interactive: false, color: '#5b636b', weight: 1, fillColor: STAIR_FILL[k], fillOpacity: 1 }).addTo(g);
   // Steps: lines across the flight's long side.
   let best = null;
   for (let i = 0; i < ring.length; i++) {
@@ -576,7 +576,7 @@ function drawStair(g, ring, k = 'up', pane, title) {
       const u = u0 + (u1 - u0) * i / n;
       lines.push([[u * ux + v0 * vx, u * uz + v0 * vz], [u * ux + v1 * vx, u * uz + v1 * vz]].map(([x, z]) => [z, x]));
     }
-    L.polyline(lines, { pane, interactive: false, color: '#1c242c', weight: 1, opacity: 0.55 }).addTo(g);
+    L.polyline(lines, { pane, interactive: false, color: '#5b636b', weight: 1, opacity: 0.7 }).addTo(g);
   }
   const cx = ring.reduce((t, p) => t + p[0], 0) / ring.length, cz = ring.reduce((t, p) => t + p[1], 0) / ring.length;
   L.marker([cz, cx], { pane, keyboard: false, interactive: !!title, title: title || '', icon: L.divIcon({ className: '', html: `<span class="stair-ar ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
@@ -775,6 +775,7 @@ const HAND_FLOORS = {
   }],
 };
 const handFloorOf = (b, sel) => {
+  if (mapView.plain) return null;
   const meta = metaFor(app.viewMap);
   const entry = (HAND_FLOORS[app.viewMap] || []).find(h => b.names?.includes(h.building));
   const hand = entry?.floors[sel < 0 ? 'ground' : floorsOf(meta)[sel]?.name];
@@ -813,7 +814,7 @@ function drawHandFloors() {
   const ring = ([x, z, r]) => Array.from({ length: 24 }, (_, i) => [z + r * Math.sin(i * Math.PI / 12), x + r * Math.cos(i * Math.PI / 12)]);
   const o = { pane: 'tf-hand', interactive: false };
   // One-floor buildings drawn from a community map, shown without a picker (Reserve, Bryan Dec 15).
-  const always = (window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.always)
+  const always = (mapView.plain ? [] : window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.always)
     .map(t => ({ slabs: t.shapes, fills: t.walls || [], dark: t.dark || [], flights: t.flights || [], marks: t.stairs || [], bare: t.bare }));
   const ug = undergroundView();
   const shown = ug ? mapView.buildings.filter(b => b.whole).map(b => handFloorOf(b, mapView.floorSel.get(b.key)))
@@ -931,117 +932,8 @@ function yellowRamps(svg) {
     }
   }
 }
-// Every staircase in one look (Bryan, Dec 18): tarkov.dev's drawing draws its stairs its own way (Factory,
-// Shoreline, Streets, Terminal). Each flight in its stair groups becomes the app's stair: a filled box with
-// step lines and an arrow, drawn in the same floor group so it shows and hides with its floor.
-const SVG_NS = 'http://www.w3.org/2000/svg';
-function restyleSvgStairs(inner, meta) {
-  if (!inner) return 0;
-  const vb = inner.viewBox?.baseVal, b = meta.svgBounds || meta.bounds;
-  if (!vb?.width || !b) return 0;
-  const perM = Math.sqrt((vb.width * vb.height) / Math.abs((b[1][0] - b[0][0]) * (b[1][1] - b[0][1])));
-  const groups = [...inner.querySelectorAll('g[id]')].filter(g => /^stairs/i.test(g.id) && !g.closest('g.tf-stairs'));
-  let made = 0;
-  for (const grp of groups) {
-    const k = /down/i.test(grp.id) ? 'down' : /up/i.test(grp.id) ? 'up' : 'up';
-    // Hidden floors measure as empty, so show the group's floor for a moment while measuring.
-    const hidden = [];
-    for (let e = grp; e && e !== inner; e = e.parentElement) if (getComputedStyle(e).display === 'none') { hidden.push([e, e.style.display]); e.style.display = 'inline'; }
-    const toGroup = grp.getCTM()?.inverse();
-    const pieces = [];
-    for (const el of grp.querySelectorAll('path, rect, line, polyline, polygon, use, circle, ellipse')) {
-      if (el.closest('g.tf-stairs')) continue;
-      const m = toGroup && el.getCTM() ? toGroup.multiply(el.getCTM()) : null;
-      if (!m) continue;
-      // A path may hold several flights; measure each of its parts on its own.
-      const parts = el.nodeName === 'path' ? (el.getAttribute('d') || '').split(/(?=[Mm])/).filter(t => t.trim()) : [null];
-      let pen = null;
-      for (const d of parts) {
-        let probe = el;
-        if (d != null) {
-          probe = document.createElementNS(SVG_NS, 'path');
-          // A relative move after the first part starts from where the last part ended.
-          probe.setAttribute('d', /^m/.test(d.trim()) && pen ? `M${pen.x},${pen.y}${d}` : d);
-          el.parentNode.insertBefore(probe, el);
-        }
-        const pts = [];
-        try {
-          const len = probe.getTotalLength?.() || 0;
-          if (len > 0) for (let i = 0; i <= 8; i++) pts.push(probe.getPointAtLength(len * i / 8));
-          else { const bb = probe.getBBox(); pts.push({ x: bb.x, y: bb.y }, { x: bb.x + bb.width, y: bb.y + bb.height }); }
-        } catch { /* not measurable */ }
-        if (d != null) { pen = pts[pts.length - 1] || pen; probe.remove(); }
-        const tp = pts.map(p => new DOMPoint(p.x, p.y).matrixTransform(m));
-        if (tp.length) pieces.push({ tp, el });
-      }
-    }
-    for (const [e, v] of hidden) e.style.display = v;
-    // Pieces that touch or nearly touch are one flight.
-    const gap = 0.9 * perM, boxes = pieces.map(({ tp: ps, el }) => ({ ps, el, x0: Math.min(...ps.map(p => p.x)), x1: Math.max(...ps.map(p => p.x)), y0: Math.min(...ps.map(p => p.y)), y1: Math.max(...ps.map(p => p.y)) }));
-    const parent = boxes.map((_, i) => i), root = i => (parent[i] === i ? i : (parent[i] = root(parent[i])));
-    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-      const a = boxes[i], c = boxes[j];
-      if (a.x0 - gap <= c.x1 && c.x0 - gap <= a.x1 && a.y0 - gap <= c.y1 && c.y0 - gap <= a.y1) parent[root(i)] = root(j);
-    }
-    const flights = new Map();
-    boxes.forEach((bx, i) => { const r = root(i), f = flights.get(r) || { ps: [], els: new Set() }; f.ps.push(...bx.ps); f.els.add(bx.el); flights.set(r, f); });
-    if (!flights.size) continue;
-    const out = document.createElementNS(SVG_NS, 'g');
-    out.setAttribute('class', 'tf-stairs');
-    for (const { ps, els } of flights.values()) {
-      const ring = orientedBox(ps);
-      const w = Math.hypot(ring[1].x - ring[0].x, ring[1].y - ring[0].y), h = Math.hypot(ring[2].x - ring[1].x, ring[2].y - ring[1].y);
-      // Too small to be a flight, or so long it is something else drawn with the stairs (a rail, a hall): left as drawn.
-      if (Math.max(w, h) < 0.8 * perM || Math.max(w, h) > 12 * perM) continue;
-      for (const e of els) e.setAttribute('data-tf-old-stair', '1');
-      // A flight drawn as a thin line gets a stair's width.
-      const minW = 1.2 * perM;
-      if (Math.min(w, h) < minW) widen(ring, minW);
-      appendSvgStair(out, ring, k, perM);
-      made++;
-    }
-    grp.appendChild(out);
-  }
-  for (const el of inner.querySelectorAll('[data-tf-old-stair]')) el.style.display = 'none';
-  mapView.svgStairs = made;
-  return made;
-}
-// The smallest box around a set of points, turned to fit (tried every 3 degrees).
-function orientedBox(ps) {
-  let best = null;
-  for (let a = 0; a < 90; a += 3) {
-    const r = a * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
-    const us = ps.map(p => p.x * c + p.y * s), vs = ps.map(p => -p.x * s + p.y * c);
-    const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
-    const area = (u1 - u0) * (v1 - v0);
-    if (!best || area < best.area - 1e-9) best = { area, c, s, u0, u1, v0, v1 };
-  }
-  const { c, s, u0, u1, v0, v1 } = best, pt = (u, v) => ({ x: u * c - v * s, y: u * s + v * c });
-  return [pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1)];
-}
-function widen(ring, minW) {
-  const [a, b, c, d] = ring;
-  const thinFirst = Math.hypot(b.x - a.x, b.y - a.y) < Math.hypot(c.x - b.x, c.y - b.y);
-  // Push the two short sides apart, about the box's middle.
-  const [p, q] = thinFirst ? [[a, d], [b, c]] : [[a, b], [d, c]];
-  const len = Math.hypot(q[0].x - p[0].x, q[0].y - p[0].y) || 1, ux = (q[0].x - p[0].x) / len, uy = (q[0].y - p[0].y) / len, grow = (minW - len) / 2;
-  for (const e of p) { e.x -= ux * grow; e.y -= uy * grow; }
-  for (const e of q) { e.x += ux * grow; e.y += uy * grow; }
-}
-function appendSvgStair(g, ring, k, perM) {
-  const el = (name, attrs) => { const e = document.createElementNS(SVG_NS, name); for (const [a, v] of Object.entries(attrs)) e.setAttribute(a, v); g.appendChild(e); return e; };
-  el('polygon', { points: ring.map(p => `${p.x},${p.y}`).join(' '), fill: STAIR_FILL[k], stroke: '#1c242c', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' });
-  const side = (i, j) => Math.hypot(ring[j].x - ring[i].x, ring[j].y - ring[i].y);
-  // Steps across the long side.
-  const [a, b, c, d] = side(0, 1) >= side(1, 2) ? [ring[0], ring[1], ring[2], ring[3]] : [ring[1], ring[2], ring[3], ring[0]];
-  const long = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(3, Math.min(12, Math.round(long / perM / 0.6)));
-  const lines = [];
-  for (let i = 1; i < n; i++) { const t = i / n; lines.push(`M${a.x + (b.x - a.x) * t},${a.y + (b.y - a.y) * t}L${d.x + (c.x - d.x) * t},${d.y + (c.y - d.y) * t}`); }
-  el('path', { d: lines.join(''), stroke: '#1c242c', 'stroke-opacity': 0.55, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', fill: 'none' });
-  const cx = ring.reduce((t, p) => t + p.x, 0) / 4, cy = ring.reduce((t, p) => t + p.y, 0) / 4;
-  const t = el('text', { x: cx, y: cy, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 1.6 * perM, 'font-weight': 900, fill: '#1c242c', 'font-family': 'system-ui, sans-serif' });
-  t.textContent = k === 'down' ? '▼' : '▲';
-}
+// tarkov.dev's own stairs and doors are left as its drawing has them (Bryan, Dec 18: restyling them into
+// striped boxes hid the doors).
 // Places tarkov.dev's map leaves out, placed by hand from Bryan's screenshots (game metres, [x, z]).
 const HAND_PLACES = {
   woods: [{
@@ -1166,11 +1058,17 @@ async function showMap(normalizedName, force = false) {
   $('#map-select').value = normalizedName;
   // Maps tarkov.dev has only pictures for may have a drawing of the app's own (drawn-maps.js).
   const drawnOnly = !meta.svgPath && !!window.DRAWN_MAPS?.[normalizedName];
-  const both = (meta.svgPath || drawnOnly) && meta.tilePath;
-  $('#style-field').hidden = !both;
-  const style = both ? $('#map-style').value : (meta.svgPath ? 'svg' : 'tile');
-  mapView.drawnOnly = drawnOnly && style === 'svg';
-  const key = `${normalizedName}:${style}`;
+  // Styles (Bryan, Dec 18: "just copy 1 of the maps"): "tarkov.dev map" shows tarkov.dev's own map as it is,
+  // with its own floors (drawing or floor pictures) and no drawing of the app's; Drawing adds the app's
+  // drawn floors; Satellite uses the picture map.
+  const wanted = $('#map-style').value;
+  $('#style-field').hidden = !(meta.svgPath || drawnOnly || meta.tilePath);
+  mapView.plain = wanted === 'plain';
+  const style = wanted === 'tile' ? (meta.tilePath ? 'tile' : 'svg')
+    : wanted === 'plain' ? (meta.svgPath ? 'svg' : 'tile')
+    : (meta.svgPath || drawnOnly ? 'svg' : 'tile');
+  mapView.drawnOnly = drawnOnly && style === 'svg' && !mapView.plain;
+  const key = `${normalizedName}:${wanted}`;
   if (mapView.metaKey === key && !force) { drawOverlays(); return; }
   const newMap = !mapView.metaKey?.startsWith(`${normalizedName}:`);
   mapView.metaKey = key;
@@ -1205,10 +1103,9 @@ async function showMap(normalizedName, force = false) {
     fetch(meta.svgPath).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(text => {
       if (map !== mapView.map) return;
       svgEl.innerHTML = text.replace(/<\?xml[^>]*\?>/, '');
-      yellowRamps(svgEl);
+      if (!mapView.plain) yellowRamps(svgEl);
       const inner = svgEl.querySelector('svg');
       if (inner?.getAttribute('viewBox')) svgEl.setAttribute('viewBox', inner.getAttribute('viewBox'));
-      try { restyleSvgStairs(inner, meta); } catch (e) { console.warn('stairs', e); }
       if (style === 'tile') mapView.ghostSvg = inner || null; else mapView.svgInner = inner || null;
       measureFloors();
       applyFloorDrawing();
@@ -1351,6 +1248,7 @@ function drawOverlays() {
     const pg = L.layerGroup();
     const ll = pts => pts.map(([x, z]) => [z, x]);
     for (const pl of places) {
+      if (mapView.plain) { place(pg, pl.at, L.divIcon({ className: '', html: `<span class="store-name place-name${pl.small ? ' small' : ''}" style="--c:#e5484d">${esc(pl.name)}</span>`, iconSize: [0, 0] }), `<h4>${esc(pl.name)}</h4><p>${esc(pl.note || '')}</p>`); continue; }
       if (pl.outline) L.polygon(ll(pl.outline), { color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 0.9, interactive: false }).addTo(pg);
       for (const w of pl.walls || []) L.polyline(ll(w), { color: pl.outline ? '#1c242c' : '#e5484d', weight: pl.outline ? 2 : 4, interactive: false }).addTo(pg);
       for (const r of pl.rooms || []) L.polygon(ll(r), { color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 0.9, interactive: false }).addTo(pg);

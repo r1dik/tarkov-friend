@@ -227,8 +227,8 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .shop-name { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font: 700 9px/1 system-ui, sans-serif; color: #12301c; text-shadow: 0 0 2px #cfe8d4; }
 .shop-name.turned { transform: translate(-50%, -50%) rotate(-90deg); }
 .tf-rooms-small .leaflet-tf-rooms-pane .shop-name { display: none; }
-/* Every stair's arrow (drawStair): dark on the yellow or orange flight, no box around it. */
-.stair-ar { position: absolute; transform: translate(-50%, -50%); font: 900 11px/1 system-ui, sans-serif; color: #1c242c; text-shadow: 0 0 2px #fff8d0, 0 0 2px #fff8d0; white-space: nowrap; pointer-events: none; }
+/* Every stair's arrow (drawStair): small and grey on the flight, no box around it. */
+.stair-ar { position: absolute; transform: translate(-50%, -50%); font: 700 8px/1 system-ui, sans-serif; color: #3a4148; text-shadow: none; white-space: nowrap; pointer-events: none; }
 .stair-ar .u, .stair-ar .d { color: #1c242c; }
 
 /* Hideout tab */

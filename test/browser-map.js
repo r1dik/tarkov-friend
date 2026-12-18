@@ -19,6 +19,8 @@ const puppeteer = require('puppeteer-core');
   await page.setViewport({ width: 1600, height: 1000 });
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof app !== 'undefined' && app.maps.length && app.tasks.length > 100, { timeout: 60000 });
+  // Most checks below are about the app's Drawing style; the tarkov.dev map (the default) is checked at the end.
+  await page.select('#map-style', 'svg');
   await page.select('#map-select', 'shoreline');
   for (const k of ['bosses', 'doors', 'switches', 'loot', 'spawns', 'quests']) {
     if (!(await page.$eval(`#layer-${k}`, e => e.checked))) await page.click(`#layer-${k}`);
@@ -550,6 +552,28 @@ const puppeteer = require('puppeteer-core');
   if (!tun) errors.push('no Tunnels button on Factory');
   await new Promise(r => setTimeout(r, 2000));
   console.log('MAP_TUNNELS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  // Bryan, Dec 18: "just copy 1 of the maps". The tarkov.dev map style shows tarkov.dev's map untouched: no
+  // drawing of the app's, its stairs and doors as drawn, its own floor pictures on Reserve's upper floors.
+  for (const [name, floorName] of [['factory', null], ['reserve', '2nd Floor']]) {
+    await page.select('#map-select', name);
+    await page.select('#map-style', 'plain');
+    await page.waitForFunction(() => !!mapView.svgInner, { timeout: 30000 });
+    await new Promise(r => setTimeout(r, 1500));
+    if (floorName) {
+      const key = await page.evaluate(f => { const meta = metaFor(app.viewMap); const fi = floorsOf(meta).findIndex(l => l.name === f); const b = mapView.buildings.find(x => !x.whole && x.floors.includes(fi)); if (!b) return null; setBuildingFloor(b.key, fi); return b.key; }, floorName);
+      if (!key) errors.push(`tarkov.dev map: no building on Reserve has a ${floorName}`);
+      await new Promise(r => setTimeout(r, 2500));
+    }
+    const plain = await page.evaluate(() => ({
+      style: $('#map-style').value, plain: mapView.plain, restyled: mapView.svgInner.querySelectorAll('.tf-stairs').length,
+      hidden: mapView.svgInner.querySelectorAll('[data-tf-old-stair]').length, hand: mapView.handLayer ? mapView.handLayer.getLayers().length : 0,
+      pictures: (mapView.floorTiles || []).length, pickers: document.querySelectorAll('#map .floor-picker, #map .fp').length,
+    }));
+    console.log(`tarkov.dev map on ${name}: ${JSON.stringify(plain)}`);
+    if (plain.restyled || plain.hidden || plain.hand) errors.push(`tarkov.dev map on ${name} still has the app's drawing: ${JSON.stringify(plain)}`);
+    if (floorName && !plain.pictures) errors.push(`tarkov.dev map on ${name}: the picked floor's picture isn't shown`);
+    console.log(`MAP_PLAIN_${name.toUpperCase()}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  }
   if (pictures404.length) console.log(`Missing pictures (${pictures404.length}): ${pictures404.slice(0, 5).join(' | ')}`);
   await browser.close();
   if (errors.length) { console.log(`FAIL ${errors.join(' | ')}`); process.exit(1); }
