@@ -81,6 +81,20 @@ const puppeteer = require('puppeteer-core');
   await page.waitForFunction(ids => ids.every(([id, lv]) => hideoutUi.data?.built[id] === lv), { timeout: 15000 }, read.filter(r => r.level != null).map(r => [r.id, r.level]));
   console.log(`Saved. Built now: ${JSON.stringify(await page.evaluate(() => hideoutUi.data.built))}`);
 
+  // A real 4K screenshot of the Hideout's bottom bar (cropped): levels are "01", "02" under the icons.
+  const bar = 'data:image/png;base64,' + require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'hideout-bar-4k.png')).toString('base64');
+  await page.evaluate(() => clearHideoutOcr());
+  const t1 = Date.now();
+  await page.evaluate(async src => { const img = await loadImage(src); await readHideoutPictures([img]); }, bar);
+  const real = await page.evaluate(() => Object.fromEntries([...hideoutUi.found.values()].map(f => [f.name, f.level])));
+  console.log(`4K bar took ${((Date.now() - t1) / 1000).toFixed(1)}s: ${JSON.stringify(real)}`);
+  const expect = { Heating: 2, 'Intelligence Center': 1, 'Shooting Range': 1, 'Water Collector': 2 };
+  const barWrong = Object.entries(expect).filter(([n, lv]) => real[n] !== lv).map(([n]) => n);
+  // Covered by a badge or blank: no level rather than a wrong one.
+  for (const [n, ok] of [['Generator', [null, 3]], ['Gym', [null]], ['Cultist Circle', [null]]]) if (n in real && !ok.includes(real[n])) barWrong.push(n);
+  if (barWrong.length) errors.push(`4K bar misread: ${barWrong.join(', ')}`);
+  await page.evaluate(() => clearHideoutOcr());
+
   // Put the CI character back.
   await page.evaluate(async () => { const levels = Object.fromEntries(Object.keys(hideoutUi.data.built).map(k => [k, 0])); await saveHideoutLevels(levels); });
   await browser.close();

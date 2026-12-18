@@ -123,6 +123,34 @@ function hideoutWords(data) {
   return out;
 }
 
+// The Hideout's bottom bar prints each level as "01", "02"... under the icon, left of the name, in a font
+// the text reader misreads. Read those numbers from the picture itself; what they say wins.
+function readBarLevels(img, prepared, stations) {
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  const k = w / prepared.width;
+  let pixels = null, barSeen = false;
+  const unseen = [];
+  for (const f of stations) {
+    if (!f.box || !f.cap) continue;
+    if (!pixels) {
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      pixels = { width: w, height: h, data: ctx.getImageData(0, 0, w, h).data };
+    }
+    const box = { x0: f.box.x0 * k, y0: f.box.y0 * k, x1: f.box.x1 * k, y1: f.box.y1 * k };
+    const r = hideoutDigits.readLevel(pixels, box, f.cap * k);
+    if (!r.seen) { unseen.push(f); continue; }
+    if (r.level != null) barSeen = true;
+    const s = hideoutUi.data?.stations.find(x => x.id === f.stationId);
+    const max = s ? s.levels.reduce((m, lv) => Math.max(m, lv.level), 0) : 9;
+    // Something is printed there but can't be read for sure (a badge often covers it): leave it to him.
+    f.level = r.level != null && r.level <= max ? r.level : null;
+  }
+  // In that bar a station with no number under it shows none; a number found further along belongs to the next one.
+  if (barSeen) for (const f of unseen) f.level = null;
+}
+
 async function readHideoutPictures(imgs) {
   if (!imgs.length) return;
   if (hideoutUi.busy) { hideoutUi.pending.push(...imgs); return; }
@@ -135,8 +163,10 @@ async function readHideoutPictures(imgs) {
     let stations = 0;
     for (let i = 0; i < imgs.length; i++) {
       setHideoutStatus(`Reading picture ${i + 1} of ${imgs.length}...`);
-      const { data } = await worker.recognize(preparePicture(imgs[i]), {}, { blocks: true });
+      const prepared = preparePicture(imgs[i]);
+      const { data } = await worker.recognize(prepared, {}, { blocks: true });
       const res = await api('/api/hideout/match', { method: 'POST', body: JSON.stringify({ mode, words: hideoutWords(data) }) });
+      readBarLevels(imgs[i], prepared, res.stations);
       for (const f of res.stations) {
         const prev = hideoutUi.found.get(f.stationId);
         // A level read beats none; otherwise the newer picture wins.

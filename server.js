@@ -21,6 +21,7 @@ const { ammoTable } = require('./lib/ammo');
 const { tradeTable } = require('./lib/trades');
 const { Updater } = require('./lib/updater');
 const VERSION = require('./package.json').version;
+const { buildLogReport } = require('./lib/logreport');
 
 const PUBLIC = path.join(__dirname, 'public');
 const IMAGE_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.bmp': 'image/bmp', '.webp': 'image/webp' };
@@ -118,6 +119,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           break;
         case 'sessionMode':
           state.logActivity.mode = ev.mode || `unknown (${ev.raw})`;
+          state.logActivity.modeRaw = ev.raw;
           if (ev.mode && ev.mode !== state.detectedMode) {
             const before = effectiveMode();
             state.detectedMode = ev.mode;
@@ -174,17 +176,19 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
 
   // Reads every log folder the game kept and brings in quest starts, completions and failures,
   // per game mode. Events from before a new-season reset (or before the season began) are skipped.
-  async function importLogHistory() {
+  // remap: { fromMode: toMode } puts what the game logged under one mode on another character, for when
+  // the game's name for its mode doesn't match the character he plays.
+  async function importLogHistory({ remap = {} } = {}) {
     const folder = state.logs.folder || await findLogsFolder(settings.get('logsPath'));
     if (!folder) return { found: false };
-    const { folders, events, chats, unreadable } = scanLogHistory(folder);
+    const { folders, events, chats, unreadable, rawModes } = scanLogHistory(folder);
     const byMode = new Map();
     let unknownMode = 0;
     // A game session whose log never says its mode goes to the character on screen.
     const shown = effectiveMode();
     for (const ev of events) {
       if (!ev.mode) unknownMode++;
-      const m = ev.mode || shown;
+      const m = remap[ev.mode || shown] || ev.mode || shown;
       if (!byMode.has(m)) byMode.set(m, []);
       byMode.get(m).push(ev);
     }
@@ -200,10 +204,11 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       }
       const final = new Map();
       let skipped = 0, unmatched = 0;
+      const unknownIds = new Set();
       for (const ev of evs) {
         if (ev.t && ev.t < cutoff) { skipped++; continue; }
         const task = byKey.get(ev.taskId);
-        if (!task) { unmatched++; continue; }
+        if (!task) { unmatched++; unknownIds.add(ev.taskId); continue; }
         const status = { started: 'active', finished: 'done', failed: 'failed' }[ev.status];
         if (status === 'active' && final.get(task.id) === 'done') continue;
         final.set(task.id, status);
@@ -217,10 +222,21 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       }
       progress.setMany(mode, changes, 'log-history');
       const count = s => changes.filter(c => c.status === s).length;
-      modes[mode] = { events: evs.length, changed: changes.length, active: count('active'), done: count('done'), failed: count('failed'), skippedOld: skipped, unmatched };
+      // Quest IDs this mode's list doesn't have: does another mode's list know them?
+      const knownElsewhere = {};
+      if (unknownIds.size) {
+        for (const other of VALID_MODES) {
+          if (other === mode) continue;
+          const { data: ot } = await td.getTasks(other).catch(() => ({ data: [] }));
+          const keys = new Set(ot.flatMap(t => [t.id, t.startMessageId, t.successMessageId, t.failMessageId]).filter(Boolean));
+          const n = [...unknownIds].filter(id => keys.has(id)).length;
+          if (n) knownElsewhere[other] = n;
+        }
+      }
+      modes[mode] = { events: evs.length, changed: changes.length, active: count('active'), done: count('done'), failed: count('failed'), skippedOld: skipped, unmatched, unknownIds: unknownIds.size, knownElsewhere, already: final.size - changes.length };
       if (changes.length) broadcast('progress', { mode, tasks: progress.get(mode) });
     }
-    return { found: true, folder, folders, events: events.length, chats, unreadable, unknownMode, shownMode: shown, modes };
+    return { found: true, folder, folders, events: events.length, chats, unreadable, unknownMode, shownMode: shown, modes, rawModes };
   }
 
   function screenshotsFolder() { return settings.get('screenshotsPath') || defaultScreenshotsFolder(); }
@@ -388,7 +404,21 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       return json(res, { mode, matches });
     }
     if (p === '/api/progress/import-logs' && req.method === 'POST') {
-      return json(res, await importLogHistory());
+      const body = await readBody(req).catch(() => ({}));
+      const remap = {};
+      for (const [a, b] of Object.entries(body?.remap || {})) if (VALID_MODES.includes(a) && VALID_MODES.includes(b)) remap[a] = b;
+      return json(res, { ...await importLogHistory({ remap }), remap });
+    }
+    if (p === '/api/logs/report') {
+      const folder = state.logs.folder || await findLogsFolder(settings.get('logsPath'));
+      const taskLists = {};
+      for (const m of VALID_MODES) {
+        const { data } = await td.getTasks(m).catch(() => ({ data: [] }));
+        taskLists[modeLabel(m)] = new Set(data.flatMap(t => [t.id, t.startMessageId, t.successMessageId, t.failMessageId]).filter(Boolean));
+      }
+      const a = state.logActivity;
+      const head = `App shows: ${modeLabel(effectiveMode())}; live game session: mode ${a.mode ? modeLabel(a.mode) : 'not said yet'}${a.modeRaw ? ` ("${a.modeRaw}")` : ''}, ${a.chats} chat notifications (${a.unreadable} unreadable), ${a.quests} quest updates (${a.unknown} unknown)`;
+      return json(res, { text: `${head}\n${buildLogReport(folder, { taskLists, version: VERSION })}` });
     }
     if (p === '/api/screenshots/recent') {
       const folder = screenshotsFolder();

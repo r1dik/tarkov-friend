@@ -19,12 +19,18 @@ $('#import-toggle').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------- game logs
-$('#import-logs').addEventListener('click', async () => {
+$('#import-logs').addEventListener('click', () => importGameLogs());
+$('#import-logs-result').addEventListener('click', e => {
+  const b = e.target.closest('button[data-remap-from]');
+  if (b) importGameLogs({ [b.dataset.remapFrom]: b.dataset.remapTo });
+});
+
+async function importGameLogs(remap = {}) {
   const btn = $('#import-logs');
   btn.disabled = true;
   $('#import-logs-result').textContent = 'Reading your game logs...';
   try {
-    const r = await api('/api/progress/import-logs', { method: 'POST', body: '{}' });
+    const r = await api('/api/progress/import-logs', { method: 'POST', body: JSON.stringify({ remap }) });
     $('#import-logs-result').innerHTML = describeLogImport(r);
     const t = await api(`/api/tasks?mode=${app.mode}`);
     app.progress = t.progress;
@@ -34,7 +40,13 @@ $('#import-logs').addEventListener('click', async () => {
   } finally {
     btn.disabled = false;
   }
-});
+}
+
+// "log_2026.12.18_2-03-55_1.3.5.1.49322" -> "Dec 18"
+function logFolderDate(name) {
+  const m = /log_(\d{4})\.(\d{2})\.(\d{2})/.exec(name || '');
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : name;
+}
 
 function describeLogImport(r) {
   if (!r.found) return "I couldn't find the game's Logs folder. Set it in Settings, then try again.";
@@ -43,17 +55,25 @@ function describeLogImport(r) {
     if (m.done) bits.push(`${m.done} done`);
     if (m.active) bits.push(`${m.active} active`);
     if (m.failed) bits.push(`${m.failed} failed`);
-    const what = bits.length ? `marked ${bits.join(', ')}` : 'nothing new to mark';
+    const what = (bits.length ? `marked ${bits.join(', ')}` : 'nothing new to mark') + (m.already ? ` (${m.already} quest${m.already === 1 ? ' was' : 's were'} already set)` : '');
     const old = m.skippedOld ? `, skipped ${m.skippedOld} from before this season or your fresh start` : '';
-    const odd = m.unmatched ? `, ${m.unmatched} with a quest ID I don't know` : '';
+    const elsewhere = Object.entries(m.knownElsewhere || {}).map(([k, n]) => `${n} ${n === 1 ? 'is a' : 'are'} ${MODE_LABEL[k] || k} quest${n === 1 ? '' : 's'}`);
+    const odd = m.unmatched ? `, ${m.unmatched} update${m.unmatched === 1 ? '' : 's'} for ${m.unknownIds || '?'} quest ID${m.unknownIds === 1 ? '' : 's'} this mode's list doesn't have${elsewhere.length ? ` (${elsewhere.join(', ')})` : ''}` : '';
     return `<li><b>${esc(MODE_LABEL[mode] || mode)}:</b> ${what}${old}${odd}.</li>`;
   });
   const head = `Read ${r.folders} game session${r.folders === 1 ? '' : 's'} in ${r.folder} with ${r.events} quest update${r.events === 1 ? '' : 's'}.`;
   const notes = [];
+  const said = Object.entries(r.rawModes || {}).sort((a, b) => b[1].sessions - a[1].sessions)
+    .map(([raw, v]) => `"${raw}" in ${v.sessions} launch${v.sessions === 1 ? '' : 'es'} (${logFolderDate(v.first)}${v.first !== v.last ? ` to ${logFolderDate(v.last)}` : ''}, ${v.quests} quest update${v.quests === 1 ? '' : 's'})`);
+  if (said.length) notes.push(`The game named its mode ${said.join(', ')}.`);
   if (r.unknownMode) notes.push(`${r.unknownMode} came from sessions that didn't say their game mode, so they went to your ${MODE_LABEL[r.shownMode] || r.shownMode} character.`);
   if (!r.events && r.chats) notes.push(`The logs hold ${r.chats} game chat message${r.chats === 1 ? '' : 's'}, but none read as a quest update${r.unreadable ? ` (${r.unreadable} I couldn't read)` : ''}. The game may write quests differently now.`);
   if (!r.events && !r.chats) notes.push('The logs hold no game chat messages at all, so quest updates may not be written to this folder.');
-  const tail = notes.length ? `<p class="muted">${notes.map(esc).join(' ')}</p>` : '';
+  const tail = (notes.length ? `<p class="muted">${notes.map(esc).join(' ')}</p>` : '')
+    // The game may name its mode differently from the character he plays: offer to put those updates on the one shown.
+    + Object.keys(r.modes).filter(m => m !== r.shownMode && !(r.remap || {})[m] && ['regular', 'pvp-season'].includes(m) && ['regular', 'pvp-season'].includes(r.shownMode)).map(m =>
+      `<p><button type="button" data-remap-from="${esc(m)}" data-remap-to="${esc(r.shownMode)}">Put the ${esc(MODE_LABEL[m] || m)} updates on my ${esc(MODE_LABEL[r.shownMode] || r.shownMode)} character</button> <span class="muted">If you played ${esc(MODE_LABEL[r.shownMode] || r.shownMode)} then, but the game's log called it ${esc(MODE_LABEL[m] || m)}.</span></p>`).join('')
+    + Object.entries(r.remap || {}).map(([a, b]) => `<p class="muted">Updates the game logged as ${esc(MODE_LABEL[a] || a)} went to your ${esc(MODE_LABEL[b] || b)} character this time.</p>`).join('');
   if (!parts.length) return `${esc(head)}${tail}`;
   return `${esc(head)}<ul>${parts.join('')}</ul>${tail}`;
 }

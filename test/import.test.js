@@ -139,4 +139,13 @@ test('server: import old logs, mark with earlier quests, match text, list screen
   assert.equal(img.headers.get('content-type'), 'image/png');
   assert.equal((await fetch(`${url}/api/screenshots/file?name=${encodeURIComponent('../secret.png')}`)).status, 400);
   assert.equal((await fetch(`${url}/api/screenshots/file?name=notes.txt`)).status, 400);
+
+  // What the game logged as the season can go on another character; the log report reads the same folder.
+  progress.reset('pve');
+  const moved = await post('/api/progress/import-logs', { remap: { 'pvp-season': 'pve', pve: 'nonsense' } });
+  assert.deepEqual(moved.remap, { 'pvp-season': 'pve' });
+  assert.ok(!moved.modes['pvp-season'] && moved.modes.pve, 'season updates went to PvE');
+  assert.equal(moved.rawModes.PvpSeason.sessions >= 1, true);
+  const rep = await get('/api/logs/report');
+  assert.match(rep.text, /Session mode lines: /);
 });
