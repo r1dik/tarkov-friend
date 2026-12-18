@@ -555,7 +555,7 @@ const puppeteer = require('puppeteer-core');
   // Bryan, Dec 18: Streets' stairs went diagonal. In the Drawing style tarkov.dev's own stairs keep their shape and
   // place (so they line up with the walls) and only turn the quiet grey; nothing gold is left.
   for (const name of ['streets-of-tarkov', 'factory', 'customs', 'shoreline', 'terminal']) {
-    if (!app.maps.some(m => m.normalizedName === name)) continue;
+    if (!(await page.evaluate(n => app.maps.some(m => m.normalizedName === n), name))) continue;
     await page.select('#map-select', name);
     if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
     await page.waitForFunction(() => mapView.svgInner, { timeout: 20000 }).catch(() => {});
