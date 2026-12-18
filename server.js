@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { Settings, VALID_MODES, PROFILE_DEFAULTS } = require('./lib/settings');
 const stash = require('./lib/stash');
+const bpdocs = require('./lib/bpdocs');
 const loot = require('./lib/loot');
 const { Progress } = require('./lib/progress');
 const { TarkovDev, apiMode } = require('./lib/tarkovdev');
@@ -426,6 +427,12 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       return json(res, { maps: maps.data.map(({ looseLoot, ...m }) => ({ ...m, looseLootCount: looseLoot?.length || 0 })), meta: meta.data, stale: maps.stale || meta.stale, fetchedAt: maps.fetchedAt });
     }
     // Valuable loose loot on one map: spots whose items are worth at least `min` roubles each.
+    if (p === '/api/maps/bpdocs') {
+      const [maps, items] = await Promise.all([td.getMaps(modeParam), td.getItems(modeParam)]);
+      const m = maps.data.find(x => x.normalizedName === url.searchParams.get('map'));
+      const r = bpdocs.docSpots(m, bpdocs.docTypes(items.data.items));
+      return json(res, { mode: modeParam, map: m?.normalizedName || null, ...r });
+    }
     if (p === '/api/maps/valuables') {
       const [maps, items] = await Promise.all([td.getMaps(modeParam), td.getItems(modeParam)]);
       const m = maps.data.find(x => x.normalizedName === url.searchParams.get('map'));

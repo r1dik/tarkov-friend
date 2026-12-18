@@ -208,6 +208,29 @@ const puppeteer = require('puppeteer-core');
   await new Promise(r => setTimeout(r, 2000));
   console.log('MAP_VALUABLES_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   await page.click('#layer-valuables');
+  // Battle pass documents (Bryan, Dec 18): Customs has Financial and Project documents; the picker filters.
+  await page.select('#map-select', 'customs');
+  if (!(await page.$eval('#layer-bpdocs', e => e.checked))) await page.click('#layer-bpdocs');
+  await page.waitForFunction(() => document.querySelectorAll('#map .bpdoc').length > 0, { timeout: 60000 }).catch(() => {});
+  const docs = await page.evaluate(() => ({
+    markers: document.querySelectorAll('#map .bpdoc').length,
+    types: [...document.querySelectorAll('#bpdocs-type option')].map(o => o.textContent),
+  }));
+  console.log(`Battle pass documents on Customs: ${JSON.stringify(docs)}`);
+  if (!docs.markers) errors.push('no battle pass document markers on Customs');
+  const fin = await page.$$eval('#bpdocs-type option', o => o.find(x => /^Financial/.test(x.textContent))?.value);
+  if (fin) {
+    await page.select('#bpdocs-type', fin);
+    await new Promise(r => setTimeout(r, 1000));
+    const one = await page.$$eval('#map .bpdoc', e => e.length);
+    console.log(`Financial documents only: ${one} markers`);
+    if (!one || one > docs.markers) errors.push(`picker: Financial only gave ${one} of ${docs.markers}`);
+    await page.select('#bpdocs-type', 'all');
+  } else errors.push('no Financial documents in the battle pass picker on Customs');
+  const boxLine = await page.$eval('#layer-bpdocs', e => { const l = e.closest('label'); return l.getBoundingClientRect().height < 26; });
+  if (!boxLine) errors.push('battle pass documents label wraps');
+  console.log('MAP_BPDOCS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  await page.click('#layer-bpdocs');
   // Customs with its floor pickers, as Bryan sees it.
   await page.select('#map-select', 'customs');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');

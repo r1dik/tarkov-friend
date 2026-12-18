@@ -132,7 +132,7 @@ function fillMapSelect() {
 }
 $('#map-select').addEventListener('change', e => showMap(e.target.value));
 $('#map-style').addEventListener('change', () => showMap(app.viewMap, true));
-const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'valuables', 'spawns', 'me'];
+const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'valuables', 'bpdocs', 'spawns', 'me'];
 $('#follow-raid').addEventListener('change', e => saveSetting({ followRaidMap: e.target.checked }));
 LAYER_KEYS.forEach(k => $(`#layer-${k}`).addEventListener('change', () => { localStorage.setItem(`tf-layer-${k}`, $(`#layer-${k}`).checked); drawOverlays(); }));
 // v0.26.1: "quests I could take" starts off again once, since it listed quests Bryan didn't have (Dec 18).
@@ -140,6 +140,7 @@ if (!localStorage.getItem('tf-layer-available-reset')) { localStorage.removeItem
 LAYER_KEYS.forEach(k => { const v = localStorage.getItem(`tf-layer-${k}`); if (v != null) $(`#layer-${k}`).checked = v === 'true'; });
 if (localStorage.getItem('tf-valuables-min')) $('#valuables-min').value = localStorage.getItem('tf-valuables-min');
 $('#valuables-min').addEventListener('change', () => { localStorage.setItem('tf-valuables-min', $('#valuables-min').value); drawOverlays(); });
+$('#bpdocs-type').addEventListener('change', () => { localStorage.setItem('tf-bpdocs-type', $('#bpdocs-type').value); drawOverlays(); });
 
 // Same coordinate system tarkov.dev uses: game (x, z) -> [lat=z, lng=x], scaled and rotated.
 function makeCRS(meta) {
@@ -1363,6 +1364,46 @@ function drawMapExtras(map, apiMap, tasks) {
     g.addTo(map); mapView.layers.spawns = g;
   }
   if ($('#layer-valuables').checked) drawValuables(map);
+  if ($('#layer-bpdocs').checked) drawBpDocs(map);
+}
+
+// Battle pass documents (Bryan, Dec 18): spots where tarkov.dev's map data says a document type can lie as
+// loose loot. The picker shows one type, or all; types with no spot on this map say so.
+const bpDocsCache = new Map();
+function fillBpDocTypes(types) {
+  const sel = $('#bpdocs-type');
+  const want = localStorage.getItem('tf-bpdocs-type') || sel.value || 'all';
+  sel.innerHTML = '<option value="all">All document types</option>' + types.map(t => `<option value="${esc(t.id)}">${esc(t.name)}${t.here ? '' : ' (none here)'}</option>`).join('');
+  sel.value = [...sel.options].some(o => o.value === want) ? want : 'all';
+}
+function drawBpDocs(map) {
+  const key = `${app.mode}:${app.viewMap}`;
+  const got = bpDocsCache.get(key);
+  if (!got) {
+    bpDocsCache.set(key, 'loading');
+    api(`/api/maps/bpdocs?mode=${encodeURIComponent(app.mode)}&map=${encodeURIComponent(app.viewMap)}`)
+      .then(r => { bpDocsCache.set(key, r); if (map === mapView.map) drawOverlays(); })
+      .catch(() => { bpDocsCache.delete(key); toast("Couldn't load the battle pass document spots.", 'warn'); });
+    return;
+  }
+  if (got === 'loading' || !got.spots) return;
+  fillBpDocTypes(got.types || []);
+  const pick = $('#bpdocs-type').value;
+  const name = new Map((got.types || []).map(t => [t.id, t]));
+  const g = L.layerGroup();
+  let shown = 0;
+  for (const s of got.spots) {
+    const ids = pick === 'all' ? s.ids : s.ids.filter(id => id === pick);
+    if (!ids.length) continue;
+    shown++;
+    const label = ids.length > 1 ? ids.length : esc((name.get(ids[0])?.shortName || '?').slice(0, 1));
+    const list = ids.map(id => `<li>${esc(name.get(id)?.name || id)}</li>`).join('');
+    const m = place(g, s.position, L.divIcon({ className: '', html: `<div class="bpdoc${ids.length > 1 ? ' many' : ''}">${label}</div>`, iconSize: [0, 0] }),
+      `<h4>Battle pass documents</h4><p class="muted">Can spawn here (not every raid):</p><ul class="val-list">${list}</ul>`, { zIndexOffset: 140 });
+    m.bindTooltip(ids.map(id => esc(name.get(id)?.shortName || id)).join(', '), { direction: 'top', offset: [0, -8] });
+  }
+  g.addTo(map); mapView.layers.bpdocs = g;
+  mapView.bpdocsShown = shown;
 }
 
 // Valuable loose loot: spots where an item worth more than the picked amount can lie (LEDX, GPU, ...).
