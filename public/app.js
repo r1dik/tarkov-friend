@@ -103,6 +103,24 @@ const viewOf = n => SAME_MAP[n] || n;
 // The map itself plus the maps shown as it.
 const mapsOf = n => [apiMapFor(n), ...Object.keys(SAME_MAP).filter(k => SAME_MAP[k] === n).map(apiMapFor)].filter(Boolean);
 function mapName(n) { return apiMapFor(n)?.name; }
+// For quests, every map name the game uses for one playable map counts as that map: Night Factory is
+// Factory, Lab (Dark) is The Lab and Ground Zero's tutorial is Ground Zero (Bryan, Dec 18: "we still
+// have ground zero tutorial and night factory and labs dark" in the quest lists).
+function questMapKey(n) { return SAME_MAP[n] || (/tutorial/i.test(n || '') ? String(n).replace(/-?tutorial/i, '') : n); }
+function questMap(m) {
+  if (!m) return m;
+  const key = questMapKey(m.normalizedName);
+  return key === m.normalizedName ? m : (apiMapFor(key) || m);
+}
+// Every playable map a quest names, once each.
+function questMaps(t) {
+  const seen = new Map();
+  for (const m of [t.map, ...(t.objectives || []).flatMap(o => o.maps || [])]) {
+    const q = questMap(m);
+    if (q?.id && !seen.has(q.id)) seen.set(q.id, q);
+  }
+  return [...seen.values()];
+}
 
 function fillMapSelect() {
   const sel = $('#map-select');
@@ -1362,7 +1380,7 @@ function renderMapQuestList(tasks, pts) {
   const ids = new Set(mapsOf(app.viewMap).map(m => m.id));
   for (const t of tasks) {
     if (byTask.has(t.id)) continue;
-    const mentions = ids.has(t.map?.id) || (t.objectives || []).some(o => (o.maps || []).some(m => ids.has(m.id)));
+    const mentions = questMaps(t).some(m => ids.has(m.id));
     if (mentions && taskStatus(t.id) === 'active') byTask.set(t.id, t);
   }
   const list = $('#map-quest-list');
@@ -1444,7 +1462,7 @@ function followMyFloor() {
 function fillQuestFilters() {
   const traders = [...new Map(app.tasks.map(t => [t.trader?.id, t.trader])).values()].filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
   $('#quest-trader').innerHTML = '<option value="">All traders</option>' + traders.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
-  $('#quest-map').innerHTML = '<option value="">All maps</option>' + app.maps.slice().sort((a, b) => a.name.localeCompare(b.name)).map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+  $('#quest-map').innerHTML = '<option value="">All maps</option>' + app.maps.filter(m => questMapKey(m.normalizedName) === m.normalizedName).sort((a, b) => a.name.localeCompare(b.name)).map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
 }
 ['#quest-search', '#quest-trader', '#quest-map', '#quest-status', '#quest-kappa'].forEach(s => $(s).addEventListener('input', renderQuests));
 
@@ -1462,7 +1480,7 @@ function renderQuests() {
     if (status === 'available' && !isAvailable(t)) return false;
     if (status === 'open' && !(st === 'active' || isAvailable(t))) return false;
     if (trader && t.trader?.id !== trader) return false;
-    if (mapId && t.map?.id !== mapId && !(t.objectives || []).some(o => (o.maps || []).some(m => m.id === mapId))) return false;
+    if (mapId && !questMaps(t).some(m => m.id === mapId)) return false;
     if (kappa && !t.kappaRequired) return false;
     if (q) {
       const hay = [t.name, t.trader?.name, ...(t.objectives || []).flatMap(o => [o.description, o.questItem?.name, ...(o.items || []).map(i => i.name)])].join(' ').toLowerCase();
@@ -1475,7 +1493,8 @@ function renderQuests() {
   const shown = list.slice(0, 300);
   $('#quest-list').innerHTML = shown.map(t => {
     const st = taskStatus(t.id);
-    const maps = [...new Set([t.map?.name, ...(t.objectives || []).flatMap(o => (o.maps || []).map(m => apiMapFor(m.normalizedName)?.name))].filter(Boolean))];
+    const qm = questMaps(t);
+    const maps = [...new Set(qm.map(m => apiMapFor(m.normalizedName)?.name || m.name).filter(Boolean))];
     return `<div class="quest ${st || ''}" data-id="${esc(t.id)}">
       <h4><a href="${esc(t.wikiLink || '#')}" target="_blank" rel="noopener">${esc(t.name)}</a>${t.kappaRequired ? '<span class="tag kappa">Kappa</span>' : ''}${t.lightkeeperRequired ? '<span class="tag">LK</span>' : ''}</h4>
       <div class="meta">${esc(t.trader?.name)} · level ${t.minPlayerLevel || 1}${maps.length ? ' · ' + esc(maps.join(', ')) : ''}${st ? ` · <b>${esc(st)}</b>` : (isAvailable(t) ? ' · available' : '')}</div>
@@ -1484,7 +1503,7 @@ function renderQuests() {
         <button data-set="active" class="${st === 'active' ? 'on' : ''}">Active</button>
         <button data-set="done" class="${st === 'done' ? 'on' : ''}">Done</button>
         ${st ? '<button data-set="none">Clear</button>' : ''}
-        ${maps.length ? `<button data-show="${esc(t.map?.normalizedName || (t.objectives || []).flatMap(o => o.maps || [])[0]?.normalizedName || '')}">Show on map</button>` : ''}
+        ${maps.length ? `<button data-show="${esc(qm[0]?.normalizedName || '')}">Show on map</button>` : ''}
       </div>
     </div>`;
   }).join('') + (list.length > shown.length ? `<p class="muted">Showing the first ${shown.length}. Narrow the search to see more.</p>` : '');

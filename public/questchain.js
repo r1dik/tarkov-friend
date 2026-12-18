@@ -69,7 +69,7 @@ function chainCard(t, ix, trader) {
   const next = (ix.leadsTo.get(t.id) || []).slice().sort((a, b) => a.name.localeCompare(b.name));
   return `<div class="quest chain-card ${esc(state)}" data-id="${esc(t.id)}">
     <h4><a href="${esc(t.wikiLink || '#')}" target="_blank" rel="noopener">${esc(t.name)}</a>${t.kappaRequired ? '<span class="tag kappa">Kappa</span>' : ''}${t.lightkeeperRequired ? '<span class="tag">LK</span>' : ''}</h4>
-    <div class="meta"><b class="chain-state">${esc({ done: 'Done', active: 'Active', failed: 'Failed', available: 'Available', locked: 'Not yet' }[state])}</b>${t.map?.name ? ` · ${esc(t.map.name)}` : ''}</div>
+    <div class="meta"><b class="chain-state">${esc({ done: 'Done', active: 'Active', failed: 'Failed', available: 'Available', locked: 'Not yet' }[state])}</b>${questMap(t.map)?.name ? ` · ${esc(questMap(t.map).name)}` : ''}</div>
     ${needs.length ? `<div class="chain-sec">Needs<ul>${needs.join('')}</ul></div>` : '<div class="chain-sec muted">Needs nothing before it</div>'}
     ${rewards.length ? `<div class="chain-sec">Rewards<ul>${rewards.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
     ${next.length ? `<div class="chain-sec">Leads to<ul>${next.map(q => `<li>${link(q)}</li>`).join('')}</ul></div>` : ''}

@@ -18,6 +18,16 @@ const puppeteer = require('puppeteer-core');
   console.log(`Quests with rewards: ${Math.round(withRewards * 100)}%`);
   if (withRewards < 0.8) errors.push('most quests have no rewards');
   await page.evaluate(() => document.querySelector('[data-tab="quests"]').click());
+  // Night Factory, Lab (Dark) and Ground Zero's tutorial count as Factory, The Lab and Ground Zero in the quest lists.
+  await page.waitForFunction(() => document.querySelectorAll('#quest-list .quest').length > 20, { timeout: 15000 });
+  const maps = await page.evaluate(() => ({
+    options: [...document.querySelectorAll('#quest-map option')].map(o => o.textContent),
+    names: [...new Set([...document.querySelectorAll('#quest-list .quest .meta')].map(e => e.textContent))].join(' | '),
+    factoryQuests: (() => { const f = app.maps.find(m => m.normalizedName === 'factory'); return f ? app.tasks.filter(t => questMaps(t).some(m => m.id === f.id)).length : -1; })(),
+  }));
+  console.log(`Quest map filter: ${maps.options.join(', ')}; Factory quests ${maps.factoryQuests}`);
+  if (maps.options.some(o => /night|dark|tutorial/i.test(o))) errors.push('the quest map filter still lists a merged map');
+  if (/Night Factory|Lab \(Dark\)|Tutorial/i.test(maps.names)) errors.push('a quest card still names a merged map');
   const th = await page.evaluate(() => [...document.querySelectorAll('#quest-trader option')].find(o => /therapist/i.test(o.textContent))?.value);
   await page.select('#quest-trader', th);
   await page.select('#quest-view', 'chain');
