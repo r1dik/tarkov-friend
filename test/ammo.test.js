@@ -34,7 +34,9 @@ test('ammo: the prebuilt item file keeps ammo stats, and the chart prices each r
   const t = ammoTable(data.items, data.flea, { playerLevel: 20 });
   assert.deepStrictEqual(t.calibers, [{ id: 'Caliber545x39', name: '5.45x39', count: 2 }]);
   const bs = t.rows.find(r => r.id === 'a'), ps = t.rows.find(r => r.id === 'b');
-  assert.deepStrictEqual(bs.buy, { price: 1500, where: 'Prapor', level: 4 }); // no flea for BS
+  assert.strictEqual(bs.buy, null); // no flea for BS, and Prapor 4 is out of reach at level 1
+  assert.deepStrictEqual(bs.later, { price: 1500, where: 'Prapor', level: 4 });
+  assert.deepStrictEqual(ammoTable(data.items, data.flea, { playerLevel: 20 }, { Prapor: 4 }).rows.find(r => r.id === 'a').buy, { price: 1500, where: 'Prapor', level: 4 });
   assert.strictEqual(bs.beats, 5);
   assert.deepStrictEqual(ps.buy, { price: 120, where: 'Prapor', level: 1 }); // cheaper than the flea
   // Before the flea opens, only traders count.
@@ -59,4 +61,15 @@ test('ammo: /api/ammo lists rounds by caliber without grenades', async t => {
   assert.deepStrictEqual(r.calibers.map(c => c.name), ['5.56x45 NATO']);
   assert.deepStrictEqual(r.rows.map(x => x.shortName).sort(), ['FMJ', 'M855A1']);
   assert.strictEqual(r.rows.find(x => x.shortName === 'M855A1').beats, 4);
+});
+
+test('ammo: season trader offers at 1 rouble take the regular PvP price', () => {
+  const { fillTraderPrices } = require('../lib/tarkovdev');
+  const season = [{ id: 'a', traderBuy: [{ trader: 'Peacekeeper', priceRUB: 1, price: 0, currency: 'USD', level: 4 }], traderSell: [{ trader: 'Prapor', priceRUB: 0 }] },
+    { id: 'b', traderBuy: [{ trader: 'Prapor', priceRUB: 120 }], traderSell: [] }];
+  const regular = [{ id: 'a', traderBuy: [{ trader: 'Peacekeeper', priceRUB: 1038, price: 6, currency: 'USD', level: 4 }], traderSell: [] }];
+  const out = fillTraderPrices(season, regular);
+  assert.deepStrictEqual(out[0].traderBuy, [{ trader: 'Peacekeeper', priceRUB: 1038, price: 6, currency: 'USD', level: 4 }]);
+  assert.deepStrictEqual(out[0].traderSell, []); // no match: dropped, not shown as free
+  assert.strictEqual(out[1], season[1]);
 });

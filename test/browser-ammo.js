@@ -31,7 +31,7 @@ const puppeteer = require('puppeteer-core');
     if (!id) return null;
     const sel = document.querySelector('#ammo-caliber'); sel.value = id; sel.dispatchEvent(new Event('change'));
     return { rows: document.querySelectorAll('#ammo-table tbody tr').length,
-      sample: ammoUi.data.rows.filter(r => r.caliber === id).slice(0, 6).map(r => `${r.shortName} dmg ${r.damage} pen ${r.pen} class ${r.beats} ${r.buy ? '₽' + r.buy.price + ' ' + r.buy.where : 'not sold'}`) };
+      sample: ammoUi.data.rows.filter(r => r.caliber === id).slice(0, 6).map(r => `${r.shortName} dmg ${r.damage} pen ${r.pen} class ${r.beats} ${r.buy ? '₽' + r.buy.price + ' ' + r.buy.where : r.later ? 'later ₽' + r.later.price + ' ' + r.later.where + ' ' + r.later.level : 'not sold'}`) };
   });
   console.log(`5.56: ${JSON.stringify(nato)}`);
   if (!nato || nato.rows < 8) errors.push('5.56x45 has too few rows');

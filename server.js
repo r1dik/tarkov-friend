@@ -541,8 +541,10 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     // ---- ammo chart
     if (p === '/api/ammo') {
       const mode = VALID_MODES.includes(url.searchParams.get('mode')) ? url.searchParams.get('mode') : effectiveMode();
-      const items = await td.getItems(mode);
-      const t = ammoTable(items.data.items, items.data.flea, settings.profile(mode));
+      const [items, tr] = await Promise.all([td.getItems(mode), td.getTrades(mode).catch(() => null)]);
+      const lv = progress.traders(mode);
+      const byName = Object.fromEntries((tr?.data?.traders || []).filter(x => lv[x.id]).map(x => [x.name, lv[x.id]]));
+      const t = ammoTable(items.data.items, items.data.flea, settings.profile(mode), byName);
       return json(res, { mode, ...t, fleaLevel: items.data.flea?.minPlayerLevel ?? null, profile: settings.profile(mode), note: items.error || null, error: items.error || null, stale: items.stale, fetchedAt: items.fetchedAt });
     }
     // ---- hideout crafts and trader barters, with profit for this character
