@@ -101,8 +101,11 @@ test('server: import old logs, mark with earlier quests, match text, list screen
   assert.equal(r.found, true);
   assert.equal(r.folders, 5);
   assert.equal(r.unknownMode, 1);
-  // Season: Debut done, Picnic active, Bad Rep failed then restarted -> active; Shortage was before the season.
-  assert.deepEqual(progress.get('pvp-season'), { [DEBUT]: 'done', [PICNIC]: 'active', [BAD_REP]: 'active' });
+  // Season: Debut done, Picnic active, Bad Rep failed then restarted -> active; Shortage was started before
+  // the season, and finished in a session whose log names no mode, which goes to the character on screen.
+  assert.equal(r.shownMode, 'pvp-season');
+  assert.deepEqual(progress.get('pvp-season'), { [DEBUT]: 'done', [PICNIC]: 'active', [BAD_REP]: 'active', [SHORTAGE]: 'done' });
+  assert.equal(r.chats, 10);
   assert.equal(r.modes['pvp-season'].skippedOld, 1);
   assert.deepEqual(progress.get('regular'), { [DEBUT]: 'done' });
   // Running it again changes nothing.

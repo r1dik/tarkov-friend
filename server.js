@@ -39,6 +39,9 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     raid: null, // { raidId, startedAt, live, ended }
     position: null,
     logs: { status: 'off', folder: null, session: null },
+    // What the app has read from the game's log this run, shown in Settings so a quest that didn't
+    // fill in can be traced: chat notifications seen, quest updates and where the last one went.
+    logActivity: { chats: 0, unreadable: 0, quests: 0, unknown: 0, mode: null, last: null },
     screenshots: { status: 'off', folder: null },
     recent: [],
     capture: { supported: capturer.supported, hotkey: capturer.hotkey, hotkeys: capturer.hotkeys, hover: capturer.hover, screen: settings.get('captureScreen') },
@@ -80,7 +83,12 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   async function onGameEvent(ev) {
     try {
       switch (ev.type) {
+        case 'chat':
+          state.logActivity.chats++;
+          if (!ev.readable) state.logActivity.unreadable++;
+          break;
         case 'sessionMode':
+          state.logActivity.mode = ev.mode || `unknown (${ev.raw})`;
           if (ev.mode && ev.mode !== state.detectedMode) {
             const before = effectiveMode();
             state.detectedMode = ev.mode;
@@ -110,9 +118,12 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           break;
         case 'task': {
           const task = await findTask(ev).catch(() => null);
-          if (!task) break;
           const status = { started: 'active', finished: 'done', failed: 'failed' }[ev.status];
           const mode = logMode();
+          state.logActivity.quests++;
+          if (!task) state.logActivity.unknown++;
+          state.logActivity.last = { at: ev.at, status, mode, name: task ? task.name : null };
+          if (!task) break;
           const changed = progress.applyLogEvent(mode, task.id, status);
           if (changed) {
             broadcast('progress', { mode, tasks: progress.get(mode) });
@@ -135,13 +146,16 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   async function importLogHistory() {
     const folder = state.logs.folder || await findLogsFolder(settings.get('logsPath'));
     if (!folder) return { found: false };
-    const { folders, events } = scanLogHistory(folder);
+    const { folders, events, chats, unreadable } = scanLogHistory(folder);
     const byMode = new Map();
     let unknownMode = 0;
+    // A game session whose log never says its mode goes to the character on screen.
+    const shown = effectiveMode();
     for (const ev of events) {
-      if (!ev.mode) { unknownMode++; continue; }
-      if (!byMode.has(ev.mode)) byMode.set(ev.mode, []);
-      byMode.get(ev.mode).push(ev);
+      if (!ev.mode) unknownMode++;
+      const m = ev.mode || shown;
+      if (!byMode.has(m)) byMode.set(m, []);
+      byMode.get(m).push(ev);
     }
     const modes = {};
     for (const [mode, evs] of byMode) {
@@ -175,7 +189,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       modes[mode] = { events: evs.length, changed: changes.length, active: count('active'), done: count('done'), failed: count('failed'), skippedOld: skipped, unmatched };
       if (changes.length) broadcast('progress', { mode, tasks: progress.get(mode) });
     }
-    return { found: true, folder, folders, events: events.length, unknownMode, modes };
+    return { found: true, folder, folders, events: events.length, chats, unreadable, unknownMode, shownMode: shown, modes };
   }
 
   function screenshotsFolder() { return settings.get('screenshotsPath') || defaultScreenshotsFolder(); }

@@ -16,7 +16,9 @@ test('application log: mode, map and raid start', () => {
 });
 
 test('notifications log: quest started/finished, raid over, player chat ignored', () => {
-  const evs = new LogStream().push(logs.notifications);
+  const all = new LogStream().push(logs.notifications);
+  assert.ok(all.filter(e => e.type === 'chat').length >= 2, 'chat notifications counted');
+  const evs = all.filter(e => e.type !== 'chat');
   assert.deepStrictEqual(evs.map(e => e.type + (e.status ? ':' + e.status : '')), ['task:started', 'task:finished', 'raidEnd']);
   assert.strictEqual(evs[1].taskId, '5967530a86f77462ba22226b');
   assert.strictEqual(evs[2].mapNameId, 'bigmap');
@@ -26,9 +28,9 @@ test('a JSON block split across two reads is held until complete', () => {
   const text = logs.notifications;
   const cut = text.indexOf('"templateId"', text.indexOf('successMessageText') - 80);
   const s = new LogStream();
-  const first = s.push(text.slice(0, cut));
+  const first = s.push(text.slice(0, cut)).filter(e => e.type !== 'chat');
   assert.deepStrictEqual(first.map(e => e.status), ['started']);
-  const second = s.push(text.slice(cut));
+  const second = s.push(text.slice(cut)).filter(e => e.type !== 'chat');
   assert.deepStrictEqual(second.map(e => e.type), ['task', 'raidEnd']);
 });
 
@@ -129,4 +131,10 @@ test('map data: bosses, doors, switches, loot spots and PMC spawns', () => {
   assert.equal(g.bosses[0].locations[0].positions.length, 1);
   assert.equal(g.locks[0].keyShort, 'K');
   assert.equal(g.loot[0].name, 'Safe');
+});
+
+test('Steam library folders are read from libraryfolders.vdf', () => {
+  const { parseLibraryFolders } = require('../lib/watchers');
+  const vdf = '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"C:\\\\Program Files (x86)\\\\Steam"\n\t}\n\t"1"\n\t{\n\t\t"path"\t\t"H:\\\\SteamLibrary"\n\t}\n}\n';
+  assert.deepStrictEqual(parseLibraryFolders(vdf), ['C:\\Program Files (x86)\\Steam', 'H:\\SteamLibrary']);
 });

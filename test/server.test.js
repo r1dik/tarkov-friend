@@ -78,6 +78,11 @@ test('end to end: data, flea, log tracking and screenshot position', async t => 
   fs.appendFileSync(noteLog, logs.notifications.slice(half));
   assert.ok(await until(() => progress.get('pvp-season')['5967530a86f77462ba22226b'] === 'done'), 'quest done from log');
   assert.ok(await until(() => server.state.raid?.ended === true), 'raid over');
+  // Settings can show what the log gave: quest updates read and where the last one went.
+  assert.ok(server.state.logActivity.quests >= 1);
+  assert.ok(server.state.logActivity.chats >= server.state.logActivity.quests);
+  assert.equal(server.state.logActivity.last.mode, 'pvp-season');
+  assert.ok(server.state.logActivity.last.name);
   // Season progress is separate from PvP progress
   assert.strictEqual(progress.get('regular')['5967530a86f77462ba22226b'], undefined);
 

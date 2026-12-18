@@ -1566,6 +1566,17 @@ function renderTrackerStatus() {
   const s = app.state;
   $('#logs-status').textContent = s.logs?.status === 'watching' ? `Watching ${s.logs.folder}${s.logs.session ? ` (${s.logs.session})` : ''}`
     : s.logs?.status === 'not-found' ? "Couldn't find the game's Logs folder. Paste its path above." : '';
+  const a = s.logActivity;
+  const qel = $('#logs-quests');
+  if (qel) {
+    if (!a || s.logs?.status !== 'watching') qel.textContent = '';
+    else if (a.last) {
+      const what = { active: 'started', done: 'completed', failed: 'failed' }[a.last.status] || a.last.status;
+      qel.textContent = `Last quest update read: ${a.last.name || 'a quest ID I don\'t know'} ${what} at ${String(a.last.at).slice(11, 16)}, put on your ${MODE_LABEL[a.last.mode] || a.last.mode} character. ${a.quests} quest update${a.quests === 1 ? '' : 's'} this game session.`;
+    } else {
+      qel.textContent = `No quest updates read from this game session yet (${a.chats} game chat message${a.chats === 1 ? '' : 's'} seen${a.unreadable ? `, ${a.unreadable} unreadable` : ''}${a.mode ? `, game mode ${MODE_LABEL[a.mode] || a.mode}` : ''}).`;
+    }
+  }
   $('#shots-status').textContent = s.screenshots?.status === 'watching' ? `Watching ${s.screenshots.folder}`
     : s.screenshots?.status === 'not-found' ? `No screenshots folder yet at ${s.screenshots.folder}. It appears after your first in-game screenshot.` : '';
 }

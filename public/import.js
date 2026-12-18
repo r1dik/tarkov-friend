@@ -45,11 +45,17 @@ function describeLogImport(r) {
     if (m.failed) bits.push(`${m.failed} failed`);
     const what = bits.length ? `marked ${bits.join(', ')}` : 'nothing new to mark';
     const old = m.skippedOld ? `, skipped ${m.skippedOld} from before this season or your fresh start` : '';
-    return `<li><b>${esc(MODE_LABEL[mode] || mode)}:</b> ${what}${old}.</li>`;
+    const odd = m.unmatched ? `, ${m.unmatched} with a quest ID I don't know` : '';
+    return `<li><b>${esc(MODE_LABEL[mode] || mode)}:</b> ${what}${old}${odd}.</li>`;
   });
-  const head = `Read ${r.folders} game session${r.folders === 1 ? '' : 's'} with ${r.events} quest update${r.events === 1 ? '' : 's'}.`;
-  if (!parts.length) return `${esc(head)} None had quest updates I could place in a game mode. The game may have cleaned out older logs.`;
-  return `${esc(head)}<ul>${parts.join('')}</ul>`;
+  const head = `Read ${r.folders} game session${r.folders === 1 ? '' : 's'} in ${r.folder} with ${r.events} quest update${r.events === 1 ? '' : 's'}.`;
+  const notes = [];
+  if (r.unknownMode) notes.push(`${r.unknownMode} came from sessions that didn't say their game mode, so they went to your ${MODE_LABEL[r.shownMode] || r.shownMode} character.`);
+  if (!r.events && r.chats) notes.push(`The logs hold ${r.chats} game chat message${r.chats === 1 ? '' : 's'}, but none read as a quest update${r.unreadable ? ` (${r.unreadable} I couldn't read)` : ''}. The game may write quests differently now.`);
+  if (!r.events && !r.chats) notes.push('The logs hold no game chat messages at all, so quest updates may not be written to this folder.');
+  const tail = notes.length ? `<p class="muted">${notes.map(esc).join(' ')}</p>` : '';
+  if (!parts.length) return `${esc(head)}${tail}`;
+  return `${esc(head)}<ul>${parts.join('')}</ul>${tail}`;
 }
 
 // ---------------------------------------------------------------- pictures
