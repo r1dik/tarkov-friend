@@ -1620,6 +1620,37 @@ $('#logs-report').addEventListener('click', async e => {
   finally { btn.disabled = false; setTimeout(() => { btn.textContent = 'Copy a log report'; }, 6000); }
 });
 
+// Old game log folders: list them, then delete only after he confirms that list.
+function logSize(n) { return n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`; }
+$('#logs-clean').addEventListener('click', async e => {
+  const btn = e.target, box = $('#logs-clean-box');
+  btn.disabled = true;
+  try {
+    const pv = await api('/api/logs/cleanup');
+    box.hidden = false;
+    if (!pv.found) { box.innerHTML = "<p>I couldn't find the game's Logs folder.</p>"; return; }
+    const kept = pv.skipped.length ? `<p class="muted">Staying: ${pv.skipped.map(s => `${esc(s.name)} (${esc(s.reason)})`).join(', ')}.</p>` : '';
+    if (!pv.count) { box.innerHTML = `<p>No old log folders to delete in ${esc(pv.folder)}.</p>${kept}`; return; }
+    const day = t => new Date(t).toLocaleDateString();
+    box.innerHTML = `<p>This deletes <b>${pv.count} log folder${pv.count === 1 ? '' : 's'}</b> from ${day(pv.first)} to ${day(pv.last)} (${logSize(pv.size)}) in ${esc(pv.folder)}.</p>
+      <p class="muted">Quests the app already read stay. These logs can't be read again afterward. Nothing outside the Logs folder is touched.</p>${kept}
+      <p><button type="button" class="danger" data-clean-go="${esc(pv.token)}">Delete ${pv.count} folder${pv.count === 1 ? '' : 's'}</button> <button type="button" data-clean-cancel>Cancel</button></p>`;
+  } catch (err) { box.hidden = false; box.textContent = `Couldn't list the logs: ${err.message}`; }
+  finally { btn.disabled = false; }
+});
+$('#logs-clean-box').addEventListener('click', async e => {
+  const box = $('#logs-clean-box');
+  if (e.target.closest('[data-clean-cancel]')) { box.hidden = true; box.innerHTML = ''; return; }
+  const go = e.target.closest('[data-clean-go]');
+  if (!go) return;
+  go.disabled = true; go.textContent = 'Deleting...';
+  try {
+    const r = await api('/api/logs/cleanup', { method: 'POST', body: JSON.stringify({ confirm: true, token: go.dataset.cleanGo }) });
+    const left = r.left?.length ? ` ${r.left.length} stayed: ${r.left.map(l => `${l.name} (${l.reason})`).join(', ')}.` : '';
+    box.innerHTML = `<p>Deleted ${r.removed} log folder${r.removed === 1 ? '' : 's'} (${logSize(r.size)}).${esc(left)}</p>`;
+  } catch (err) { box.innerHTML = `<p>Nothing was deleted: ${esc(err.message)}</p>`; }
+});
+
 async function saveSetting(patch) {
   const res = await api('/api/settings', { method: 'POST', body: JSON.stringify(patch) });
   const oldMode = app.mode;

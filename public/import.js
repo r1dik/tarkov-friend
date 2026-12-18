@@ -56,7 +56,9 @@ function describeLogImport(r) {
     if (m.active) bits.push(`${m.active} active`);
     if (m.failed) bits.push(`${m.failed} failed`);
     const what = (bits.length ? `marked ${bits.join(', ')}` : 'nothing new to mark') + (m.already ? ` (${m.already} quest${m.already === 1 ? ' was' : 's were'} already set)` : '');
-    const old = m.skippedOld ? `, skipped ${m.skippedOld} from before this season or your fresh start` : '';
+    const old = m.skippedOld ? (mode === 'pvp-season'
+      ? `, skipped ${m.skippedOld} from an earlier season or from before your fresh start`
+      : `, skipped ${m.skippedOld} from before your fresh start`) : '';
     const elsewhere = Object.entries(m.knownElsewhere || {}).map(([k, n]) => `${n} ${n === 1 ? 'is a' : 'are'} ${MODE_LABEL[k] || k} quest${n === 1 ? '' : 's'}`);
     const odd = m.unmatched ? `, ${m.unmatched} update${m.unmatched === 1 ? '' : 's'} for ${m.unknownIds || '?'} quest ID${m.unknownIds === 1 ? '' : 's'} this mode's list doesn't have${elsewhere.length ? ` (${elsewhere.join(', ')})` : ''}` : '';
     return `<li><b>${esc(MODE_LABEL[mode] || mode)}:</b> ${what}${old}${odd}.</li>`;
@@ -66,12 +68,15 @@ function describeLogImport(r) {
   const said = Object.entries(r.rawModes || {}).sort((a, b) => b[1].sessions - a[1].sessions)
     .map(([raw, v]) => `"${raw}" in ${v.sessions} launch${v.sessions === 1 ? '' : 'es'} (${logFolderDate(v.first)}${v.first !== v.last ? ` to ${logFolderDate(v.last)}` : ''}, ${v.quests} quest update${v.quests === 1 ? '' : 's'})`);
   if (said.length) notes.push(`The game named its mode ${said.join(', ')}.`);
+  const cl = r.oldSeasonCleared;
+  if (cl) notes.push(`${cl.removed ? `On ${new Date(cl.at).toLocaleDateString()} I took ${cl.removed} quest${cl.removed === 1 ? '' : 's'} that old season logs had set off your PvP season character. ` : ''}Logs from before ${new Date(cl.since).toLocaleDateString()} are ignored for your PvP season character.`);
   if (r.unknownMode) notes.push(`${r.unknownMode} came from sessions that didn't say their game mode, so they went to your ${MODE_LABEL[r.shownMode] || r.shownMode} character.`);
   if (!r.events && r.chats) notes.push(`The logs hold ${r.chats} game chat message${r.chats === 1 ? '' : 's'}, but none read as a quest update${r.unreadable ? ` (${r.unreadable} I couldn't read)` : ''}. The game may write quests differently now.`);
   if (!r.events && !r.chats) notes.push('The logs hold no game chat messages at all, so quest updates may not be written to this folder.');
   const tail = (notes.length ? `<p class="muted">${notes.map(esc).join(' ')}</p>` : '')
     // The game may name its mode differently from the character he plays: offer to put those updates on the one shown.
-    + Object.keys(r.modes).filter(m => m !== r.shownMode && !(r.remap || {})[m] && ['regular', 'pvp-season'].includes(m) && ['regular', 'pvp-season'].includes(r.shownMode)).map(m =>
+    // Not from the season: old season logs stay off the PvP character unless he asks.
+    + Object.keys(r.modes).filter(m => m === 'regular' && r.shownMode === 'pvp-season' && !(r.remap || {})[m]).map(m =>
       `<p><button type="button" data-remap-from="${esc(m)}" data-remap-to="${esc(r.shownMode)}">Put the ${esc(MODE_LABEL[m] || m)} updates on my ${esc(MODE_LABEL[r.shownMode] || r.shownMode)} character</button> <span class="muted">If you played ${esc(MODE_LABEL[r.shownMode] || r.shownMode)} then, but the game's log called it ${esc(MODE_LABEL[m] || m)}.</span></p>`).join('')
     + Object.entries(r.remap || {}).map(([a, b]) => `<p class="muted">Updates the game logged as ${esc(MODE_LABEL[a] || a)} went to your ${esc(MODE_LABEL[b] || b)} character this time.</p>`).join('');
   if (!parts.length) return `${esc(head)}${tail}`;

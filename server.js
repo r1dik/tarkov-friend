@@ -22,6 +22,8 @@ const { tradeTable } = require('./lib/trades');
 const { Updater } = require('./lib/updater');
 const VERSION = require('./package.json').version;
 const { buildLogReport } = require('./lib/logreport');
+const { previewLogCleanup, runLogCleanup } = require('./lib/logcleanup');
+const crypto = require('crypto');
 
 const PUBLIC = path.join(__dirname, 'public');
 const IMAGE_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.bmp': 'image/bmp', '.webp': 'image/webp' };
@@ -178,7 +180,30 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   // per game mode. Events from before a new-season reset (or before the season began) are skipped.
   // remap: { fromMode: toMode } puts what the game logged under one mode on another character, for when
   // the game's name for its mode doesn't match the character he plays.
+  // Dec 18 2026: the PvP season had ended and Bryan asked to clear what its old logs put on the
+  // season character. Done once per install: quests that only the logs set come off, and logs
+  // from before now are ignored there, unless a season that began after that date is running.
+  const SEASON_CLEAR_AFTER = Date.parse('2026-12-18T00:00:00Z');
+  const toMs = v => typeof v === 'number' ? v : Date.parse(v || '') || 0;
+  function clearOldSeason() {
+    if (progress.logsFrom('pvp-season')) return Promise.resolve();
+    return (clearOldSeason.running ||= (async () => {
+      const season = await td.getSeason().catch(() => null);
+      const start = toMs(season?.data?.start);
+      const since = start > SEASON_CLEAR_AFTER && start <= Date.now() ? new Date(start).toISOString() : new Date().toISOString();
+      const removed = progress.clearFromLogs('pvp-season', since);
+      if (removed) broadcast('progress', { mode: 'pvp-season', tasks: progress.get('pvp-season') });
+    })().catch(err => log.warn?.(`season clear: ${err.message}`)));
+  }
+
+  let logCleanupOffer = null;
+  function watchedSession() {
+    const s = state.logs?.session;
+    return [typeof s === 'string' ? s : s?.name].filter(Boolean);
+  }
+
   async function importLogHistory({ remap = {} } = {}) {
+    await clearOldSeason();
     const folder = state.logs.folder || await findLogsFolder(settings.get('logsPath'));
     if (!folder) return { found: false };
     const { folders, events, chats, unreadable, rawModes } = scanLogHistory(folder);
@@ -197,10 +222,14 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       const { data: tasks } = await td.getTasks(mode);
       const byKey = new Map();
       for (const t of tasks) for (const k of [t.id, t.startMessageId, t.successMessageId, t.failMessageId]) if (k) byKey.set(k, t);
-      let cutoff = Date.parse(progress.resetAt(mode) || '') || 0;
+      let cutoff = Math.max(toMs(progress.resetAt(mode)), toMs(progress.logsFrom(mode)));
+      let seasonOver = false;
       if (mode === 'pvp-season') {
         const season = await td.getSeason().catch(() => null);
-        if (season?.data?.start) cutoff = Math.max(cutoff, season.data.start);
+        if (season?.data?.start) cutoff = Math.max(cutoff, toMs(season.data.start));
+        // A season that has ended: nothing logged before its end belongs to the next one.
+        const end = toMs(season?.data?.end);
+        if (end && end < Date.now()) { cutoff = Math.max(cutoff, end); seasonOver = true; }
       }
       const final = new Map();
       let skipped = 0, unmatched = 0;
@@ -233,10 +262,10 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           if (n) knownElsewhere[other] = n;
         }
       }
-      modes[mode] = { events: evs.length, changed: changes.length, active: count('active'), done: count('done'), failed: count('failed'), skippedOld: skipped, unmatched, unknownIds: unknownIds.size, knownElsewhere, already: final.size - changes.length };
+      modes[mode] = { events: evs.length, changed: changes.length, active: count('active'), done: count('done'), failed: count('failed'), skippedOld: skipped, unmatched, unknownIds: unknownIds.size, knownElsewhere, already: final.size - changes.length, seasonOver };
       if (changes.length) broadcast('progress', { mode, tasks: progress.get(mode) });
     }
-    return { found: true, folder, folders, events: events.length, chats, unreadable, unknownMode, shownMode: shown, modes, rawModes };
+    return { found: true, folder, folders, events: events.length, chats, unreadable, unknownMode, shownMode: shown, modes, rawModes, oldSeasonCleared: progress.load('pvp-season').clearedFromLogs || null };
   }
 
   function screenshotsFolder() { return settings.get('screenshotsPath') || defaultScreenshotsFolder(); }
@@ -289,7 +318,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     });
     shotWatcher.start();
   }
-  if (startWatchers) startTracking();
+  if (startWatchers) { startTracking(); clearOldSeason(); }
 
   // --- the app's own screenshots for reading the quest list ---------------
   capturer.on('captured', item => broadcast('capture', item));
@@ -419,6 +448,27 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       const a = state.logActivity;
       const head = `App shows: ${modeLabel(effectiveMode())}; live game session: mode ${a.mode ? modeLabel(a.mode) : 'not said yet'}${a.modeRaw ? ` ("${a.modeRaw}")` : ''}, ${a.chats} chat notifications (${a.unreadable} unreadable), ${a.quests} quest updates (${a.unknown} unknown)`;
       return json(res, { text: `${head}\n${buildLogReport(folder, { taskLists, version: VERSION })}` });
+    }
+    // Old game log folders: a list first, deleted only when he confirms that list in the app.
+    if (p === '/api/logs/cleanup' && req.method === 'GET') {
+      const folder = state.logs.folder || await findLogsFolder(settings.get('logsPath'));
+      if (!folder) return json(res, { found: false });
+      const pv = previewLogCleanup(folder, { keep: watchedSession() });
+      if (!pv.found) return json(res, { found: false });
+      const token = crypto.randomBytes(12).toString('hex');
+      logCleanupOffer = { token, folder, names: pv.folders.map(f => f.name), at: Date.now() };
+      const { folders, ...rest } = pv;
+      return json(res, { ...rest, token });
+    }
+    if (p === '/api/logs/cleanup' && req.method === 'POST') {
+      const body = await readBody(req);
+      const offer = logCleanupOffer;
+      if (body.confirm !== true || !offer || body.token !== offer.token) return json(res, { error: 'Show the list again and confirm it.' }, 400);
+      if (Date.now() - offer.at > 15 * 60e3) { logCleanupOffer = null; return json(res, { error: 'That list is old. Show it again and confirm it.' }, 400); }
+      logCleanupOffer = null;
+      const r = runLogCleanup(offer.folder, offer.names, { keep: watchedSession() });
+      log.info?.(`log cleanup: removed ${r.removed.length} folders from ${offer.folder}`);
+      return json(res, { found: r.found, folder: r.folder, removed: r.removed.length, size: r.size, left: r.left });
     }
     if (p === '/api/screenshots/recent') {
       const folder = screenshotsFolder();

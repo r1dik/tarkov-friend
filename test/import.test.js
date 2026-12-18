@@ -84,6 +84,7 @@ test('server: import old logs, mark with earlier quests, match text, list screen
   const settings = new Settings(path.join(root, 'data'));
   settings.update({ logsPath: logsDir, screenshotsPath: shots, gameMode: 'pvp-season', followGameMode: false });
   const progress = new Progress(settings.dir);
+  progress.clearFromLogs('pvp-season', '2000-01-01T00:00:00Z'); // the one-time Dec 18 season clear has its own test
   const base = fx.makeFetch();
   const seasonStart = Date.parse('2026-12-01T00:00:00');
   const fetchImpl = async (url, opts) => url.endsWith('pvp-season/season')

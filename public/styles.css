@@ -295,3 +295,4 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 .trade-num .gain { color: #57ab5a; font-weight: 700; }
 .trade-num .loss { color: #e5534b; font-weight: 700; }
 .log-report { width: 100%; min-height: 180px; margin-top: 6px; font: 12px/1.4 ui-monospace, Consolas, monospace; background: #111416; color: #cfcac0; border: 1px solid #333; border-radius: 4px; }
+.log-clean { margin-top: 6px; padding: 8px 10px; border: 1px solid #333; border-radius: 4px; background: #15181b; }
