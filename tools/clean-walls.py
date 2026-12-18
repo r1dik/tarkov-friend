@@ -401,7 +401,8 @@ def clean_entry(e, ang=None):
                 if s is None:
                     continue
                 q = rot(square_off(rot(s, -ang)), ang)
-                res += [rr[0] for rr in out_rings(q)]
+                # Kept as [outer ring, holes...], the form the app reads for dark rooms and shops.
+                res += out_rings(q)
             out[key] = res
     if e.get('flights'):
         fl = []

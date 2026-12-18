@@ -46,13 +46,15 @@ const puppeteer = require('puppeteer-core');
   if (after.keep >= keepBefore || after.ic !== 1 || after.shown !== '1') errors.push('setting a level did not update the keep list or the Intelligence Center level');
 
   // A fully built station moves to the "Fully built" fold at the bottom and can still be changed there.
-  const top = await page.evaluate(() => { const s = hideoutUi.data.stations.find(x => !/intelligence/i.test(x.name)); return { id: s.id, top: s.levels[s.levels.length - 1].level }; });
+  const top = await page.evaluate(() => { const s = hideoutUi.data.stations.find(x => !/intelligence/i.test(x.name) && (document.querySelector(`select[data-station="${x.id}"]`)?.options.length || 0) > 1); return { id: s.id, top: s.levels[s.levels.length - 1].level }; });
   await page.select(`select[data-station="${top.id}"]`, String(top.top));
   await page.waitForFunction(id => !!document.querySelector(`#hideout-built select[data-station="${id}"]`), { timeout: 15000 }, top.id);
   const fold = await page.evaluate(() => ({ count: document.querySelectorAll('#hideout-built .hideout-station').length, last: document.querySelector('#hideout-stations').lastElementChild?.id }));
   console.log(`Fully built fold: ${fold.count} station(s), last in the list: ${fold.last}`);
   if (fold.last !== 'hideout-built') errors.push('the fully built fold is not at the bottom');
-  await page.select(`select[data-station="${top.id}"]`, '0');
+  // Back to its lowest level (some stations start at 1, not 0).
+  const low = await page.evaluate(id => document.querySelector(`select[data-station="${id}"]`).options[0].value, top.id);
+  await page.select(`select[data-station="${top.id}"]`, low);
   await page.waitForFunction(id => !document.querySelector(`#hideout-built select[data-station="${id}"]`) && !!document.querySelector(`select[data-station="${id}"]`), { timeout: 15000 }, top.id);
 
   // Flea results mark an item still wanted.
