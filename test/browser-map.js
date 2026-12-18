@@ -313,9 +313,15 @@ const puppeteer = require('puppeteer-core');
           if (floorOf(meta, p) < 0) { reset(); mapView.floorSel.set(b.key, b.order.find(i => i >= 0)); go(p); out.ground++; if (mapView.floorSel.get(b.key) === -1) out.groundRight++; }
         }
       }
-      // High in the sky fits no floor: nothing changes.
-      const b0 = mapView.buildings.find(b => !b.whole && b.box) || mapView.buildings[0];
-      if (b0) { reset(); const before = JSON.stringify([...mapView.floorSel]); go({ x: b0.box ? (b0.box.x0 + b0.box.x1) / 2 : 0, z: b0.box ? (b0.box.z0 + b0.box.z1) / 2 : 0, y: 900 }); out.sky = before === JSON.stringify([...mapView.floorSel]); }
+      // Above a building's top floor (on the roof) fits no floor: nothing changes. Only where the data
+      // gives the top floor a ceiling; some top floors run up without limit.
+      const tops = b => b.floors.flatMap(i => (ls[i].extents || []).map(e => (e.height || [0, Infinity])[1]));
+      const b0 = mapView.buildings.find(b => !b.whole && b.box && tops(b).length && tops(b).every(Number.isFinite));
+      if (b0) {
+        reset(); const before = JSON.stringify([...mapView.floorSel]);
+        const p = { x: (b0.box.x0 + b0.box.x1) / 2, z: (b0.box.z0 + b0.box.z1) / 2, y: Math.max(...tops(b0)) + 3 };
+        if (floorOf(meta, p) < 0) { go(p); out.sky = before === JSON.stringify([...mapView.floorSel]); }
+      }
       // Reserve: going under turns the Underground view on, coming up in the open turns it off.
       const ugB = mapView.buildings.find(x => x.whole && x.names?.includes('Underground'));
       if (ugB) {
