@@ -134,6 +134,8 @@ $('#map-style').addEventListener('change', () => showMap(app.viewMap, true));
 const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'valuables', 'spawns', 'me'];
 $('#follow-raid').addEventListener('change', e => saveSetting({ followRaidMap: e.target.checked }));
 LAYER_KEYS.forEach(k => $(`#layer-${k}`).addEventListener('change', () => { localStorage.setItem(`tf-layer-${k}`, $(`#layer-${k}`).checked); drawOverlays(); }));
+// v0.26.1: "quests I could take" starts off again once, since it listed quests Bryan didn't have (Dec 18).
+if (!localStorage.getItem('tf-layer-available-reset')) { localStorage.removeItem('tf-layer-available'); localStorage.setItem('tf-layer-available-reset', '1'); }
 LAYER_KEYS.forEach(k => { const v = localStorage.getItem(`tf-layer-${k}`); if (v != null) $(`#layer-${k}`).checked = v === 'true'; });
 if (localStorage.getItem('tf-valuables-min')) $('#valuables-min').value = localStorage.getItem('tf-valuables-min');
 $('#valuables-min').addEventListener('change', () => { localStorage.setItem('tf-valuables-min', $('#valuables-min').value); drawOverlays(); });
@@ -1083,9 +1085,24 @@ async function showMap(normalizedName, force = false) {
 
 function profile(mode = app.mode) { return app.settings.profiles?.[mode] || {}; }
 function taskStatus(id) { return app.progress[id] || null; }
-function isAvailable(t) {
+// Trader loyalty levels the app has evidence for on this character: a quest he has started or finished
+// that needed loyalty level N with a trader means he has at least N there. Nothing else tells us.
+function loyaltySeen() {
+  const seen = {};
+  for (const t of app.tasks) {
+    const st = taskStatus(t.id);
+    if (st !== 'active' && st !== 'done') continue;
+    for (const r of t.traderRequirements || []) if (r.type === 'level' && r.value > (seen[r.trader] || 1)) seen[r.trader] = r.value;
+  }
+  return seen;
+}
+// "Could take" is a guess from what the app knows of this character: earlier quests marked done, his level
+// and the loyalty levels it has seen. A quest needing a loyalty level it hasn't seen doesn't count.
+function isAvailable(t, seen) {
   if (taskStatus(t.id)) return false;
   if ((t.minPlayerLevel || 0) > (profile().playerLevel || 1)) return false;
+  const loyal = seen || loyaltySeen();
+  if ((t.traderRequirements || []).some(r => r.type === 'level' && r.value > (loyal[r.trader] || 1))) return false;
   return (t.taskRequirements || []).every(r => {
     const st = taskStatus(r.task?.id);
     const want = r.status || [];
@@ -1133,7 +1150,8 @@ function drawOverlays() {
 
   // Quests
   const showAvail = $('#layer-available').checked;
-  const tasks = app.tasks.filter(t => taskStatus(t.id) === 'active' || (showAvail && isAvailable(t)));
+  const seen = showAvail ? loyaltySeen() : null;
+  const tasks = app.tasks.filter(t => taskStatus(t.id) === 'active' || (showAvail && isAvailable(t, seen)));
   const pts = objectivePoints(app.viewMap, tasks);
   if ($('#layer-quests').checked) {
     const g = L.layerGroup();
@@ -1389,10 +1407,14 @@ function renderMapQuestList(tasks, pts) {
     list.innerHTML = `<p class="hint">${anyActive ? 'None of your active quests are on this map.' : 'No active quests yet. Mark them on the Quests tab, or play: quests you start are picked up from the game log.'}</p>`;
     return;
   }
-  list.innerHTML = [...byTask.values()].map(t => {
+  // His own active quests first; quests he could pick up (a guess) after them, under their own heading.
+  const rows = [...byTask.values()].sort((a, b) => (taskStatus(b.id) === 'active') - (taskStatus(a.id) === 'active'));
+  const firstGuess = rows.findIndex(t => !taskStatus(t.id));
+  list.innerHTML = rows.map((t, i) => {
+    const head = i === firstGuess ? `<p class="hint mq-guess">Quests you could pick up next (a guess from what the app knows of this character)</p>` : '';
     const objs = (t.objectives || []).filter(o => !o.optional).slice(0, 3).map(o => esc(objectiveText(o))).join('<br>');
     const n = (mapView.markersByTask[t.id] || []).length;
-    return `<div class="mq" data-task="${esc(t.id)}" style="border-left-color:${colorFor(t.id)}"><b>${esc(t.name)}</b>${taskStatus(t.id) ? '' : ' <span class="tag">available</span>'}<small>${esc(t.trader?.name)} · ${n ? `${n} spot${n > 1 ? 's' : ''}` : 'no fixed spot'}</small><small>${objs}</small></div>`;
+    return `${head}<div class="mq" data-task="${esc(t.id)}" style="border-left-color:${colorFor(t.id)}"><b>${esc(t.name)}</b>${taskStatus(t.id) ? '' : ' <span class="tag">could take</span>'}<small>${esc(t.trader?.name)} · ${n ? `${n} spot${n > 1 ? 's' : ''}` : 'no fixed spot'}</small><small>${objs}</small></div>`;
   }).join('');
   list.querySelectorAll('.mq').forEach(el => el.addEventListener('click', () => {
     const ms = mapView.markersByTask[el.dataset.task] || [];
@@ -1473,12 +1495,13 @@ function renderQuests() {
   const mapId = $('#quest-map').value;
   const status = $('#quest-status').value;
   const kappa = $('#quest-kappa').checked;
+  const seen = loyaltySeen();
   const list = app.tasks.filter(t => {
     const st = taskStatus(t.id);
     if (status === 'active' && st !== 'active') return false;
     if (status === 'done' && st !== 'done') return false;
-    if (status === 'available' && !isAvailable(t)) return false;
-    if (status === 'open' && !(st === 'active' || isAvailable(t))) return false;
+    if (status === 'available' && !isAvailable(t, seen)) return false;
+    if (status === 'open' && !(st === 'active' || isAvailable(t, seen))) return false;
     if (trader && t.trader?.id !== trader) return false;
     if (mapId && !questMaps(t).some(m => m.id === mapId)) return false;
     if (kappa && !t.kappaRequired) return false;
@@ -1497,7 +1520,7 @@ function renderQuests() {
     const maps = [...new Set(qm.map(m => apiMapFor(m.normalizedName)?.name || m.name).filter(Boolean))];
     return `<div class="quest ${st || ''}" data-id="${esc(t.id)}">
       <h4><a href="${esc(t.wikiLink || '#')}" target="_blank" rel="noopener">${esc(t.name)}</a>${t.kappaRequired ? '<span class="tag kappa">Kappa</span>' : ''}${t.lightkeeperRequired ? '<span class="tag">LK</span>' : ''}</h4>
-      <div class="meta">${esc(t.trader?.name)} · level ${t.minPlayerLevel || 1}${maps.length ? ' · ' + esc(maps.join(', ')) : ''}${st ? ` · <b>${esc(st)}</b>` : (isAvailable(t) ? ' · available' : '')}</div>
+      <div class="meta">${esc(t.trader?.name)} · level ${t.minPlayerLevel || 1}${maps.length ? ' · ' + esc(maps.join(', ')) : ''}${st ? ` · <b>${esc(st)}</b>` : (isAvailable(t, seen) ? ' · available' : '')}</div>
       <ul>${(t.objectives || []).map(o => `<li class="${o.optional ? 'optional' : ''}">${esc(objectiveText(o))}</li>`).join('')}</ul>
       <div class="actions">
         <button data-set="active" class="${st === 'active' ? 'on' : ''}">Active</button>

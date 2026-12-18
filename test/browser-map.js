@@ -36,6 +36,15 @@ const puppeteer = require('puppeteer-core');
   if (keyQuest) await page.waitForFunction(n => app.tasks.some(t => t.name === n && app.progress[t.id] === 'active'), { timeout: 15000 }, keyQuest);
   await page.evaluate(() => drawOverlays());
   await new Promise(r => setTimeout(r, 1500));
+  // Bryan, Dec 18: Reserve listed quests he didn't have. "Could take" is off unless he ticks it, and the guess
+  // skips quests that need a trader loyalty level the app hasn't seen.
+  const guess = await page.evaluate(() => {
+    const names = ['Documents', 'Disease History', 'Safe Corridor', 'Reserve Expert', 'Pest Control', 'Special Comms'];
+    const seen = loyaltySeen();
+    return { boxOn: $('#layer-available').checked, quests: names.map(n => app.tasks.find(t => t.name === n)).filter(Boolean).map(t => `${t.name}: level ${t.minPlayerLevel || 0}, ${(t.taskRequirements || []).length} earlier, trader ${(t.traderRequirements || []).map(r => `${r.trader} ${r.type} ${r.value}`).join('+') || 'none'}, could take ${isAvailable(t, seen)}`) };
+  });
+  console.log(`Could-take box on at start: ${guess.boxOn}; ${guess.quests.join(' | ')}`);
+  if (guess.boxOn) errors.push('"quests I could pick up" is ticked on a fresh start');
   const count = sel => page.$$eval(`#map ${sel}`, e => e.length);
   const counts = { bosses: await count('.bossgrp:not(.cult) .boss'), bossMarkers: await count('.bossgrp:not(.cult)'), doors: await count('.lk'), questDoors: await count('.lk.quest'), switches: await count('.sw'), loot: await count('.loot'), spawns: await count('.spawn') };
   const raw = await page.evaluate(() => { const sh = app.maps.find(m => m.normalizedName === 'shoreline'); return { spawnSpots: sh.pmcSpawns.length, bossEntries: sh.bosses.map(b => b.name) }; });

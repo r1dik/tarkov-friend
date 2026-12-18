@@ -318,3 +318,4 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 .chain-sec ul { margin: 2px 0 0; padding-left: 16px; color: var(--text); }
 .chain-sec li.met { color: var(--muted); text-decoration: line-through; }
 .chain-card .chain-state { color: var(--text); }
+.map-quest-list .mq-guess { margin: 10px 0 2px; }

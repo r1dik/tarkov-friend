@@ -54,9 +54,9 @@ function chainRewards(t) {
   return out;
 }
 
-function chainCard(t, ix, trader) {
+function chainCard(t, ix, trader, seen) {
   const st = taskStatus(t.id);
-  const state = st || (isAvailable(t) ? 'available' : 'locked');
+  const state = st || (isAvailable(t, seen) ? 'available' : 'locked');
   const link = q => `<a href="#" data-chain-go="${esc(q.id)}">${esc(q.name)}</a>${q.trader?.id !== trader ? ` <span class="muted">(${esc(q.trader?.name)})</span>` : ''}`;
   const needs = [];
   if ((t.minPlayerLevel || 0) > 1) needs.push(`<li class="${(profile().playerLevel || 1) >= t.minPlayerLevel ? 'met' : ''}">level ${t.minPlayerLevel}</li>`);
@@ -89,13 +89,14 @@ function renderQuestChain() {
     if (first) { trader = first.value; sel.value = trader; }
   }
   const ix = chainIndex();
+  const seen = loyaltySeen();
   const mine = app.tasks.filter(t => t.trader?.id === trader && (!$('#quest-kappa').checked || t.kappaRequired));
   const steps = [...new Set(mine.map(t => ix.depth.get(t.id) || 0))].sort((a, b) => a - b);
   const done = mine.filter(t => taskStatus(t.id) === 'done').length;
   $('#quest-count').textContent = `${mine.length} quest${mine.length === 1 ? '' : 's'}, ${done} done`;
   const sortIn = (a, b) => (a.minPlayerLevel || 0) - (b.minPlayerLevel || 0) || a.name.localeCompare(b.name);
   $('#quest-list').innerHTML = mine.length
-    ? `<div class="chain">${steps.map((d, i) => `<div class="chain-step"><h3>Step ${i + 1}</h3>${mine.filter(t => (ix.depth.get(t.id) || 0) === d).sort(sortIn).map(t => chainCard(t, ix, trader)).join('')}</div>`).join('')}</div>`
+    ? `<div class="chain">${steps.map((d, i) => `<div class="chain-step"><h3>Step ${i + 1}</h3>${mine.filter(t => (ix.depth.get(t.id) || 0) === d).sort(sortIn).map(t => chainCard(t, ix, trader, seen)).join('')}</div>`).join('')}</div>`
     : '<p class="muted">Pick a trader to see their quest chain.</p>';
 }
 
