@@ -90,7 +90,7 @@
       <div id="import-panel" class="import-panel" hidden>
         <div class="import-col">
           <h3>From your game logs</h3>
-          <p class="muted">Reads every log the game has kept on this PC and marks the quests you started, finished or failed. Quests from before the current season, or before you started fresh, are skipped.</p>
+          <p class="muted">Reads every log the game has kept on this PC and marks the quests you started, finished or failed. Quests from before the current season, or before you started this character fresh, are skipped.</p>
           <button type="button" id="import-logs" class="primary">Read my game logs</button>
           <div id="import-logs-result" class="import-result"></div>
         </div>
@@ -307,9 +307,9 @@
           <button type="button" id="refresh-data">Refresh data from tarkov.dev</button>
         </fieldset>
         <fieldset>
-          <legend>New season</legend>
-          <p class="muted">Clears your quest progress for the selected mode. Prices and quests always come fresh from tarkov.dev.</p>
-          <button type="button" id="reset-progress" class="danger">Start fresh for a new season</button>
+          <legend>Start a character fresh</legend>
+          <p class="muted">For a new season, or after you reset your account in the game. Clears the selected character's quests, hideout levels, trader levels, set-aside items and PMC level, and skips its game logs from before now. Your other characters stay as they are.</p>
+          <button type="button" id="reset-progress" class="danger">Start my character fresh</button>
         </fieldset>
         <button type="submit" class="primary">Save settings</button>
         <span id="settings-saved" class="muted"></span>

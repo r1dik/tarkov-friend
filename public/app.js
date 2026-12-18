@@ -58,6 +58,7 @@ async function loadModeData() {
 }
 
 function renderHeader() {
+  if ($('#reset-progress')) $('#reset-progress').textContent = `Start my ${MODE_LABEL[app.mode] || ''} character fresh`;
   const s = app.state;
   const sel = $('#mode-select');
   if (sel.value !== app.mode) sel.value = app.mode;
@@ -1741,11 +1742,15 @@ $('#refresh-data').addEventListener('click', async () => {
   toast('Data refreshed.', 'good');
 });
 $('#reset-progress').addEventListener('click', async () => {
-  if (!confirm(`Clear all quest progress for ${MODE_LABEL[app.mode]}? This can't be undone.`)) return;
+  const name = MODE_LABEL[app.mode];
+  if (!confirm(`Start your ${name} character fresh? This clears its quests, hideout levels, trader levels, set-aside items and PMC level, and skips its game logs from before now. Your other characters stay as they are. This can't be undone.`)) return;
   const res = await api('/api/progress/reset', { method: 'POST', body: JSON.stringify({ confirm: true, mode: app.mode }) });
+  if (res.settings) app.settings = res.settings;
   app.progress = res.tasks;
+  fillProfile();
   renderQuests(); drawOverlays();
-  toast('Quest progress cleared. Good luck this season.', 'good');
+  if (typeof onModeChanged === 'function') onModeChanged();
+  toast(`Your ${name} character starts fresh. Good luck.`, 'good');
 });
 
 // ---------------------------------------------------------------- live updates

@@ -110,6 +110,9 @@ $('#hideout-stations').addEventListener('change', async e => {
 
 function onHideoutModeChanged() {
   hideoutUi.data = null;
+  // A picture read belongs to the character it was read for. Switching drops it, so its levels can't be saved
+  // onto the other one (Bryan, Dec 18: a PvP read was still showing on PvE).
+  if (hideoutUi.found.size || hideoutUi.pmcLevel) clearHideoutOcr(`The picture read was for your other character, so it was cleared. Take the picture again for ${MODE_LABEL[app.mode] || app.mode}.`);
   if (hideoutWants()) loadHideout().catch(() => {});
 }
 // A change saved from another window or the phone.
@@ -185,6 +188,7 @@ async function readHideoutPictures(imgs) {
       }
       if (res.pmcLevel) hideoutUi.pmcLevel = { level: res.pmcLevel, now: res.playerLevel };
     }
+    if (mode !== app.mode) { clearHideoutOcr(`That picture was read for your other character, so it was dropped. Take it again for ${MODE_LABEL[app.mode] || app.mode}.`); return; }
     const withLevel = [...hideoutUi.found.values()].filter(f => f.level != null).length;
     setHideoutStatus(stations
       ? `Found ${hideoutUi.found.size} station${hideoutUi.found.size === 1 ? '' : 's'}${withLevel < hideoutUi.found.size ? `, with a level read for ${withLevel}` : ''}. Check the levels, then save.`

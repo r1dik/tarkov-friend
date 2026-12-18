@@ -4,7 +4,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { Settings, VALID_MODES } = require('./lib/settings');
+const { Settings, VALID_MODES, PROFILE_DEFAULTS } = require('./lib/settings');
 const stash = require('./lib/stash');
 const loot = require('./lib/loot');
 const { Progress } = require('./lib/progress');
@@ -567,9 +567,13 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       const body = await readBody(req);
       if (body.confirm !== true) return json(res, { error: 'confirm required' }, 400);
       const mode = body.mode || effectiveMode();
+      // The whole character starts over: quests, hideout, trader levels, set-aside items (all kept per mode
+      // in progress), its PMC level and Intel Center, and game logs from before now are ignored for it.
       progress.reset(mode);
+      const all = settings.update({ profiles: { [mode]: { ...PROFILE_DEFAULTS } } });
       broadcast('progress', { mode, tasks: {} });
-      return json(res, { mode, tasks: {} });
+      broadcast('hideout', { mode, built: {} });
+      return json(res, { mode, tasks: {}, settings: all });
     }
     if (p === '/api/flea/search') {
       const [data, keep] = await Promise.all([td.getItems(modeParam), hideoutKeep(modeParam)]);

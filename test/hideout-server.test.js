@@ -71,3 +71,36 @@ test('hideout: levels per character, keep list, Intelligence Center level, loot 
   assert.strictEqual(r.built['st-med'], 2);
   assert.ok(progress.load('regular').history.some(e => e.station === 'st-med' && e.source === 'screenshot'));
 });
+
+test('starting a character fresh clears only that character: quests, hideout, set-aside items, level', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-fresh-'));
+  const settings = new Settings(path.join(root, 'data'));
+  settings.update({ logsPath: path.join(root, 'none'), screenshotsPath: path.join(root, 'none2') });
+  const progress = new Progress(settings.dir);
+  const td = new TarkovDev({ cacheDir: path.join(settings.dir, 'cache'), fetchImpl: fx.makeFetch(), log: { warn() {} } });
+  const server = createApp({ settings, progress, td, log: { warn() {} } });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => { server.stopAll(); server.close(); });
+  const get = async p => (await fetch(base + p)).json();
+  const post = async (p, body) => (await fetch(base + p, { method: 'POST', body: JSON.stringify(body) })).json();
+
+  for (const mode of ['regular', 'pve']) {
+    await post('/api/hideout', { mode, levels: { 'st-med': 1 } });
+    await post('/api/needed', { mode, id: 's', have: 2 });
+    progress.set(mode, 'some-quest', 'done', 'manual');
+  }
+  settings.update({ profiles: { pve: { playerLevel: 30 }, regular: { playerLevel: 40 } } });
+  assert.strictEqual((await post('/api/progress/reset', { mode: 'pve' })).error, 'confirm required');
+  const r = await post('/api/progress/reset', { mode: 'pve', confirm: true });
+  assert.deepStrictEqual(r.tasks, {});
+  assert.strictEqual(r.settings.profiles.pve.playerLevel, 1);
+  assert.deepStrictEqual((await get('/api/hideout?mode=pve')).built, {});
+  assert.deepStrictEqual(progress.have('pve'), {});
+  assert.ok(progress.resetAt('pve'));
+  // PvP stays as it was.
+  assert.deepStrictEqual((await get('/api/hideout?mode=regular')).built, { 'st-med': 1 });
+  assert.deepStrictEqual(progress.have('regular'), { s: 2 });
+  assert.strictEqual(progress.get('regular')['some-quest'], 'done');
+  assert.strictEqual(settings.profile('regular').playerLevel, 40);
+});
