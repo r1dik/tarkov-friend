@@ -23,13 +23,17 @@ const list = d => { const v = d?.data ?? d; return Array.isArray(v) ? v : v && t
           const ammo = items.filter(i => (i.types || []).includes('ammo'));
           console.log(`PROBE items ${items.length}, ammo ${ammo.length}; item keys ${keys(items.slice(0, 50))}`);
           const ex = ammo.find(a => /M855A1|7N39|BS/.test(a.shortName || a.name)) || ammo[0];
-          console.log(`PROBE ammo example ${cut(ex, 1800)}`);
+          console.log(`PROBE ammo props ${cut(ex.properties, 1500)}`);
+          console.log(`PROBE ammo calibers ${JSON.stringify([...new Set(ammo.map(a => a.properties?.caliber))])}`);
+          console.log(`PROBE ammo types ${JSON.stringify(ammo.slice(0, 5).map(a => a.types))}; grenades etc ${ammo.filter(a => !a.properties?.penetrationPower).map(a => a.shortName).slice(0, 20).join(',')}`);
+          const plate = items.find(i => i.properties?.armorClass);
+          console.log(`PROBE armorClass item ${plate?.name} ${cut(plate?.properties, 400)}`);
           const armor = items.find(i => (i.types || []).includes('armor'));
           console.log(`PROBE armor example ${cut(armor?.properties, 600)}`);
           const gun = items.find(i => (i.types || []).includes('gun'));
           console.log(`PROBE gun example props ${cut(gun?.properties, 500)}`);
         } else if (f === 'maps') {
-          const maps = list(d);
+          const maps = Object.values(d.maps || {});
           const cus = maps.find(x => x.normalizedName === 'customs') || maps[0];
           console.log(`PROBE map keys ${keys(maps)}; customs raidDuration ${cus?.raidDuration}`);
           console.log(`PROBE extract keys ${keys(maps.flatMap(x => x.extracts || []))}`);
