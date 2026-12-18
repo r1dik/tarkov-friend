@@ -132,6 +132,10 @@ function fillMapSelect() {
 }
 $('#map-select').addEventListener('change', e => showMap(e.target.value));
 // The map style picked stays picked next time the app opens.
+// Bryan, Dec 18: Drawing is the default map style. Once, a remembered tarkov.dev pick (the old default) goes back to
+// Drawing; after that his own picks are remembered as before.
+try { if (!localStorage.getItem('tf-map-style-drawing-default')) { if (localStorage.getItem('tf-map-style') === 'plain') localStorage.setItem('tf-map-style', 'svg'); localStorage.setItem('tf-map-style-drawing-default', '1'); } } catch {}
+$('#map-style').value = 'svg';
 try { const st = localStorage.getItem('tf-map-style'); if (st && [...$('#map-style').options].some(o => o.value === st)) $('#map-style').value = st; } catch {}
 $('#map-style').addEventListener('change', e => { try { localStorage.setItem('tf-map-style', e.target.value); } catch {} showMap(app.viewMap, true); });
 const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'valuables', 'bpdocs', 'puzzles', 'spawns', 'me'];

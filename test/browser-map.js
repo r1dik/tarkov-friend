@@ -19,7 +19,26 @@ const puppeteer = require('puppeteer-core');
   await page.setViewport({ width: 1600, height: 1000 });
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof app !== 'undefined' && app.maps.length && app.tasks.length > 100, { timeout: 60000 });
-  // Most checks below are about the app's Drawing style; the tarkov.dev map (the default) is checked at the end.
+  // Bryan, Dec 18: Drawing is the default map style, listed first; the tarkov.dev map is checked at the end.
+  const firstStyle = await page.evaluate(() => ({ value: $('#map-style').value, first: $('#map-style').options[0].value }));
+  if (firstStyle.value !== 'svg' || firstStyle.first !== 'svg') errors.push(`Drawing isn't the default map style on a fresh start: ${JSON.stringify(firstStyle)}`);
+  // An old remembered tarkov.dev pick turns into Drawing once after the update.
+  const switched = await page.evaluate(async () => {
+    localStorage.setItem('tf-map-style', 'plain'); localStorage.removeItem('tf-map-style-drawing-default');
+    return true;
+  });
+  if (switched) {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof app !== 'undefined' && app.maps.length && app.tasks.length > 100, { timeout: 60000 });
+    const after = await page.evaluate(() => ({ value: $('#map-style').value, saved: localStorage.getItem('tf-map-style') }));
+    if (after.value !== 'svg' || after.saved !== 'svg') errors.push(`an old tarkov.dev pick wasn't switched to Drawing: ${JSON.stringify(after)}`);
+    // After that once, his own pick is kept.
+    await page.evaluate(() => localStorage.setItem('tf-map-style', 'plain'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof app !== 'undefined' && app.maps.length && app.tasks.length > 100, { timeout: 60000 });
+    const kept = await page.evaluate(() => $('#map-style').value);
+    if (kept !== 'plain') errors.push(`a tarkov.dev pick made after the switch wasn't remembered: ${kept}`);
+  }
   await page.select('#map-style', 'svg');
   await page.select('#map-select', 'shoreline');
   for (const k of ['bosses', 'doors', 'switches', 'loot', 'spawns', 'quests']) {
