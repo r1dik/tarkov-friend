@@ -37,6 +37,12 @@ const { analyzeItem, searchItems } = require('../lib/flea');
       const idx = needsIndex(tasks.data, {}, hideout.data);
       const gp = [...idx.entries()].sort((a, b) => b[1].length - a[1].length)[0];
       const st = new Set(hideout.data.map(h => h.station));
+      const { neededList } = require('../lib/needed');
+      const items = await td.getItems(mode);
+      const list = neededList(idx, items.data.items, {});
+      const groups = list.filter(r => r.group);
+      const drip = tasks.data.filter(t => /drip-out/i.test(t.name)).map(t => `${t.name} [${t.factionName}] ${t.objectives.filter(o => o.items?.length).map(o => `${o.type} x${o.count} of ${o.items.length}`).join('; ')}`);
+      console.log(`  needed list: ${list.length} rows, ${groups.length} "any of" groups (${groups.slice(0, 4).map(g => `${g.name}: ${g.total} from ${g.anyCount}`).join(' | ')}); Drip-Out: ${drip.join(' / ')}`);
       return `${hideout.data.length} hideout upgrades over ${st.size} stations (e.g. ${[...st].slice(0, 3).join(', ')}); ${idx.size} items wanted; most wanted ${gp[0]} by ${gp[1].length}; objective types ${JSON.stringify(types)}`;
     });
   }

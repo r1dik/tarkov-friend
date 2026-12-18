@@ -35,6 +35,10 @@ const puppeteer = require('puppeteer-core');
   });
   console.log(`5.56: ${JSON.stringify(nato)}`);
   if (!nato || nato.rows < 8) errors.push('5.56x45 has too few rows');
+  // The list starts at the left under the controls, not squeezed to the right beside them.
+  const box = await page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); const f = document.querySelector(sel).parentElement.querySelector('.needed-filters').getBoundingClientRect(); return { left: Math.round(r.left), width: Math.round(r.width), below: r.top >= f.bottom - 1 }; }, '#ammo-table');
+  console.log(`Layout: list left ${box.left}px, width ${box.width}px, below the controls ${box.below}`);
+  if (box.left > 60 || !box.below || box.width < 900) errors.push('the list is not full width under the controls');
   console.log('AMMO_PNG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70 }));
   await browser.close();
   if (errors.length) { console.error('Errors:\n' + errors.join('\n')); process.exit(1); }

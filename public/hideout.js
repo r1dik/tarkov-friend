@@ -2,7 +2,7 @@
 // Hideout tab: the level built for each station, per character, what the next level needs, the items
 // to keep, and reading station levels (or the PMC level) from a picture of the game's screens.
 // Bryan, Dec 18: "can it track things when we upgrade parts of the hideout" -> "Do both".
-const hideoutUi = { data: null, mode: null, loading: null, captures: new Map(), found: new Map(), pmcLevel: null, busy: false, pending: [] };
+const hideoutUi = { data: null, mode: null, loading: null, captures: new Map(), found: new Map(), pmcLevel: null, busy: false, pending: [], builtOpen: false };
 
 function hideoutWants() { return $('#tab-hideout').classList.contains('active'); }
 function setHideoutStatus(text) { $('#hideout-ocr-status').textContent = text; }
@@ -56,7 +56,7 @@ function renderHideout() {
   const banner = $('#hideout-banner');
   banner.hidden = !(d.error || d.stale);
   banner.textContent = d.error || (d.stale ? "Couldn't reach tarkov.dev, this list is from the last update." : '');
-  $('#hideout-stations').innerHTML = d.stations.map(st => {
+  const card = st => {
     const have = d.built[st.id] || 0;
     const top = st.levels[st.levels.length - 1].level;
     const next = st.levels.find(lv => lv.level > have);
@@ -67,7 +67,15 @@ function renderHideout() {
         <select data-station="${esc(st.id)}" aria-label="${esc(st.name)} level built">${opts}</select></div>
       ${next ? `<div class="hs-next"><span class="muted small">Level ${next.level} needs</span>${hideoutNeedsHtml(next)}</div>` : `<p class="small muted">Fully built (level ${top}).</p>`}
     </div>`;
-  }).join('');
+  };
+  // Stations still to build stay on top; fully built ones go in a fold at the bottom, where their
+  // level can still be changed. Bryan, Dec 18: "move it to the bottom out of the way but still accessible".
+  const isBuilt = st => !st.levels.some(lv => lv.level > (d.built[st.id] || 0));
+  const todo = d.stations.filter(st => !isBuilt(st));
+  const built = d.stations.filter(isBuilt);
+  $('#hideout-stations').innerHTML = todo.map(card).join('')
+    + (built.length ? `<details class="hideout-built" id="hideout-built"${hideoutUi.builtOpen ? ' open' : ''}><summary>Fully built (${built.length})</summary><div class="hideout-built-list">${built.map(card).join('')}</div></details>` : '');
+  $('#hideout-built')?.addEventListener('toggle', e => { hideoutUi.builtOpen = e.target.open; });
   renderKeepList();
 }
 

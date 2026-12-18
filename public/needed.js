@@ -42,7 +42,7 @@ function renderNeeded() {
     const total = uses.reduce((a, u) => a + (u.count || 1), 0);
     const need = Math.max(0, total - it.have);
     if (hideDone && !need) continue;
-    if (q && !(`${it.name} ${it.shortName} ${uses.map(u => u.task || u.station).join(' ')}`.toLowerCase().includes(q))) continue;
+    if (q && !(`${it.name} ${it.shortName} ${(it.anyOf || []).join(' ')} ${uses.map(u => u.task || u.station).join(' ')}`.toLowerCase().includes(q))) continue;
     rows.push({ it, uses, total, need, fir: uses.some(u => u.fir) });
   }
   const notes = [];
@@ -53,7 +53,7 @@ function renderNeeded() {
     <div class="needed-row${need ? '' : ' done'}" data-id="${esc(it.id)}">
       <div class="nd-item">${it.icon ? `<img src="${esc(it.icon)}" alt="" loading="lazy">` : ''}<div><b>${esc(it.name)}</b>${fir ? ' <span class="fir">FIR</span>' : ''}<br><small class="muted">${uses.map(u => u.kind === 'quest'
       ? `${esc(u.task)} ${u.count}${u.fir ? ' FIR' : ''}${u.active ? ' (started)' : ''}`
-      : `${esc(u.station)} ${u.level}: ${u.count}`).join(' · ')}</small></div></div>
+      : `${esc(u.station)} ${u.level}: ${u.count}`).join(' · ')}${it.group ? `<br>Any of ${it.anyCount}: ${esc(it.anyOf.join(', '))}${it.anyCount > it.anyOf.length ? ` and ${it.anyCount - it.anyOf.length} more` : ''}` : ''}</small></div></div>
       <div class="nd-count"><span class="nd-need">${need ? `need ${need}` : 'enough'}</span><small class="muted">of ${total}</small></div>
       <div class="nd-have"><button type="button" data-step="-1" aria-label="One less">−</button><input type="number" min="0" value="${it.have}" aria-label="How many you have"><button type="button" data-step="1" aria-label="One more">+</button></div>
     </div>`).join('') : '<p class="muted">Nothing matches.</p>';

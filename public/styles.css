@@ -225,6 +225,9 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .hideout-stations { flex: 1 1 560px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 .hideout-station { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
 .hideout-station.maxed { opacity: .6; }
+.hideout-built { grid-column: 1 / -1; margin-top: 6px; }
+.hideout-built summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
+.hideout-built-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 6px; }
 .hs-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
 .hs-head select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
 .hs-next p { margin: 4px 0 0; }
@@ -268,6 +271,8 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .ex-conds { margin: 4px 0 0; padding-left: 18px; }
 
 /* Ammo tab */
+#tab-ammo.active, #tab-trades.active { display: block; overflow: auto; padding: 12px 16px; }
+#tab-ammo > p.muted, #tab-trades > p.muted, #tab-needed > p.muted { max-width: 1100px; margin-top: 0; }
 .ammo-wrap { overflow-x: auto; }
 table.ammo { border-collapse: collapse; min-width: 820px; }
 table.ammo th, table.ammo td { padding: 5px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
