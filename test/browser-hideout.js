@@ -20,6 +20,11 @@ const puppeteer = require('puppeteer-core');
   await page.waitForFunction(() => app.mode === 'pvp-season', { timeout: 60000 });
   await page.evaluate(() => document.querySelector('[data-tab="hideout"]').click());
   await page.waitForFunction(() => document.querySelectorAll('#hideout-stations .hideout-station').length >= 15, { timeout: 60000 });
+  // A mode switch can drop and reload the list just after it shows; wait until it's settled on the season.
+  const settled = () => page.waitForFunction(() => hideoutUi.data && hideoutUi.mode === 'pvp-season' && !hideoutUi.loading, { timeout: 60000 });
+  await settled();
+  await new Promise(r => setTimeout(r, 1500));
+  await settled();
   const info = await page.evaluate(() => {
     const d = hideoutUi.data;
     const s = d.stations.map(st => `${st.name} ${st.levels.length}`);
