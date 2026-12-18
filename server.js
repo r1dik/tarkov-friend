@@ -160,9 +160,17 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           state.logActivity.last = { at: ev.at, status, mode, name: task ? task.name : null };
           if (!task) break;
           const changed = progress.applyLogEvent(mode, task.id, status);
-          if (changed) {
+          let earlier = [];
+          if (status === 'active' || status === 'done') {
+            const { data: tasks } = await td.getTasks(mode).catch(() => ({ data: [] }));
+            earlier = prereqsFromLogs(mode, tasks, new Map([[task.id, progress.get(mode)[task.id] || status]]), { ...progress.get(mode) });
+            if (earlier.length) progress.setMany(mode, earlier, 'game-log');
+          }
+          if (changed || earlier.length) {
             broadcast('progress', { mode, tasks: progress.get(mode) });
-            if (!ev.replay) note(`${{ active: 'Quest started', done: 'Quest completed', failed: 'Quest failed' }[status]}: ${task.name}`, status === 'failed' ? 'warn' : 'good');
+            const also = earlier.length ? ` (and ${earlier.length} earlier quest${earlier.length === 1 ? '' : 's'} it needs)` : '';
+            if (!ev.replay && changed) note(`${{ active: 'Quest started', done: 'Quest completed', failed: 'Quest failed' }[status]}: ${task.name}${also}`, status === 'failed' ? 'warn' : 'good');
+            else if (!ev.replay) note(`Filled in ${earlier.length} earlier quest${earlier.length === 1 ? '' : 's'} that ${task.name} needs`, 'good');
           }
           break;
         }
@@ -194,6 +202,26 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       const removed = progress.clearFromLogs('pvp-season', since);
       if (removed) broadcast('progress', { mode: 'pvp-season', tasks: progress.get('pvp-season') });
     })().catch(err => log.warn?.(`season clear: ${err.message}`)));
+  }
+
+  // Earlier quests a quest from the logs needs: the ones not set yet, or set only by the logs, are
+  // filled in. One he set himself (by hand or from a picture) and any failed one are left as they are.
+  // statuses: Map taskId -> 'active' | 'done' | 'failed'. prog is changed in place. Returns changes.
+  function prereqsFromLogs(mode, tasks, statuses, prog) {
+    const out = new Map();
+    for (const [taskId, status] of statuses) {
+      if (status !== 'active' && status !== 'done') continue;
+      for (const p of missingPrerequisites(tasks, taskId, prog)) {
+        const cur = prog[p.id];
+        if (cur === 'failed' || statuses.get(p.id) === 'failed') continue;
+        if (cur && !['log-history', 'game-log', null].includes(progress.lastSource(mode, p.id))) continue;
+        if (cur === 'done' || (p.status === 'active' && cur === 'active')) continue;
+        if (out.get(p.id) === 'done') continue;
+        out.set(p.id, p.status);
+        prog[p.id] = p.status;
+      }
+    }
+    return [...out].map(([taskId, status]) => ({ taskId, status }));
   }
 
   let logCleanupOffer = null;
@@ -249,8 +277,11 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         if (status === 'active' && current[taskId] === 'done') continue;
         changes.push({ taskId, status });
       }
-      progress.setMany(mode, changes, 'log-history');
-      const count = s => changes.filter(c => c.status === s).length;
+      const prog = { ...current };
+      for (const c of changes) prog[c.taskId] = c.status;
+      const earlier = prereqsFromLogs(mode, tasks, final, prog);
+      progress.setMany(mode, changes.filter(c => !earlier.some(e => e.taskId === c.taskId)).concat(earlier), 'log-history');
+      const count = s => changes.filter(c => c.status === s && !earlier.some(e => e.taskId === c.taskId)).length;
       // Quest IDs this mode's list doesn't have: does another mode's list know them?
       const knownElsewhere = {};
       if (unknownIds.size) {
@@ -262,8 +293,8 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           if (n) knownElsewhere[other] = n;
         }
       }
-      modes[mode] = { events: evs.length, changed: changes.length, active: count('active'), done: count('done'), failed: count('failed'), skippedOld: skipped, unmatched, unknownIds: unknownIds.size, knownElsewhere, already: final.size - changes.length, seasonOver };
-      if (changes.length) broadcast('progress', { mode, tasks: progress.get(mode) });
+      modes[mode] = { events: evs.length, changed: changes.length + earlier.filter(e => !changes.some(c => c.taskId === e.taskId)).length, active: count('active'), done: count('done'), failed: count('failed'), skippedOld: skipped, unmatched, unknownIds: unknownIds.size, knownElsewhere, already: final.size - changes.length, seasonOver, earlier: earlier.length };
+      if (changes.length || earlier.length) broadcast('progress', { mode, tasks: progress.get(mode) });
     }
     return { found: true, folder, folders, events: events.length, chats, unreadable, unknownMode, shownMode: shown, modes, rawModes, oldSeasonCleared: progress.load('pvp-season').clearedFromLogs || null };
   }

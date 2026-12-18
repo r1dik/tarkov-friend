@@ -12,6 +12,27 @@ const list = d => { const v = d?.data ?? d; return Array.isArray(v) ? v : v && t
 
 (async () => {
   const td = new TarkovDev({ cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tf-probe-')) });
+  // Quest rewards and trader requirements (quest chain view).
+  for (const m of ['regular', 'pvp-season']) {
+    try {
+      const raw = await td.getJsonSet(`${m}/tasks`);
+      const d = raw?.data ?? raw;
+      const tasks = Object.values(d?.tasks || {}).filter(Boolean);
+      console.log(`PROBE ${m}/tasks top keys: ${Object.keys(d || {}).join(',')}; task keys ${keys(tasks.slice(0, 200))}`);
+      const fr = tasks.map(t => t.finishRewards).filter(Boolean);
+      console.log(`PROBE finishRewards keys ${keys(fr)}; start ${keys(tasks.map(t => t.startRewards).filter(Boolean))}`);
+      for (const k of ['items', 'traderStanding', 'offerUnlock', 'skillLevelReward', 'traderUnlock', 'craftUnlock', 'achievement', 'customization']) {
+        const ex = fr.find(r => Array.isArray(r[k]) ? r[k].length : r[k]);
+        console.log(`PROBE finishRewards.${k}: ${cut(ex?.[k], 500)}`);
+      }
+      const tr = tasks.find(t => (t.traderRequirements || []).length);
+      console.log(`PROBE traderRequirements ${cut(tr?.traderRequirements, 400)}; traderLevelRequirements ${cut(tasks.find(t => (t.traderLevelRequirements || []).length)?.traderLevelRequirements, 300)}`);
+      const th = tasks.filter(t => /therapist/i.test(String(t.trader)) || t.trader === '54cb57776803fa99248b456e');
+      console.log(`PROBE therapist tasks ${th.length}; first ${cut({ name: th[0]?.name, exp: th[0]?.experience, req: th[0]?.taskRequirements, fr: th[0]?.finishRewards }, 900)}`);
+      const items = await td.getJson(`https://json.tarkov.dev/${m}/items_en`).catch(() => null);
+      console.log(`PROBE items_en sample keys ${Object.keys(items?.data ?? items ?? {}).slice(0, 5).join(' | ')}`);
+    } catch (err) { console.log(`PROBE ${m}/tasks failed: ${err.message}`); }
+  }
   for (const m of ['regular', 'pvp-season']) {
     for (const f of ['items']) {
       try {

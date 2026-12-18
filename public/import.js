@@ -55,6 +55,7 @@ function describeLogImport(r) {
     if (m.done) bits.push(`${m.done} done`);
     if (m.active) bits.push(`${m.active} active`);
     if (m.failed) bits.push(`${m.failed} failed`);
+    if (m.earlier) bits.push(`${m.earlier} earlier quest${m.earlier === 1 ? '' : 's'} they need filled in`);
     const what = (bits.length ? `marked ${bits.join(', ')}` : 'nothing new to mark') + (m.already ? ` (${m.already} quest${m.already === 1 ? ' was' : 's were'} already set)` : '');
     const old = m.skippedOld ? (mode === 'pvp-season'
       ? `, skipped ${m.skippedOld} from an earlier season or from before your fresh start`
