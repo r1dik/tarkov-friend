@@ -144,6 +144,16 @@ def read_floor(a, frame):
     thin = wall & ~thick
     lines = []
     L = max(3, int(round(0.35 * frame)))
+    # Round walls (the Dome's rings) are kept whole as outlines: a thin wall whose pixels are mostly not on a
+    # straight run isn't cut into short straight pieces.
+    L2 = max(6, int(round(1.5 * frame)))
+    runs = nd.binary_opening(thin, structure=np.ones((1, L2), bool)) | nd.binary_opening(thin, structure=np.ones((L2, 1), bool))
+    lb, nb = nd.label(thin, structure=np.ones((3, 3)))
+    curvy = np.zeros_like(thin)
+    if nb:
+        frac = nd.sum(runs, lb, range(1, nb + 1)) / np.maximum(1, nd.sum(thin, lb, range(1, nb + 1)))
+        curvy = np.isin(lb, [i + 1 for i in range(nb) if frac[i] < 0.6 and (lb == i + 1).sum() > 1.0 * frame * frame])
+    thin = thin & ~curvy
     straight = np.zeros_like(thin)
     for horiz in (True, False):
         st = np.ones((1, L), bool) if horiz else np.ones((L, 1), bool)
@@ -163,9 +173,14 @@ def read_floor(a, frame):
     lb, nb = nd.label(bent, structure=np.ones((3, 3)))
     for i, sl in enumerate(nd.find_objects(lb)):
         if (lb[sl] == i + 1).sum() < 0.3 * frame * frame: bent[sl][lb[sl] == i + 1] = False
+    bent = bent | curvy
     thick = thick | bent
     whole_g = unary_union([sbox(x0, y0, x1, y1) for x0, y0, x1, y1 in runs_boxes(whole)]).simplify(0.8)
-    thick_g = unary_union([sbox(x0, y0, x1, y1) for x0, y0, x1, y1 in runs_boxes(thick)]).simplify(0.8) if thick.any() else None
+    thick_g = unary_union([sbox(x0, y0, x1, y1) for x0, y0, x1, y1 in runs_boxes(thick & ~bent)]).simplify(0.8) if (thick & ~bent).any() else None
+    if bent.any():
+        # Bent walls smoothed, so a round wall reads round rather than stepped.
+        bg = unary_union([sbox(x0, y0, x1, y1) for x0, y0, x1, y1 in runs_boxes(bent)]).buffer(1.2, 4).buffer(-1.2, 4).simplify(0.9)
+        thick_g = bg if thick_g is None else unary_union([thick_g, bg])
     dark_g = unary_union([sbox(x0, y0, x1, y1) for x0, y0, x1, y1 in runs_boxes(dark)]).simplify(0.8) if dark.any() else None
     return dict(whole=polys(whole_g, 2 * frame * frame), thick=polys(thick_g, 0.05 * frame * frame),
                 dark=polys(dark_g, 2.0 * frame * frame), lines=lines, flights=flights,
@@ -191,8 +206,11 @@ def draw_back(res, size, scale):
         d.polygon(P(p.exterior.coords), fill=(139, 146, 154))
         for h in p.interiors: d.polygon(P(h.coords), fill=(40, 70, 70))
     for p in res['thick']:
-        d.polygon(P(p.exterior.coords), fill=(28, 36, 44))
-        for h in p.interiors: d.polygon(P(h.coords), fill=(139, 146, 154))
+        # Each wall painted through its own mask, so one wall's hole doesn't paint over another wall.
+        mk = Image.new('L', im.size, 0); md = ImageDraw.Draw(mk)
+        md.polygon(P(p.exterior.coords), fill=255)
+        for h in p.interiors: md.polygon(P(h.coords), fill=0)
+        im.paste((28, 36, 44), (0, 0), mk)
     for p in res['dark']: d.polygon(P(p.exterior.coords), fill=(74, 83, 93))
     for r, k in res['flights']:
         d.polygon(P(r), fill=(185, 191, 197), outline=(91, 99, 107))
