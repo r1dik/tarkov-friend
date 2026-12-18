@@ -12,6 +12,28 @@ const list = d => { const v = d?.data ?? d; return Array.isArray(v) ? v : v && t
 
 (async () => {
   const td = new TarkovDev({ cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tf-probe-')) });
+  // Bryan, Dec 18: battle pass (TerraGroup) documents on the map. Does tarkov.dev know them and where they spawn?
+  for (const m of ['regular', 'pve', 'pvp-season']) {
+    try {
+      const raw = await td.getJsonSet(`${m}/items`);
+      const d = raw?.data ?? raw;
+      const items = Array.isArray(d.items) ? d.items : Object.values(d.items || {});
+      const docs = items.filter(i => /terragroup.*doc|documents?\b|battle ?pass|\bdocs?\b/i.test(`${i.name} ${i.shortName}`));
+      console.log(`PROBE BP ${m} items top keys ${Object.keys(d || {}).join(',')}; doc-like items ${docs.length}: ${docs.slice(0, 40).map(i => `${i.name} [${i.shortName}] ${i.id} types=${(i.types || []).join('/')}`).join(' | ')}`);
+      const mraw = await td.getJsonSet(`${m}/maps`);
+      const md = mraw?.data ?? mraw;
+      console.log(`PROBE BP ${m} maps top keys ${Object.keys(md || {}).join(',')}`);
+      const maps = Object.values(md.maps || {});
+      const ids = new Set(docs.map(i => i.id));
+      for (const mp of maps) {
+        const loose = (mp.lootLoose || []).filter(x => (x.items || []).some(it => ids.has(typeof it === 'string' ? it : it?.id || it?.item)));
+        const cont = (mp.lootContainers || []).filter(c => /doc|terra|pass/i.test(JSON.stringify(c.lootContainer || c).slice(0, 200)));
+        if (loose.length || cont.length) console.log(`PROBE BP ${m} ${mp.normalizedName}: loose spots with docs ${loose.length} e.g. ${cut(loose[0], 300)}; doc containers ${cont.length} e.g. ${cut(cont[0], 200)}`);
+      }
+      const mk = {}; for (const mp of maps) for (const k of Object.keys(mp)) mk[k] = (mk[k] || 0) + 1;
+      console.log(`PROBE BP ${m} map keys ${JSON.stringify(mk)}`);
+    } catch (e) { console.log(`PROBE BP ${m} failed: ${e.message}`); }
+  }
   // Quest rewards and trader requirements (quest chain view).
   for (const m of ['regular', 'pvp-season']) {
     try {
