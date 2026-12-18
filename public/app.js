@@ -781,7 +781,7 @@ const tracedFloorOf = (b, floor) => {
   const flights = mine.flatMap(t => (t.flights || []).filter(([r]) => inside([r])));
   const shopNames = mine.flatMap(t => (t.shopNames || []).filter(([, x, z]) => whole || inBox({ x, z }, b.box, 4)));
   return slabs.length || mine.some(t => !t.shapes.length && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)) ? {
-    slabs, fills: mine.flatMap(t => (t.walls || []).filter(inside)), dark: mine.flatMap(t => (t.dark || []).filter(inside)), flights, marks,
+    slabs, fills: mine.flatMap(t => (t.walls || []).filter(inside)), walls: mine.flatMap(t => (t.lines || []).filter(l => inside([l]))), dark: mine.flatMap(t => (t.dark || []).filter(inside)), flights, marks,
     wells: mine.flatMap(t => (t.wells || []).filter(sh => inside([sh]))),
     shops: mine.flatMap(t => (t.shops || []).filter(inside)), stores: mine.flatMap(t => (t.stores || []).filter(([, p]) => inside(p))), shopNames,
     walkway: mine.some(t => t.walkway), bare: mine.some(t => t.bare && t.shapes.some(inside)),
@@ -799,7 +799,7 @@ function drawHandFloors() {
   const o = { pane: 'tf-hand', interactive: false };
   // One-floor buildings drawn from a community map, shown without a picker (Reserve, Bryan Dec 15).
   const always = (mapView.plain ? [] : window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.always)
-    .map(t => ({ slabs: t.shapes, fills: t.walls || [], dark: t.dark || [], flights: t.flights || [], marks: t.stairs || [], bare: t.bare }));
+    .map(t => ({ slabs: t.shapes, fills: t.walls || [], walls: t.lines || [], dark: t.dark || [], flights: t.flights || [], marks: t.stairs || [], bare: t.bare }));
   const ug = undergroundView();
   const shown = ug ? mapView.buildings.filter(b => b.whole).map(b => handFloorOf(b, mapView.floorSel.get(b.key)))
     : [...always, ...mapView.buildings.map(b => handFloorOf(b, mapView.floorSel.get(b.key)))];
@@ -815,6 +815,7 @@ function drawHandFloors() {
     for (const d of f.dark || []) L.polygon(d.map(ll), { ...o, stroke: false, fillColor: '#4a535d', fillOpacity: 1 }).addTo(g);
     // Stairwells (Bryan, Dec 18: Reserve's stairwells read as open rooms): the well's floor a lighter grey.
     for (const w of f.wells || []) L.polygon(ll(w), { ...o, stroke: false, fillColor: '#a9b0b7', fillOpacity: 1 }).addTo(g);
+    // Thin inner walls, drawn as lines along their middle (Reserve's redraw, Bryan Dec 18), so door gaps stay open.
     for (const w of f.walls || []) L.polyline(ll(w), { ...o, color: '#1c242c', weight: 3 }).addTo(g);
     for (const w of f.fills || []) L.polygon(w.map(ll), { ...o, color: '#1c242c', weight: 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const t of f.tanks || []) L.polygon(ring(t), { ...o, stroke: false, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
