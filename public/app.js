@@ -131,7 +131,9 @@ function fillMapSelect() {
   sel.value = app.viewMap || '';
 }
 $('#map-select').addEventListener('change', e => showMap(e.target.value));
-$('#map-style').addEventListener('change', () => showMap(app.viewMap, true));
+// The map style picked stays picked next time the app opens.
+try { const st = localStorage.getItem('tf-map-style'); if (st && [...$('#map-style').options].some(o => o.value === st)) $('#map-style').value = st; } catch {}
+$('#map-style').addEventListener('change', e => { try { localStorage.setItem('tf-map-style', e.target.value); } catch {} showMap(app.viewMap, true); });
 const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'valuables', 'bpdocs', 'puzzles', 'spawns', 'me'];
 $('#follow-raid').addEventListener('change', e => saveSetting({ followRaidMap: e.target.checked }));
 LAYER_KEYS.forEach(k => $(`#layer-${k}`).addEventListener('change', () => { localStorage.setItem(`tf-layer-${k}`, $(`#layer-${k}`).checked); drawOverlays(); }));
@@ -552,32 +554,14 @@ function applyFloorDrawing() {
 // stairs (yellow up, orange down, see drawStair) and doors (orange).
 const STAIR_ICON = { up: '▲', down: '▼', both: '<span class="u">▲</span><span class="d">▼</span>' };
 // One look for every stair the app draws itself. Stairs known only as a point get a flight of a set size.
-// Quiet look (Bryan, Dec 18 disliked the yellow and orange striped boxes): a light grey flight with thin step
-// lines and a small arrow.
+// Quiet look (Bryan, Dec 18 disliked the yellow and orange striped boxes): a plain light grey patch with a thin
+// dark edge and a small arrow, the same as tarkov.dev's own stairs get in the Drawing style (quietStairs).
 const STAIR_FILL = { up: '#b9bfc5', down: '#b9bfc5', both: '#b9bfc5' };
 function stairRing(x, z, half = 1.6) { return [[x - half, z - half], [x + half, z - half], [x + half, z + half], [x - half, z + half]]; }
 function drawStair(g, ring, k = 'up', pane, title) {
   k = STAIR_FILL[k] ? k : 'up';
   const ll = r => r.map(([x, z]) => [z, x]);
   L.polygon(ll(ring), { pane, interactive: false, color: '#5b636b', weight: 1, fillColor: STAIR_FILL[k], fillOpacity: 1 }).addTo(g);
-  // Steps: lines across the flight's long side.
-  let best = null;
-  for (let i = 0; i < ring.length; i++) {
-    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], len = Math.hypot(bx - ax, bz - az);
-    if (!best || len > best.len) best = { len, ux: (bx - ax) / len, uz: (bz - az) / len };
-  }
-  if (best && best.len > 0) {
-    const { ux, uz } = best, vx = -uz, vz = ux;
-    const us = ring.map(([x, z]) => x * ux + z * uz), vs = ring.map(([x, z]) => x * vx + z * vz);
-    const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
-    const n = Math.max(3, Math.min(12, Math.round((u1 - u0) / 0.6)));
-    const lines = [];
-    for (let i = 1; i < n; i++) {
-      const u = u0 + (u1 - u0) * i / n;
-      lines.push([[u * ux + v0 * vx, u * uz + v0 * vz], [u * ux + v1 * vx, u * uz + v1 * vz]].map(([x, z]) => [z, x]));
-    }
-    L.polyline(lines, { pane, interactive: false, color: '#5b636b', weight: 1, opacity: 0.7 }).addTo(g);
-  }
   const cx = ring.reduce((t, p) => t + p[0], 0) / ring.length, cz = ring.reduce((t, p) => t + p[1], 0) / ring.length;
   L.marker([cz, cx], { pane, keyboard: false, interactive: !!title, title: title || '', icon: L.divIcon({ className: '', html: `<span class="stair-ar ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
 }
@@ -903,9 +887,19 @@ function sizeRoomLabels() {
   const a = map.latLngToContainerPoint([0, 0]), b = map.latLngToContainerPoint([0, 10]);
   map.getContainer().classList.toggle('tf-rooms-small', Math.hypot(a.x - b.x, a.y - b.y) / 10 < 6);
 }
-// Ramps and escalators in tarkov.dev's drawings are grey fades; paint them yellow like stairs, keeping
+// tarkov.dev's own stairs (gold shapes in class "stairs") get the same quiet grey as the app's drawn stairs in the
+// Drawing style. Only the colour changes: each stair keeps its own shape and place, so it stays lined up with the
+// walls it sits in (Bryan, Dec 18: Streets' stairs went diagonal when the app redrew them as boxes).
+const QUIET_STAIR = { fill: '#b9bfc5', edge: '#5b636b' };
+function quietStairs(svg) {
+  const css = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+  css.setAttribute('data-tf-quiet-stairs', '');
+  css.textContent = `.stairs, .stairs * { fill: ${QUIET_STAIR.fill} !important; stroke: ${QUIET_STAIR.edge}; stroke-width: 1px; vector-effect: non-scaling-stroke; }`;
+  svg.appendChild(css);
+}
+// Ramps and escalators in tarkov.dev's drawings are faint fades; paint them the quiet stair grey, keeping
 // a lighter end that shows which way they go.
-function yellowRamps(svg) {
+function quietRamps(svg) {
   const byId = id => svg.querySelector(`[id="${CSS.escape(id)}"]`);
   const done = new Set();
   const paint = grad => {
@@ -913,7 +907,7 @@ function yellowRamps(svg) {
       done.add(grad);
       for (const st of grad.querySelectorAll('stop')) {
         const o = parseFloat(getComputedStyle(st).stopOpacity ?? st.getAttribute('stop-opacity') ?? '1');
-        st.style.stopColor = '#f2d43b';
+        st.style.stopColor = QUIET_STAIR.fill;
         st.style.stopOpacity = String(Math.max(0.75, isNaN(o) ? 1 : o));
       }
       const href = grad.getAttribute('href') || grad.getAttribute('xlink:href');
@@ -926,7 +920,7 @@ function yellowRamps(svg) {
       const st = e.style.stroke || e.getAttribute('stroke') || '';
       const ref = st.match(/url\(["']?#([^"')]+)/);
       if (ref) paint(byId(ref[1]));
-      else if (st && st !== 'none') e.style.stroke = '#f2d43b';
+      else if (st && st !== 'none') e.style.stroke = QUIET_STAIR.fill;
       e.style.strokeOpacity = '1';
       e.style.opacity = '1';
     }
@@ -1103,7 +1097,7 @@ async function showMap(normalizedName, force = false) {
     fetch(meta.svgPath).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(text => {
       if (map !== mapView.map) return;
       svgEl.innerHTML = text.replace(/<\?xml[^>]*\?>/, '');
-      if (!mapView.plain) yellowRamps(svgEl);
+      if (!mapView.plain) { quietRamps(svgEl); quietStairs(svgEl); }
       const inner = svgEl.querySelector('svg');
       if (inner?.getAttribute('viewBox')) svgEl.setAttribute('viewBox', inner.getAttribute('viewBox'));
       if (style === 'tile') mapView.ghostSvg = inner || null; else mapView.svgInner = inner || null;

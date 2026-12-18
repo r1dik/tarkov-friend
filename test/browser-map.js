@@ -302,9 +302,9 @@ const puppeteer = require('puppeteer-core');
   const icLabels = await page.$$eval('#map .fp button', e => e.map(x => x.textContent));
   console.log(`Interchange floor buttons: ${icLabels.join(' ')}`);
   if (!icLabels.includes('P') || icLabels.includes('3F')) errors.push(`Interchange floor buttons read ${icLabels.join(' ')}`);
-  const ramps = await page.evaluate(() => [...mapView.svgInner.querySelectorAll('stop')].filter(s => /242, 212, 59|f2d43b/i.test(s.style.stopColor)).length);
+  const ramps = await page.evaluate(() => [...mapView.svgInner.querySelectorAll('stop')].filter(s => /185, 191, 197|b9bfc5/i.test(s.style.stopColor)).length);
   console.log(`Interchange ramp colours changed: ${ramps}`);
-  if (!ramps) errors.push('Interchange escalators were not painted yellow');
+  if (!ramps) errors.push('Interchange escalators were not painted the stair grey');
   await snap('ICESC', -330, -240, 230, 140);
   await snap('ICESC2', -120, -110, -40, -10);
   // Clicking a quest switches its building to the quest's floor.
@@ -552,6 +552,39 @@ const puppeteer = require('puppeteer-core');
   if (!tun) errors.push('no Tunnels button on Factory');
   await new Promise(r => setTimeout(r, 2000));
   console.log('MAP_TUNNELS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  // Bryan, Dec 18: Streets' stairs went diagonal. In the Drawing style tarkov.dev's own stairs keep their shape and
+  // place (so they line up with the walls) and only turn the quiet grey; nothing gold is left.
+  for (const name of ['streets-of-tarkov', 'factory', 'customs', 'shoreline', 'terminal']) {
+    if (!app.maps.some(m => m.normalizedName === name)) continue;
+    await page.select('#map-select', name);
+    if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+    await page.waitForFunction(() => mapView.svgInner, { timeout: 20000 }).catch(() => {});
+    await new Promise(r => setTimeout(r, 1500));
+    const st = await page.evaluate(() => {
+      const svg = mapView.svgInner;
+      if (!svg) return null;
+      const els = [...svg.querySelectorAll('.stairs path, .stairs use, .stairs rect, .stairs polygon')];
+      const fills = els.map(e => getComputedStyle(e).fill);
+      const gold = [...svg.querySelectorAll('path, rect, polygon, use')].filter(e => getComputedStyle(e).fill === 'rgb(255, 215, 0)' && getComputedStyle(e).display !== 'none').length;
+      return { stairs: els.length, grey: fills.filter(f => f === 'rgb(185, 191, 197)').length, gold, boxes: svg.querySelectorAll('[data-tf-old-stair], .tf-stairs').length };
+    });
+    console.log(`Drawing-style stairs on ${name}: ${JSON.stringify(st)}`);
+    if (!st) { errors.push(`${name}: no drawing loaded`); continue; }
+    if (st.grey !== st.stairs || st.gold || st.boxes) errors.push(`${name}: stairs not all the quiet grey or redrawn: ${JSON.stringify(st)}`);
+    if (name !== 'streets-of-tarkov') continue;
+    // Pictures of Streets' buildings with a floor above the ground picked, to compare with tarkov.dev's drawing.
+    const blds = await page.evaluate(() => mapView.buildings.filter(b => !b.whole && b.box && (b.order?.length || 0) > 1)
+      .map(b => ({ key: b.key, box: b.box, area: (b.box.x1 - b.box.x0) * (b.box.z1 - b.box.z0), fl: b.order[1] }))
+      .sort((a, b) => b.area - a.area).slice(0, 6));
+    for (const [i, b] of blds.entries()) {
+      await page.evaluate(b => {
+        mapView.map.fitBounds(L.latLngBounds([b.box.z0 - 12, b.box.x0 - 12], [b.box.z1 + 12, b.box.x1 + 12]), { animate: false });
+        [...document.querySelectorAll('button[data-bld]')].find(e => e.dataset.bld === b.key && e.dataset.fl === String(b.fl))?.click();
+      }, b);
+      await new Promise(r => setTimeout(r, 1800));
+      console.log(`MAP_STREETS${i}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+    }
+  }
   // Bryan, Dec 18: "just copy 1 of the maps". The tarkov.dev map style shows tarkov.dev's map untouched: no
   // drawing of the app's, its stairs and doors as drawn, its own floor pictures on Reserve's upper floors.
   for (const [name, floorName] of [['factory', null], ['reserve', '2nd Floor']]) {
