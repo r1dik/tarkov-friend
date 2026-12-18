@@ -275,6 +275,72 @@ const puppeteer = require('puppeteer-core');
   if (qf && qf.want !== qf.got) errors.push(`clicking a quest left ${qf.building} on ${qf.got}, not ${qf.want}`);
   await new Promise(r => setTimeout(r, 2500));
   console.log('MAP_QUESTFLOOR_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  // A new screenshot position switches the building he's in to his floor (Bryan, Dec 18).
+  for (const name of ['shoreline', 'customs', 'reserve', 'interchange', 'the-lab', 'factory']) {
+    await page.select('#map-select', name);
+    if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+    await page.waitForFunction(() => { const m = metaFor(app.viewMap); return !freeSvgFloorsOf(m).size || mapView.svgEls; }, { timeout: 20000 }).catch(() => {});
+    await new Promise(r => setTimeout(r, 600));
+    const ff = await page.evaluate(() => {
+      const meta = metaFor(app.viewMap), ls = floorsOf(meta);
+      const out = { tries: 0, right: 0, wrong: [], sky: null, ground: 0, groundRight: 0, ug: null };
+      const reset = () => { mapView.buildings.forEach(b => mapView.floorSel.set(b.key, b.order.includes(-1) ? -1 : b.order[0])); applyFloorDrawing(); };
+      const go = p => { mapView.followPending = { ...p, map: app.viewMap }; followMyFloor(); };
+      for (const b of mapView.buildings) {
+        for (const f of b.order.filter(i => i >= 0)) {
+          for (const e of ls[f].extents || []) {
+            const h = e.height || [];
+            if (!Number.isFinite(h[0]) || !Number.isFinite(h[1])) continue;
+            let r = e.bounds?.length ? rectOf(e.bounds[0]) : b.box;
+            if (!b.whole && b.box) {
+              const hit = (e.bounds || []).map(rectOf).find(q => boxesNear(q, b.box, 0)) || (e.bounds?.length ? null : b.box);
+              if (!hit) continue;
+              r = { x0: Math.max(hit.x0, b.box.x0), x1: Math.min(hit.x1, b.box.x1), z0: Math.max(hit.z0, b.box.z0), z1: Math.min(hit.z1, b.box.z1) };
+            }
+            if (!r) continue;
+            const p = { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, y: (h[0] + h[1]) / 2 };
+            reset(); go(p);
+            out.tries++;
+            if (mapView.floorSel.get(b.key) === f) out.right++;
+            else if (out.wrong.length < 6) out.wrong.push(`${b.key} ${floorShort(meta, f, b)} -> ${floorShort(meta, mapView.floorSel.get(b.key), b)} (counted in ${floorAt(meta, p).b?.key})`);
+            break;
+          }
+        }
+        // Ground level: just below the building's lowest floor above ground.
+        const above = b.floors.filter(i => !BELOW.test(ls[i].name)).flatMap(i => (ls[i].extents || []).map(e => (e.height || [])[0])).filter(Number.isFinite);
+        if (!b.whole && b.box && above.length && b.order.includes(-1)) {
+          const p = { x: (b.box.x0 + b.box.x1) / 2, z: (b.box.z0 + b.box.z1) / 2, y: Math.min(...above) - 1 };
+          if (floorOf(meta, p) < 0) { reset(); mapView.floorSel.set(b.key, b.order.find(i => i >= 0)); go(p); out.ground++; if (mapView.floorSel.get(b.key) === -1) out.groundRight++; }
+        }
+      }
+      // High in the sky fits no floor: nothing changes.
+      const b0 = mapView.buildings.find(b => !b.whole && b.box) || mapView.buildings[0];
+      if (b0) { reset(); const before = JSON.stringify([...mapView.floorSel]); go({ x: b0.box ? (b0.box.x0 + b0.box.x1) / 2 : 0, z: b0.box ? (b0.box.z0 + b0.box.z1) / 2 : 0, y: 900 }); out.sky = before === JSON.stringify([...mapView.floorSel]); }
+      // Reserve: going under turns the Underground view on, coming up in the open turns it off.
+      const ugB = mapView.buildings.find(x => x.whole && x.names?.includes('Underground'));
+      if (ugB) {
+        const fb = ugB.order.find(i => i >= 0), e = (ls[fb].extents || []).find(x => Number.isFinite((x.height || [])[0]) && x.bounds?.length);
+        if (e) {
+          reset();
+          const r = rectOf(e.bounds[0]);
+          go({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, y: (e.height[0] + e.height[1]) / 2 });
+          const on = !!undergroundView();
+          const mb = rectOf(meta.bounds);
+          // An open spot: the map's middle, at a height under no building's floors.
+          go({ x: (mb.x0 + mb.x1) / 2 + 3, z: (mb.z0 + mb.z1) / 2 + 3, y: e.height[1] + 0.5 });
+          out.ug = { on, offAfter: !undergroundView() };
+        }
+      }
+      reset();
+      return out;
+    });
+    console.log(`Floor from screenshot height on ${name}: right ${ff.right}/${ff.tries}, ground ${ff.groundRight}/${ff.ground}, sky leaves floors alone ${ff.sky}${ff.ug ? `, Reserve underground on ${ff.ug.on} off ${ff.ug.offAfter}` : ''}${ff.wrong.length ? `; e.g. ${ff.wrong.join('; ')}` : ''}`);
+    if (ff.tries && ff.right < ff.tries * 0.7) errors.push(`${name}: screenshot height picked the right floor ${ff.right}/${ff.tries}`);
+    if (ff.ground && ff.groundRight < ff.ground * 0.7) errors.push(`${name}: screenshot at ground level picked ground ${ff.groundRight}/${ff.ground}`);
+    if (ff.sky === false) errors.push(`${name}: a height that fits no floor still switched a floor`);
+    if (ff.ug && !ff.ug.on) errors.push('Reserve: a screenshot in a bunker did not turn the Underground view on');
+  }
+
   // Drawn floors everywhere in the Drawing style: no floor pictures on Customs or Reserve.
   for (const name of ['customs', 'reserve']) {
     await page.select('#map-select', name);

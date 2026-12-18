@@ -1037,6 +1037,7 @@ async function showMap(normalizedName, force = false) {
       if (style === 'tile') mapView.ghostSvg = inner || null; else mapView.svgInner = inner || null;
       measureFloors();
       applyFloorDrawing();
+      followMyFloor();
     }).catch(() => {
       if (map !== mapView.map) return;
       if (style !== 'tile') toast("Couldn't load the map drawing.", 'warn');
@@ -1044,6 +1045,7 @@ async function showMap(normalizedName, force = false) {
       if (mapView.ghost) { mapView.ghost.remove(); mapView.ghost = null; mapView.ghostSvg = null; }
       mapView.buildings = buildBuildings(meta, []);
       applyFloorDrawing(); applyFloorDim(); drawFloorPickers();
+      if (mapView.followPending) { followMyFloor(); mapView.followPending = null; }
     });
   }
   mapView.layers = {};
@@ -1390,6 +1392,41 @@ function showFloorsOf(markers) {
   applyFloorDrawing(); applyFloorDim(); drawFloorPickers();
 }
 
+// A new screenshot position switches the building he's in to the floor his height puts him on (Bryan,
+// Dec 18). Other buildings keep their floors, except that stepping out above ground leaves Reserve's
+// Underground view and going below ground turns it on. Nothing changes when his height fits no floor
+// (on a roof, or a floor the game data doesn't have).
+function myFloor(meta, p) {
+  const { b, f } = floorAt(meta, p);
+  if (!b) return null;
+  if (f >= 0) return b.order.includes(f) ? { b, f } : null;
+  if (!b.order.includes(-1) || (!b.whole && !inBox(p, b.box, 2))) return null;
+  const ls = floorsOf(meta);
+  const heights = list => list.flatMap(i => (ls[i].extents || []).filter(e => inArea(p, e)).map(e => e.height || [-Infinity, Infinity]));
+  const above = heights(b.floors.filter(i => !BELOW.test(ls[i].name))), below = heights(b.floors.filter(i => BELOW.test(ls[i].name)));
+  // Ground level is below every floor above ground and above every floor below it.
+  if (above.length && p.y >= Math.min(...above.map(h => h[0]))) return null;
+  if (below.length && p.y < Math.min(...below.map(h => h[0]))) return null;
+  return { b, f: -1 };
+}
+function followMyFloor() {
+  const p = mapView.followPending;
+  if (!p || !Number.isFinite(p.y) || !mapView.map || (p.map && viewOf(p.map) !== app.viewMap)) return false;
+  const meta = metaFor(app.viewMap);
+  // Floors drawn with no outline of their own are placed once the drawing is measured: try again then.
+  if (!freeSvgFloorsOf(meta).size || mapView.svgEls) mapView.followPending = null;
+  if (!floorsOf(meta).length) return false;
+  const want = new Map();
+  const at = myFloor(meta, p);
+  if (at) want.set(at.b.key, at.f);
+  const ugB = mapView.buildings.find(x => x.whole && x.names?.includes('Underground'));
+  if (ugB && at && at.b !== ugB) want.set(ugB.key, -1);
+  let changed = false;
+  for (const [k, f] of want) if (mapView.floorSel.get(k) !== f) { mapView.floorSel.set(k, f); changed = true; }
+  if (changed) { applyFloorDrawing(); applyFloorDim(); drawFloorPickers(); }
+  return changed;
+}
+
 // ---------------------------------------------------------------- quests tab
 function fillQuestFilters() {
   const traders = [...new Map(app.tasks.map(t => [t.trader?.id, t.trader])).values()].filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
@@ -1607,7 +1644,9 @@ function connectEvents() {
     if (app.settings.followRaidMap && app.state.currentMap && app.state.currentMap !== prev.currentMap && viewOf(app.state.currentMap) !== app.viewMap) showMap(app.state.currentMap);
     const p = app.state.position;
     if (p && JSON.stringify(p) !== JSON.stringify(prev.position)) {
+      mapView.followPending = p;
       if (app.settings.followRaidMap && p.map && viewOf(p.map) !== app.viewMap) showMap(p.map); else drawOverlays();
+      followMyFloor();
       if (mapView.layers.me) mapView.map.panTo(mapView.layers.me.getLatLng());
       $('#position-hint').hidden = true;
     }
