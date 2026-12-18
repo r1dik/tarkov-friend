@@ -247,6 +247,13 @@ const puppeteer = require('puppeteer-core');
   await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
   await new Promise(r => setTimeout(r, 1500));
   console.log('MAP_PUZZLES_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  // Labs: sectors, room names and stair destinations on the drawn floors.
+  await page.select('#map-select', 'the-lab');
+  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+  await page.waitForFunction(() => document.querySelectorAll('#map .room-name').length > 0, { timeout: 60000 }).catch(() => {});
+  const labDraw = await page.evaluate(() => ({ names: document.querySelectorAll('#map .room-name').length, tags: document.querySelectorAll('#map .stair-to').length, legend: !!document.querySelector('.sector-legend') }));
+  console.log(`Labs drawing: ${JSON.stringify(labDraw)}`);
+  if (!labDraw.names || !labDraw.tags || !labDraw.legend) errors.push('Labs room names, stair tags or sector key missing');
   // Customs with its floor pickers, as Bryan sees it.
   await page.select('#map-select', 'customs');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');

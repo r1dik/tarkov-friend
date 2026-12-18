@@ -331,3 +331,9 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 .chain-sec li.met { color: var(--muted); text-decoration: line-through; }
 .chain-card .chain-state { color: var(--text); }
 .map-quest-list .mq-guess { margin: 10px 0 2px; }
+/* Labs room names, stair destinations and sector key (Dec 18). */
+.store-name.room-name { pointer-events: none; font-weight: 700; letter-spacing: .02em; background: color-mix(in srgb, var(--c) 45%, #0b0c0d); }
+.stair-to { position: absolute; transform: translate(0, -50%); font: 700 10px/1 system-ui, sans-serif; color: #111; background: #f2f2f2; border: 1px solid #1c242c; border-radius: 3px; padding: 1px 3px; white-space: nowrap; pointer-events: none; }
+.sector-legend { background: rgba(16, 19, 22, .88); color: #e6e9ec; font: 12px/1.35 system-ui, sans-serif; padding: 6px 9px; border-radius: 6px; border: 1px solid #333a42; }
+.sector-legend b { display: block; margin-bottom: 3px; }
+.sector-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }

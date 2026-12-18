@@ -96,5 +96,25 @@ const puppeteer = require('puppeteer-core');
       await new Promise(r => setTimeout(r, 800));
     }
   }
+  // Labs redo (Bryan, Dec 18): each level with its sectors, room names, stair tags, and the extracts it shows.
+  await page.select('#map-select', 'the-lab');
+  if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+  await page.evaluate(() => { for (const id of ['layer-pmc', 'layer-scav']) { const c = document.getElementById(id); if (!c.checked) c.click(); } });
+  await new Promise(r => setTimeout(r, 3000));
+  const labFloors = await page.evaluate(() => { const b = mapView.buildings.find(x => x.whole) || mapView.buildings[0]; return b ? { key: b.key, order: b.order } : null; });
+  console.log('Labs floors ' + JSON.stringify(labFloors));
+  for (const i of labFloors?.order || []) {
+    const info = await page.evaluate((key, i) => {
+      setBuildingFloor(key, i);
+      mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds));
+      const meta = metaFor(app.viewMap);
+      const ex = (apiMapFor(app.viewMap)?.extracts || []).map(e => `${e.name}@${e.position ? [e.position.x, e.position.y, e.position.z].map(v => Math.round(v * 10) / 10).join(',') : '-'}=${floorName(meta, floorOf(meta, e.position))}`);
+      const shown = [...document.querySelectorAll('#map .ex')].filter(e => !e.closest('.tf-gone') && getComputedStyle(e.closest('.leaflet-marker-icon') || e).opacity !== '0').map(e => e.textContent.trim());
+      return { floor: floorName(meta, i), names: document.querySelectorAll('#map .room-name').length, tags: document.querySelectorAll('#map .stair-to').length, legend: !!document.querySelector('.sector-legend'), shown, ex };
+    }, labFloors.key, i);
+    console.log('Labs level ' + JSON.stringify(info));
+    await new Promise(r => setTimeout(r, 2000));
+    console.log(`MAP_LABS_${i < 0 ? 'G' : i}_JPG ${info.floor} ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 65, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+  }
   await browser.close();
 })().catch(e => { console.log('align failed: ' + e.message); process.exit(0); });

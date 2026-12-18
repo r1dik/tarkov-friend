@@ -598,6 +598,8 @@ function drawDrawnMap() {
   const map = mapView.map;
   mapView.drawnLayer?.remove();
   mapView.drawnLayer = null;
+  mapView.sectorLegend?.remove();
+  mapView.sectorLegend = null;
   const D = mapView.drawnOnly && window.DRAWN_MAPS?.[app.viewMap];
   if (!map || !D) return;
   const meta = metaFor(app.viewMap), ls = floorsOf(meta);
@@ -606,30 +608,45 @@ function drawDrawnMap() {
   const g = L.layerGroup();
   const ll = r => r.map(([x, z]) => [z, x]);
   const o = { pane: 'tf-drawn', interactive: false };
-  const floor = f => {
+  // Labs' sectors (Bryan, Dec 18: Labs still confusing): each sector's corridors lightly tinted and its rooms
+  // filled in the sector's colour; rooms outside every sector keep the plain room colour.
+  const SC = Object.fromEntries((D.sectors || []).map(([k, , c]) => [k, c]));
+  const floor = (f, name) => {
     // A light edge round the floor so its outer walls stand out from the dark around it, and rooms filled
     // a warmer colour than the corridors (Bryan, Dec 15: Labs hard to read).
+    const sf = D.sectorFloors?.[name];
     for (const sh of f.slabs || []) L.polygon(sh.map(ll), { ...o, color: '#d7dde2', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
+    for (const [k, rs] of sf?.areas || []) for (const sh of rs) L.polygon(sh.map(ll), { ...o, stroke: false, fillColor: SC[k], fillOpacity: 0.35 }).addTo(g);
     for (const sh of f.rooms || []) L.polygon(sh.map(ll), { ...o, stroke: false, fillColor: '#b5a47a', fillOpacity: 1 }).addTo(g);
+    for (const [k, rs] of sf?.roomFills || []) for (const sh of rs) L.polygon(sh.map(ll), { ...o, stroke: false, fillColor: SC[k], fillOpacity: 0.95 }).addTo(g);
     for (const sh of f.walls || []) L.polygon(sh.map(ll), { ...o, color: '#1c242c', weight: 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
   };
   const shown = drawnFloorsShown();
-  floor(D.floors.ground);
+  floor(D.floors.ground, 'ground');
   for (const s of shown) {
     if (s.name === 'ground') continue;
     const bounds = s.b.whole || coversMap(s.b) ? toBounds(meta.bounds).pad(0.5) : L.latLngBounds([s.b.box.z0 - 4, s.b.box.x0 - 4], [s.b.box.z1 + 4, s.b.box.x1 + 4]);
     // A floor that covers the whole map (Labs) hides the one below almost fully, so only one floor reads.
     L.rectangle(bounds, { ...o, stroke: false, fillColor: '#0b0c0d', fillOpacity: s.b.whole || coversMap(s.b) ? 0.94 : VEIL }).addTo(g);
-    floor(D.floors[s.name]);
+    floor(D.floors[s.name], s.name);
   }
   const top = { pane: 'tf-drawn-top', interactive: false };
   const words = { up: 'Stairs up', down: 'Stairs down', both: 'Stairs up and down' };
   for (const s of shown) {
     const inside = (x, z) => !s.b || s.b.whole || coversMap(s.b) || inBox({ x, z }, s.b.box, 4);
     for (const [x1, z1, x2, z2] of D.doors?.[s.name] || []) if (inside(x1, z1)) L.polyline([[z1, x1], [z2, x2]], { ...top, color: '#ff9f1c', weight: 5, lineCap: 'butt' }).addTo(g);
-    for (const [x, z, k] of D.stairs?.[s.name] || []) {
+    // Where each flight leads (Bryan, Dec 18), as a small tag beside it and in its tooltip.
+    const to = D.stairTo?.[s.name] || {};
+    for (const [x, z, k] of [...D.stairs?.[s.name] || [], ...D.extraStairs?.[s.name] || []]) {
       if (!inside(x, z)) continue;
-      drawStair(g, stairRing(x, z), k, 'tf-drawn-top', words[k]);
+      const where = k === 'both' ? [to.up, to.down].filter(Boolean).join(' / ') : to[k];
+      const title = k === 'both' && to.up && to.down ? `Stairs up to ${to.up} and down to ${to.down}` : `${words[k]}${where ? ` to ${where}` : ''}`;
+      drawStair(g, stairRing(x, z), k, 'tf-drawn-top', title);
+      if (where) L.marker([z, x + 2.2], { pane: 'tf-drawn-top', interactive: false, keyboard: false, icon: L.divIcon({ className: '', html: `<span class="stair-to">${esc(where)}</span>`, iconSize: [0, 0] }) }).addTo(g);
+    }
+    for (const [t, x, z, k] of D.names?.[s.name] || []) {
+      if (!inside(x, z)) continue;
+      L.marker([z, x], { pane: 'tf-drawn-top', interactive: false, keyboard: false, icon: L.divIcon({ className: '', html: `<span class="store-name place-name small room-name" style="--c:${SC[k] || '#d7dde2'}">${esc(t)}</span>`, iconSize: [0, 0] }) }).addTo(g);
     }
   }
   // Labyrinth's trap chambers and alarm zone.
@@ -648,6 +665,16 @@ function drawDrawnMap() {
   }
   g.addTo(map);
   mapView.drawnLayer = g;
+  if (D.sectors) {
+    const c = L.control({ position: 'bottomleft' });
+    c.onAdd = () => {
+      const d = L.DomUtil.create('div', 'sector-legend');
+      d.innerHTML = `<b>Sectors</b>${D.sectors.map(([k, n, col]) => `<div><i style="background:${col}"></i>${esc(k)} · ${esc(n)}</div>`).join('')}`;
+      return d;
+    };
+    c.addTo(map);
+    mapView.sectorLegend = c;
+  }
 }
 // A building that fills most of the map (Factory) fades the whole map, not just its own box.
 function coversMap(b) {
