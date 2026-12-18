@@ -607,8 +607,14 @@ async function readTooltipLoose(a, cur, L, worker) {
 // ------------------------------------------------------------ the item under the mouse
 async function lootCheck(img, info) {
   const t0 = performance.now();
+  const timing = {};
+  let lapAt = t0;
+  const lap = k => { const n = performance.now(); timing[k] = Math.round(n - lapAt); lapAt = n; };
   await warmLoot();
+  const worker = await getStashWorker();
+  lap('warm');
   const a = analyseLootPicture(img);
+  lap('picture');
   const screenH = Number(String(info.screenSize || '').split('x')[1]) || a.H;
   const L = cellFor(screenH);
   const cur = info.cursor || { x: a.W / 2, y: a.H / 2 };
@@ -619,25 +625,33 @@ async function lootCheck(img, info) {
     const dist = o => Math.hypot(Math.max(o.x - cur.x, 0, cur.x - o.x - o.pw), Math.max(o.y - cur.y, 0, cur.y - o.y - o.ph));
     f = found.filter(o => dist(o) < L / 2).sort((p, q) => dist(p) - dist(q))[0] || itemAround(a, cur, L);
   }
-  const worker = await getStashWorker();
-  let named = f ? await nameItem(a, f, { worker, allowText: true }) : null;
-  // The tooltip's full name settles it when it reads cleanly, whatever the picture says: the
-  // tooltip often covers part of the item's picture and its short name (Bryan, Dec 18).
+  lap('find');
+  // The game's name box first: when it reads cleanly it settles the item, whatever the picture says (the
+  // box often covers part of the picture and its short name, Bryan, Dec 18), and the slower picture and
+  // short-name reading is skipped.
   const tip = await readTooltip(a, cur, L, worker).catch(() => null);
+  lap('tooltip');
+  const fitsSize = it => !f || (it.w === f.w && it.h === f.h) || (it.w === f.h && it.h === f.w);
+  let named = null;
+  let pick = null;
   if (tip?.item && tip.sim >= 0.8) {
-    const fitsSize = it => !f || (it.w === f.w && it.h === f.h) || (it.w === f.h && it.h === f.w);
     // Items that share the name (versions of one thing): the one that fits the outline, then the closest picture.
-    let pick = tip.item;
+    pick = tip.item;
     if (tip.same.length > 1) {
       const ids = new Set(tip.same.map(it => it.id));
       const byIcon = f ? iconCandidates(a, f).filter(c => ids.has(c.it.id)) : [];
       pick = byIcon[0]?.it || tip.same.find(fitsSize) || tip.item;
     }
-    const clean = tip.sim >= 0.85;
-    if (named?.id === pick.id) { named.sure = clean || named.sure; named.why = named.sure ? '' : named.why; }
-    else if (clean || !named?.sure) {
-      named = { id: pick.id, sure: clean, alternatives: [...new Set([pick.id, ...(named?.alternatives || [])])].slice(0, 5),
-        why: !clean ? `The tooltip read "${tip.text}", which only partly matches.` : fitsSize(pick) ? 'Named from the tooltip.' : "Named from the tooltip; the item's outline didn't match its size." };
+  }
+  if (pick && tip.sim >= 0.85) {
+    named = { id: pick.id, sure: true, alternatives: [pick.id], why: fitsSize(pick) ? 'Named from the tooltip.' : "Named from the tooltip; the item's outline didn't match its size." };
+  } else {
+    named = f ? await nameItem(a, f, { worker, allowText: true }) : null;
+    lap('match');
+    // A name box that only partly reads still names the item when the picture isn't sure either.
+    if (pick && named?.id === pick.id) { named.sure = true; named.why = ''; }
+    else if (pick && !named?.sure) {
+      named = { id: pick.id, sure: false, alternatives: [...new Set([pick.id, ...(named?.alternatives || [])])].slice(0, 5), why: `The tooltip read "${tip.text}", which only partly matches.` };
     }
   }
   const crop = f ? cropOf(a.canvas, f) : null;
@@ -654,8 +668,10 @@ async function lootCheck(img, info) {
   if (it?.stack && f && !named.count) count = (await readStackCount(a, f, worker)) || 1;
   // An unsure guess gets no price by the mouse: the tab says it's unsure and names the likely items.
   const res = await api('/api/loot/value', { method: 'POST', body: JSON.stringify({ mode: app.mode, items: [{ id: named.id, count }], popupAt: named.sure ? info.screenCursor || null : null }) });
+  lap('price');
   const r = res.results[0];
-  lootUi.last = { at: Date.now(), crop, result: r, sure: named.sure, why: named.why, alternatives: named.alternatives || [], ms: performance.now() - t0, popup: res.popup, hideoutKnown: res.hideoutKnown, pricesFrom: res.pricesFrom };
+  if (info.took != null) timing.grab = info.took;
+  lootUi.last = { at: Date.now(), crop, result: r, sure: named.sure, why: named.why, alternatives: named.alternatives || [], ms: performance.now() - t0, timing, popup: res.popup, hideoutKnown: res.hideoutKnown, pricesFrom: res.pricesFrom };
   lootUi.history.unshift(lootUi.last);
   lootUi.history.length = Math.min(lootUi.history.length, 8);
   renderLootLast();
@@ -760,7 +776,7 @@ function renderLootLast() {
       <div class="muted">${sellWhere(r)}</div>
       ${needsHtml(r)}
       ${L.why ? `<div class="muted small">${esc(L.why)}</div>` : ''}
-      <div class="muted small">Read in ${(L.ms / 1000).toFixed(1)} s${L.popup && L.popup !== 'shown' ? ` · popup ${esc(L.popup)}` : ''}</div>
+      <div class="muted small" title="${esc(Object.entries(L.timing || {}).map(([k, v]) => `${k} ${v} ms`).join(', '))}">Read in ${(L.ms / 1000).toFixed(1)} s${L.timing?.grab != null ? ` after a ${(L.timing.grab / 1000).toFixed(1)} s screen grab` : ''}${L.popup && L.popup !== 'shown' ? ` · popup ${esc(L.popup)}` : ''}</div>
     </div></div>`;
 }
 

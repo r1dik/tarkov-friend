@@ -26,6 +26,7 @@ test('end to end: data, flea, log tracking and screenshot position', async t => 
   const shots = path.join(root, 'Screenshots');
   fs.mkdirSync(session, { recursive: true });
   fs.mkdirSync(shots);
+  fs.writeFileSync(path.join(shots, 'my-old-shot.png'), ''); // already there: never deleted
 
   const settings = new Settings(path.join(root, 'data'));
   settings.update({ logsPath: logsDir, screenshotsPath: shots });
@@ -85,6 +86,9 @@ test('end to end: data, flea, log tracking and screenshot position', async t => 
   assert.ok(await until(() => server.state.position), 'position from screenshot');
   assert.strictEqual(server.state.position.map, 'customs');
   assert.strictEqual(server.state.position.x, 182.1);
+  // Closing the app deletes the game screenshots taken while it ran, and only those.
+  assert.strictEqual(server.cleanGameShots(), 1);
+  assert.deepStrictEqual(fs.readdirSync(shots), ['my-old-shot.png']);
 
   // New season reset needs confirmation
   const bad = await fetch(base + '/api/progress/reset', { method: 'POST', body: '{}' });

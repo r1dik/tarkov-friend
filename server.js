@@ -14,6 +14,7 @@ const { LogWatcher, ScreenshotWatcher, findLogsFolder, defaultScreenshotsFolder 
 const { scanLogHistory } = require('./lib/history');
 const { missingPrerequisites, matchQuestNames } = require('./lib/quests');
 const { Capturer, CaptureStore, WindowsHelper } = require('./lib/capture');
+const { GameShotCleaner } = require('./lib/gameshots');
 const { Updater } = require('./lib/updater');
 const VERSION = require('./package.json').version;
 
@@ -204,6 +205,10 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   }
 
   let logWatcher, shotWatcher;
+  // The game's screenshots taken while the app runs are deleted when it closes; any left from a run
+  // that was killed go now.
+  const shotCleaner = new GameShotCleaner(path.join(settings.dir, 'game-screenshots-to-delete.json'));
+  if (settings.get('deleteGameShots')) shotCleaner.clean(); else shotCleaner.forget();
   let eventQueue = Promise.resolve();
   function startTracking() {
     logWatcher?.stop(); shotWatcher?.stop();
@@ -217,6 +222,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     shotWatcher = new ScreenshotWatcher({ folder: settings.get('screenshotsPath') });
     shotWatcher.on('status', s => { state.screenshots = s; broadcast('state', publicState()); });
     shotWatcher.on('position', pos => {
+      if (settings.get('deleteGameShots')) shotCleaner.add(shotWatcher.folder, pos.file);
       state.position = { ...pos, map: state.currentMap };
       broadcast('state', publicState());
     });
@@ -386,7 +392,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       if (!file) return json(res, { error: 'bad id' }, 400);
       return fs.readFile(file, (err, buf) => {
         if (err) return json(res, { error: 'not found' }, 404);
-        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+        res.writeHead(200, { 'Content-Type': file.endsWith('.bmp') ? 'image/bmp' : 'image/png', 'Cache-Control': 'no-store' });
         res.end(buf);
       });
     }
@@ -489,7 +495,8 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       else res.end();
     });
   });
-  server.stopAll = () => { logWatcher?.stop(); shotWatcher?.stop(); capturer.stop(); updater.stop(); clearInterval(autoTimer); for (const c of clients) c.end(); };
+  server.cleanGameShots = () => { if (settings.get('deleteGameShots')) return shotCleaner.clean(); shotCleaner.forget(); return 0; };
+  server.stopAll = () => { logWatcher?.stop(); shotWatcher?.stop(); capturer.stop(); updater.stop(); clearInterval(autoTimer); for (const c of clients) c.end(); server.cleanGameShots(); };
   server.updater = updater;
   server.capturer = capturer;
   server.onGameEvent = onGameEvent;
@@ -546,6 +553,11 @@ if (require.main === module) {
     else console.error(err);
     process.exit(1);
   });
+  // Closing the window (or Ctrl+C) deletes the game's screenshots taken while the app was open.
+  let closing = false;
+  const onClose = () => { if (closing) return; closing = true; try { server.cleanGameShots(); } catch { /* best effort */ } };
+  process.on('exit', onClose);
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(sig, () => { onClose(); process.exit(0); });
   server.listen(port, host, () => {
     console.log(`Tarkov Friend ${VERSION} is running: http://localhost:${port}`);
     if (host === '0.0.0.0') console.log('Phone access is on: open http://<this PC\'s IP>:' + port + ' on your phone.');

@@ -25,7 +25,7 @@ const puppeteer = require('puppeteer-core');
   console.log(`Loot checker ready (item pictures for every size) in ${((Date.now() - tWarm) / 1000).toFixed(1)}s, first time only`);
 
   let failed = false;
-  for (const [cell, W, H, seed] of [[63, 1920, 1080, 11], [84, 2560, 1440, 12], [63, 1920, 1080, 13]]) {
+  for (const [cell, W, H, seed] of [[63, 1920, 1080, 11], [84, 2560, 1440, 12], [63, 1920, 1080, 13], [126, 3840, 2160, 14]]) {
     const res = await page.evaluate(async (cell, W, H, seed) => {
       let s = seed * 7919;
       const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -157,7 +157,13 @@ const puppeteer = require('puppeteer-core');
           kx.strokeStyle = 'rgb(82,89,90)'; kx.lineWidth = Math.max(1, Math.round(cell / 126)); kx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, th - 1);
           kx.fillStyle = '#c8c8c8'; kx.textBaseline = 'middle'; kx.fillText(p.name, tx + Math.round(cell * 0.28), ty + th / 2);
         }
-        return { url: k.toDataURL('image/jpeg', 0.9), cursor: { x: cx, y: cy } };
+        // The box the helper grabs around the pointer: 6 cells left, 12 right, 5 up and down.
+        const bx0 = Math.max(0, Math.floor(cx - 6 * cell)), bx1 = Math.min(W, Math.floor(cx + 12 * cell));
+        const by0 = Math.max(0, Math.floor(cy - 5 * cell)), by1 = Math.min(H, Math.floor(cy + 5 * cell));
+        const box = document.createElement('canvas');
+        box.width = bx1 - bx0; box.height = by1 - by0;
+        box.getContext('2d').drawImage(k, -bx0, -by0);
+        return { url: box.toDataURL('image/jpeg', 0.9), cursor: { x: cx - bx0, y: cy - by0 } };
       };
       const hover = { tries: 0, right: 0, rightSure: 0, wrongSure: 0, none: 0, ms: [], notes: [] };
       for (const [k, p] of placed.filter((_, i) => i % 2 === 0).slice(0, 14).entries()) {
@@ -168,6 +174,7 @@ const puppeteer = require('puppeteer-core');
         const t1 = performance.now();
         await lootCheck(img, { cursor, screenSize: `${W}x${H}` });
         hover.ms.push(Math.round(performance.now() - t1));
+        if (hover.tries < 3) hover.notes.push(`time ${JSON.stringify(lootUi.last.timing)}`);
         hover.tries++;
         const L = lootUi.last;
         if (L.none) { hover.none++; hover.notes.push(`none: ${p.shortName}${withTip ? ' (tooltip)' : ''} ${L.why}`); continue; }
@@ -199,13 +206,13 @@ const puppeteer = require('puppeteer-core');
     for (const cursor of [{ x: 290, y: 160 }, { x: 250, y: 180 }, { x: 285, y: 170 }]) {
       await lootCheck(img, { cursor, screenSize: '3840x2160' });
       const L = lootUi.last;
-      out.push({ cursor, name: L.none ? null : L.result.name, sure: !!L.sure, why: L.why });
+      out.push({ cursor, name: L.none ? null : L.result.name, sure: !!L.sure, why: L.why, ms: Math.round(L.ms), timing: L.timing });
     }
     return out;
   }, fx);
   for (const r of real) {
     const ok = r.name === 'Paracord' && r.sure;
-    console.log(`  REAL 4K screenshot, pointer ${r.cursor.x},${r.cursor.y}: ${r.name || 'nothing'}${r.sure ? ' (sure)' : ' (unsure)'}${ok ? '' : ` FAIL ${r.why || ''}`}`);
+    console.log(`  REAL 4K screenshot, pointer ${r.cursor.x},${r.cursor.y}: ${r.name || 'nothing'}${r.sure ? ' (sure)' : ' (unsure)'} in ${r.ms} ms ${JSON.stringify(r.timing)}${ok ? '' : ` FAIL ${r.why || ''}`}`);
     if (!ok) failed = true;
   }
 
