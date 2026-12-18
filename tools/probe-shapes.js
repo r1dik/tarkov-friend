@@ -22,6 +22,25 @@ const list = d => { const v = d?.data ?? d; return Array.isArray(v) ? v : v && t
     console.log(`PROBE IC switches ${JSON.stringify(ic.switches.map(l => [l.name, ...r(l.position)]))}`);
     console.log(`PROBE IC loose ${JSON.stringify(ic.looseLoot.map(l => r(l.position)))}`);
   } catch (e) { console.log(`PROBE IC failed: ${e.message}`); }
+  // Bryan, Dec 18: Labyrinth puzzle tips. Where tarkov.dev puts its locks, switches and the puzzle items' spawns.
+  try {
+    const maps = (await td.getMaps('regular')).data;
+    const lab = maps.find(x => x.normalizedName === 'the-labyrinth');
+    const raw = await td.getJsonSet('regular/items');
+    const d = raw?.data ?? raw;
+    const items = Array.isArray(d.items) ? d.items : Object.values(d.items || {});
+    const en = await td.getJsonSet('regular/items_en').catch(() => null);
+    const dict = en?.data ?? en ?? {};
+    const nm = i => i.name || dict[`${i.id} Name`] || dict[i.name] || i.id;
+    const want = new Map(items.filter(i => /labyrinth|key 0[1-4]|handwheel|blowtorch|gas torch|torch|BBO/i.test(`${nm(i)} ${i.shortName || dict[`${i.id} ShortName`] || ''}`)).map(i => [i.id, `${nm(i)} [${i.shortName || dict[`${i.id} ShortName`] || ''}]`]));
+    console.log(`PROBE LAB items ${JSON.stringify([...want.entries()]).slice(0, 3000)}`);
+    const r = p => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(p.z * 10) / 10];
+    console.log(`PROBE LAB locks ${JSON.stringify(lab.locks.map(l => [l.keyName, l.keyId, l.type, ...r(l.position)]))}`);
+    console.log(`PROBE LAB switches ${JSON.stringify(lab.switches.map(l => [l.name, l.type, ...r(l.position)]))}`);
+    console.log(`PROBE LAB extracts ${JSON.stringify(lab.extracts.map(l => [l.name, ...r(l.position)]))}`);
+    console.log(`PROBE LAB spots ${JSON.stringify(lab.looseLoot.filter(l => l.items.some(id => want.has(id))).map(l => [l.items.filter(id => want.has(id)).map(id => want.get(id)), ...r(l.position)]))}`);
+    console.log(`PROBE LAB loot ${JSON.stringify(lab.loot.map(l => [l.name, ...r(l.position)])).slice(0, 4000)}`);
+  } catch (e) { console.log(`PROBE LAB failed: ${e.message}`); }
   // Bryan, Dec 18: battle pass (TerraGroup) documents on the map. Does tarkov.dev know them and where they spawn?
   for (const m of ['regular', 'pve', 'pvp-season']) {
     try {
