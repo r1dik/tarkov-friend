@@ -900,6 +900,116 @@ function yellowRamps(svg) {
     }
   }
 }
+// Every staircase in one look (Bryan, Dec 18): tarkov.dev's drawing draws its stairs its own way (Factory,
+// Shoreline, Streets, Terminal). Each flight in its stair groups becomes the app's stair: a filled box with
+// step lines and an arrow, drawn in the same floor group so it shows and hides with its floor.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function restyleSvgStairs(inner, meta) {
+  if (!inner) return 0;
+  const vb = inner.viewBox?.baseVal, b = meta.svgBounds || meta.bounds;
+  if (!vb?.width || !b) return 0;
+  const perM = Math.sqrt((vb.width * vb.height) / Math.abs((b[1][0] - b[0][0]) * (b[1][1] - b[0][1])));
+  const groups = [...inner.querySelectorAll('g[id]')].filter(g => /^stairs/i.test(g.id) && !g.closest('g.tf-stairs'));
+  let made = 0;
+  for (const grp of groups) {
+    const k = /down/i.test(grp.id) ? 'down' : /up/i.test(grp.id) ? 'up' : 'up';
+    // Hidden floors measure as empty, so show the group's floor for a moment while measuring.
+    const hidden = [];
+    for (let e = grp; e && e !== inner; e = e.parentElement) if (getComputedStyle(e).display === 'none') { hidden.push([e, e.style.display]); e.style.display = 'inline'; }
+    const toGroup = grp.getCTM()?.inverse();
+    const pieces = [];
+    for (const el of grp.querySelectorAll('path, rect, line, polyline, polygon, use, circle, ellipse')) {
+      if (el.closest('g.tf-stairs')) continue;
+      const m = toGroup && el.getCTM() ? toGroup.multiply(el.getCTM()) : null;
+      if (!m) continue;
+      // A path may hold several flights; measure each of its parts on its own.
+      const parts = el.nodeName === 'path' ? (el.getAttribute('d') || '').split(/(?=[Mm])/).filter(t => t.trim()) : [null];
+      let pen = null;
+      for (const d of parts) {
+        let probe = el;
+        if (d != null) {
+          probe = document.createElementNS(SVG_NS, 'path');
+          // A relative move after the first part starts from where the last part ended.
+          probe.setAttribute('d', /^m/.test(d.trim()) && pen ? `M${pen.x},${pen.y}${d}` : d);
+          el.parentNode.insertBefore(probe, el);
+        }
+        const pts = [];
+        try {
+          const len = probe.getTotalLength?.() || 0;
+          if (len > 0) for (let i = 0; i <= 8; i++) pts.push(probe.getPointAtLength(len * i / 8));
+          else { const bb = probe.getBBox(); pts.push({ x: bb.x, y: bb.y }, { x: bb.x + bb.width, y: bb.y + bb.height }); }
+        } catch { /* not measurable */ }
+        if (d != null) { pen = pts[pts.length - 1] || pen; probe.remove(); }
+        const tp = pts.map(p => new DOMPoint(p.x, p.y).matrixTransform(m));
+        if (tp.length) pieces.push(tp);
+      }
+      el.setAttribute('data-tf-old-stair', '1');
+    }
+    for (const [e, v] of hidden) e.style.display = v;
+    // Pieces that touch or nearly touch are one flight.
+    const gap = 0.9 * perM, boxes = pieces.map(ps => ({ ps, x0: Math.min(...ps.map(p => p.x)), x1: Math.max(...ps.map(p => p.x)), y0: Math.min(...ps.map(p => p.y)), y1: Math.max(...ps.map(p => p.y)) }));
+    const parent = boxes.map((_, i) => i), root = i => (parent[i] === i ? i : (parent[i] = root(parent[i])));
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], c = boxes[j];
+      if (a.x0 - gap <= c.x1 && c.x0 - gap <= a.x1 && a.y0 - gap <= c.y1 && c.y0 - gap <= a.y1) parent[root(i)] = root(j);
+    }
+    const flights = new Map();
+    boxes.forEach((bx, i) => { const r = root(i); flights.set(r, (flights.get(r) || []).concat(bx.ps)); });
+    if (!flights.size) continue;
+    const out = document.createElementNS(SVG_NS, 'g');
+    out.setAttribute('class', 'tf-stairs');
+    for (const ps of flights.values()) {
+      const ring = orientedBox(ps);
+      const w = Math.hypot(ring[1].x - ring[0].x, ring[1].y - ring[0].y), h = Math.hypot(ring[2].x - ring[1].x, ring[2].y - ring[1].y);
+      if (Math.max(w, h) < 0.8 * perM) continue;
+      // A flight drawn as a thin line gets a stair's width.
+      const minW = 1.2 * perM;
+      if (Math.min(w, h) < minW) widen(ring, minW);
+      appendSvgStair(out, ring, k, perM);
+      made++;
+    }
+    grp.appendChild(out);
+  }
+  for (const el of inner.querySelectorAll('[data-tf-old-stair]')) el.style.display = 'none';
+  mapView.svgStairs = made;
+  return made;
+}
+// The smallest box around a set of points, turned to fit (tried every 3 degrees).
+function orientedBox(ps) {
+  let best = null;
+  for (let a = 0; a < 90; a += 3) {
+    const r = a * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+    const us = ps.map(p => p.x * c + p.y * s), vs = ps.map(p => -p.x * s + p.y * c);
+    const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+    const area = (u1 - u0) * (v1 - v0);
+    if (!best || area < best.area - 1e-9) best = { area, c, s, u0, u1, v0, v1 };
+  }
+  const { c, s, u0, u1, v0, v1 } = best, pt = (u, v) => ({ x: u * c - v * s, y: u * s + v * c });
+  return [pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1)];
+}
+function widen(ring, minW) {
+  const [a, b, c, d] = ring;
+  const thinFirst = Math.hypot(b.x - a.x, b.y - a.y) < Math.hypot(c.x - b.x, c.y - b.y);
+  // Push the two short sides apart, about the box's middle.
+  const [p, q] = thinFirst ? [[a, d], [b, c]] : [[a, b], [d, c]];
+  const len = Math.hypot(q[0].x - p[0].x, q[0].y - p[0].y) || 1, ux = (q[0].x - p[0].x) / len, uy = (q[0].y - p[0].y) / len, grow = (minW - len) / 2;
+  for (const e of p) { e.x -= ux * grow; e.y -= uy * grow; }
+  for (const e of q) { e.x += ux * grow; e.y += uy * grow; }
+}
+function appendSvgStair(g, ring, k, perM) {
+  const el = (name, attrs) => { const e = document.createElementNS(SVG_NS, name); for (const [a, v] of Object.entries(attrs)) e.setAttribute(a, v); g.appendChild(e); return e; };
+  el('polygon', { points: ring.map(p => `${p.x},${p.y}`).join(' '), fill: STAIR_FILL[k], stroke: '#1c242c', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' });
+  const side = (i, j) => Math.hypot(ring[j].x - ring[i].x, ring[j].y - ring[i].y);
+  // Steps across the long side.
+  const [a, b, c, d] = side(0, 1) >= side(1, 2) ? [ring[0], ring[1], ring[2], ring[3]] : [ring[1], ring[2], ring[3], ring[0]];
+  const long = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(3, Math.min(12, Math.round(long / perM / 0.6)));
+  const lines = [];
+  for (let i = 1; i < n; i++) { const t = i / n; lines.push(`M${a.x + (b.x - a.x) * t},${a.y + (b.y - a.y) * t}L${d.x + (c.x - d.x) * t},${d.y + (c.y - d.y) * t}`); }
+  el('path', { d: lines.join(''), stroke: '#1c242c', 'stroke-opacity': 0.55, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', fill: 'none' });
+  const cx = ring.reduce((t, p) => t + p.x, 0) / 4, cy = ring.reduce((t, p) => t + p.y, 0) / 4;
+  const t = el('text', { x: cx, y: cy, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 1.6 * perM, 'font-weight': 900, fill: '#1c242c', 'font-family': 'system-ui, sans-serif' });
+  t.textContent = k === 'down' ? '▼' : '▲';
+}
 // Places tarkov.dev's map leaves out, placed by hand from Bryan's screenshots (game metres, [x, z]).
 const HAND_PLACES = {
   woods: [{
@@ -1066,6 +1176,7 @@ async function showMap(normalizedName, force = false) {
       yellowRamps(svgEl);
       const inner = svgEl.querySelector('svg');
       if (inner?.getAttribute('viewBox')) svgEl.setAttribute('viewBox', inner.getAttribute('viewBox'));
+      try { restyleSvgStairs(inner, meta); } catch (e) { console.warn('stairs', e); }
       if (style === 'tile') mapView.ghostSvg = inner || null; else mapView.svgInner = inner || null;
       measureFloors();
       applyFloorDrawing();

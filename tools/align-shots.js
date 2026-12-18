@@ -61,21 +61,40 @@ const puppeteer = require('puppeteer-core');
       }
     }
   }
-  // Every map's drawing: which groups hold stairs, ramps, escalators and ladders (Bryan, Dec 18: one stair look everywhere).
-  for (const name of await page.$$eval('#map-select option', o => o.map(x => x.value))) {
+  // Every staircase in the app's one stair look (Bryan, Dec 18): how many flights each drawing got, and a close look.
+  let sn = 0;
+  for (const name of ['factory', 'shoreline', 'streets-of-tarkov', 'terminal', 'customs', 'interchange']) {
     await page.select('#map-select', name);
-    await page.waitForFunction(() => mapView.svgInner, { timeout: 15000 }).catch(() => {});
-    await new Promise(r => setTimeout(r, 1500));
+    if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+    await page.waitForFunction(() => mapView.svgInner, { timeout: 20000 }).catch(() => {});
+    await new Promise(r => setTimeout(r, 2500));
     const info = await page.evaluate(() => {
       const svg = mapView.svgInner;
-      const ids = svg ? [...svg.querySelectorAll('g[id]')].map(g => g.id) : [];
-      const st = ids.filter(id => /stair|ramp|escal|ladder|step/i.test(id)).map(id => `${id}(${svg.querySelector(`[id="${CSS.escape(id)}"]`).querySelectorAll('path,rect,polygon,polyline,line').length})`);
-      const traced = (window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap);
-      const D = window.DRAWN_MAPS?.[app.viewMap];
-      return { svg: !!svg, stairGroups: st, tracedFlights: traced.reduce((n, t) => n + (t.flights || []).length, 0), tracedMarks: traced.reduce((n, t) => n + (t.stairs || []).length, 0),
-        drawnStairs: D ? Object.values(D.stairs || {}).reduce((n, a) => n + a.length, 0) : 0, allIds: ids.slice(0, 80).join(',') };
+      const groups = svg ? [...svg.querySelectorAll('g[id]')].filter(g => /^stairs/i.test(g.id)) : [];
+      const tags = {};
+      for (const g of groups) for (const e of g.querySelectorAll('*')) if (!e.closest('g.tf-stairs')) tags[e.nodeName] = (tags[e.nodeName] || 0) + 1;
+      return { made: mapView.svgStairs, groups: groups.map(g => `${g.id}:${g.querySelectorAll('.tf-stairs polygon').length}`), tags };
     });
-    console.log(`Stairs on ${name}: ${JSON.stringify(info)}`);
+    console.log(`Stair look on ${name}: ${JSON.stringify(info)}`);
+    await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
+    await new Promise(r => setTimeout(r, 1200));
+    console.log(`MAP_STAIR_${sn++}_JPG ${name} whole x ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+    // Zoom on up to two flights that show on screen.
+    for (let k = 0; k < 2; k++) {
+      const ok = await page.evaluate(k => {
+        const vis = [...document.querySelectorAll('#map .tf-stairs polygon')].map(p => p.getBoundingClientRect()).filter(r => r.width > 0.5 && r.height > 0.5);
+        const r = vis[Math.floor(vis.length * (k + 1) / 3)];
+        if (!r) return false;
+        const map = mapView.map, box = map.getContainer().getBoundingClientRect();
+        mapView.map.setView(map.containerPointToLatLng([r.x + r.width / 2 - box.left, r.y + r.height / 2 - box.top]), Math.min(map.getMaxZoom(), map.getZoom() + 3), { animate: false });
+        return true;
+      }, k);
+      if (!ok) break;
+      await new Promise(r => setTimeout(r, 1200));
+      console.log(`MAP_STAIR_${sn++}_JPG ${name} close ${k} ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
+      await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
+      await new Promise(r => setTimeout(r, 800));
+    }
   }
   await browser.close();
 })().catch(e => { console.log('align failed: ' + e.message); process.exit(0); });
