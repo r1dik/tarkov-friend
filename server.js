@@ -156,7 +156,11 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           const status = { started: 'active', finished: 'done', failed: 'failed' }[ev.status];
           const mode = logMode();
           state.logActivity.quests++;
-          if (!task) state.logActivity.unknown++;
+          if (!task) {
+            state.logActivity.unknown++;
+            const ids = state.logActivity.unknownIds || (state.logActivity.unknownIds = []);
+            if (!ids.includes(ev.taskId) && ids.length < 5) ids.push(ev.taskId);
+          }
           state.logActivity.last = { at: ev.at, status, mode, name: task ? task.name : null };
           if (!task) break;
           const changed = progress.applyLogEvent(mode, task.id, status);
@@ -477,7 +481,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         taskLists[modeLabel(m)] = new Set(data.flatMap(t => [t.id, t.startMessageId, t.successMessageId, t.failMessageId]).filter(Boolean));
       }
       const a = state.logActivity;
-      const head = `App shows: ${modeLabel(effectiveMode())}; live game session: mode ${a.mode ? modeLabel(a.mode) : 'not said yet'}${a.modeRaw ? ` ("${a.modeRaw}")` : ''}, ${a.chats} chat notifications (${a.unreadable} unreadable), ${a.quests} quest updates (${a.unknown} unknown)`;
+      const head = `App shows: ${modeLabel(effectiveMode())}; live game session: mode ${a.mode ? modeLabel(a.mode) : 'not said yet'}${a.modeRaw ? ` ("${a.modeRaw}")` : ''}, ${a.chats} chat notifications (${a.unreadable} unreadable), ${a.quests} quest updates (${a.unknown} unknown${a.unknownIds?.length ? `: ${a.unknownIds.join(', ')}` : ''})`;
       return json(res, { text: `${head}\n${buildLogReport(folder, { taskLists, version: VERSION })}` });
     }
     // Old game log folders: a list first, deleted only when he confirms that list in the app.

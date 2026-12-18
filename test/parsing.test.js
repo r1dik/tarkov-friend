@@ -143,3 +143,16 @@ test('Steam library folders are read from libraryfolders.vdf', () => {
   const vdf = '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"C:\\\\Program Files (x86)\\\\Steam"\n\t}\n\t"1"\n\t{\n\t\t"path"\t\t"H:\\\\SteamLibrary"\n\t}\n}\n';
   assert.deepStrictEqual(parseLibraryFolders(vdf), ['C:\\Program Files (x86)\\Steam', 'H:\\SteamLibrary']);
 });
+
+test('the echo line the game writes after each chat notification is not counted as unreadable', () => {
+  const { eventsFromEntry } = require('../lib/logparse');
+  const V = '1.3.5.1.49322';
+  const text = `2026-12-18 03:10:00.000 -05:00|${V}|Info|push-notifications|Got notification | ChatMessageReceived\r\n{"type":"new_message","message":{"type":10,"templateId":"5d25e4b786f77408251c4bfc description","dt":1}}\r\n`
+    + `2026-12-18 03:10:00.001 -05:00|${V}|Info|push-notifications|NotificationMessageProcessor.ProcessMessage | Received notification: Type: ChatMessageReceived, Time: 0, Duration: Default, ShowNotification: False\r\n`;
+  const { entries } = splitEntries(text, { final: true });
+  const evs = entries.flatMap(e => eventsFromEntry(e));
+  const chats = evs.filter(e => e.type === 'chat');
+  assert.strictEqual(chats.length, 1);
+  assert.strictEqual(chats[0].readable, true);
+  assert.strictEqual(evs.filter(e => e.type === 'task').length, 1);
+});
