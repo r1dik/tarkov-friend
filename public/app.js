@@ -66,13 +66,23 @@ function renderHeader() {
   const rb = $('#raid-badge');
   if (s.raid && !s.raid.ended) {
     const name = mapName(s.currentMap) || s.mapNameId || 'raid';
-    rb.textContent = s.raid.live ? `In raid: ${name}` : `Loading: ${name}`;
-    rb.className = 'badge live';
+    const left = raidSecondsLeft(s.raid);
+    rb.textContent = s.raid.live ? `In raid: ${name}${left != null ? ` · ${left > 0 ? `${fmtClock(left)} left` : 'time is up'}` : ''}` : `Loading: ${name}`;
+    rb.className = `badge live${left != null && left < 300 ? ' late' : ''}`;
+    rb.title = s.raid.live && left != null ? `Raid time counted from when the game started the raid (${s.raid.minutes} minutes on this map). It can be off by a few seconds.` : '';
   } else {
     rb.textContent = s.logs?.status === 'watching' ? 'Watching game logs' : (s.logs?.status === 'not-found' ? 'Game logs not found' : '');
     rb.className = 'badge muted';
   }
 }
+
+// Seconds of raid time left, or null when the clock or the map's raid length isn't known.
+function raidSecondsLeft(raid) {
+  if (!raid?.live || !raid.liveAt || !raid.minutes) return null;
+  return Math.round((raid.liveAt + raid.minutes * 60000 - Date.now()) / 1000);
+}
+function fmtClock(sec) { const m = Math.floor(sec / 60), s = sec % 60; return `${m}:${String(s).padStart(2, '0')}`; }
+setInterval(() => { if (app.state?.raid?.live && !app.state.raid.ended) { renderHeader(); if (typeof renderRaidPanel === 'function') renderRaidPanel(); } }, 1000);
 
 // ---------------------------------------------------------------- map
 const mapView = { map: null, layers: {}, metaKey: null, markersByTask: {}, placed: [], svgInner: null, floorTiles: [], floorSel: new Map(), buildings: [], svgEls: null, veils: [], pickers: null, wholePicker: null, ghost: null, ghostSvg: null };
@@ -1127,7 +1137,9 @@ function drawOverlays() {
     if (f === 'scav' && !$('#layer-scav').checked) continue;
     if (f === 'shared' && !$('#layer-pmc').checked && !$('#layer-scav').checked) continue;
     const to = EXTRACT_FIXES[app.viewMap]?.move?.[(e.name || '').toLowerCase()];
-    place(ex, to ? { ...e.position, x: to[0], z: to[1] } : e.position, L.divIcon({ className: '', html: `<span class="ex ${esc(f)}">${esc(e.name)}</span>`, iconSize: [0, 0] }), null);
+    const cond = extractConditions(e);
+    place(ex, to ? { ...e.position, x: to[0], z: to[1] } : e.position, L.divIcon({ className: '', html: `<span class="ex ${esc(f)}">${esc(e.name)}${cond.length ? ' <b class="ex-cond">!</b>' : ''}</span>`, iconSize: [0, 0] }),
+      cond.length ? `<h4>${esc(e.name)}</h4><ul class="ex-conds">${cond.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : null);
   }
   if ($('#layer-transits').checked) {
     for (const t of apiMap?.transits || []) {
@@ -1136,6 +1148,7 @@ function drawOverlays() {
     }
   }
   ex.addTo(map); mapView.layers.extracts = ex;
+  renderRaidPanel();
 
   // Big stores, outlined in their own colours.
   mapView.storeShapes = [];
@@ -1761,4 +1774,41 @@ function waitForRestart() {
       if (r.ok && (await r.json()).version !== from) { clearInterval(restartWait); location.reload(); }
     } catch { /* still restarting */ }
   }, 1500);
+}
+
+// What an extract asks of you, from tarkov.dev: an item to hand over, or switches to pull first.
+function extractConditions(e) {
+  const out = [];
+  const cash = { '5449016a4bdc2d6f028b456f': '₽', '5696686a4bdc2da3298b456a': '$', '569668774bdc2da2298b4568': '€' }[e.pay?.id];
+  if (e.pay) out.push(cash ? `Pay ${cash}${Number(e.pay.count).toLocaleString('en-US')}` : `Hand over ${e.pay.count > 1 ? e.pay.count + ' × ' : ''}${e.pay.name || e.pay.shortName || 'an item'}`);
+  for (const sw of e.switches || []) out.push(`Pull first: ${sw}`);
+  return out;
+}
+
+// The raid timer and this map's extracts, in the map sidebar.
+function renderRaidPanel() {
+  const box = document.getElementById('raid-panel');
+  if (!box) return;
+  const raid = app.state?.raid;
+  const onThisMap = raid && !raid.ended && app.state.currentMap && viewOf(app.state.currentMap) === app.viewMap;
+  let timer = '';
+  if (onThisMap && raid.live) {
+    const left = raidSecondsLeft(raid);
+    timer = left == null ? '<div class="raid-clock muted">Raid length unknown for this map</div>'
+      : `<div class="raid-clock${left < 300 ? ' late' : ''}">${left > 0 ? fmtClock(left) + ' left' : 'Time is up'}</div>`;
+  } else if (onThisMap) timer = '<div class="raid-clock muted">Loading in…</div>';
+  const exits = (apiMapFor(app.viewMap)?.extracts || []).filter((e) => !(EXTRACT_FIXES[app.viewMap]?.drop || []).includes((e.name || '').toLowerCase()));
+  const groups = [['pmc', 'PMC'], ['shared', 'Shared'], ['scav', 'Scav']];
+  const showScav = $('#layer-scav')?.checked;
+  const list = groups.filter(([f]) => f !== 'scav' || showScav).map(([f, label]) => {
+    const rows = exits.filter((e) => (e.faction || 'shared') === f).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    if (!rows.length) return '';
+    return `<div class="ex-group"><b>${label}</b>${rows.map((e) => {
+      const c = extractConditions(e);
+      return `<div class="ex-row"><span>${esc(e.name)}</span>${c.length ? `<span class="muted">${esc(c.join(' · '))}</span>` : ''}</div>`;
+    }).join('')}</div>`;
+  }).join('');
+  const minutes = apiMapFor(app.viewMap)?.raidDuration;
+  const html = `<h3>Raid</h3>${timer}${minutes && !timer ? `<div class="muted">Raids here last ${minutes} min</div>` : ''}${list ? `<h4>Extracts</h4>${list}<p class="hint">tarkov.dev doesn't list backpack or gear rules for extracts.</p>` : ''}`;
+  if (box.innerHTML !== html) box.innerHTML = html;
 }

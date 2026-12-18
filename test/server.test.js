@@ -68,6 +68,7 @@ test('end to end: data, flea, log tracking and screenshot position', async t => 
   assert.ok(await until(() => server.state.currentMap === 'customs'), 'map from log');
   assert.strictEqual(server.state.detectedMode, 'pvp-season');
   assert.strictEqual(server.state.raid.live, true);
+  assert.strictEqual(server.state.raid.liveAt, Date.parse('2026-12-14T21:04:30.000'), 'raid clock starts at the GameStarted line (local time, like the log)');
   const boot = await get('/api/bootstrap');
   assert.strictEqual(boot.state.mode, 'pvp-season');
 

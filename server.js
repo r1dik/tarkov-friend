@@ -61,6 +61,13 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const res of clients) res.write(msg);
   }
+  // "2026-12-14 21:00:05.123 -05:00" (the game's own format) -> ms, or null.
+  function logTimeMs(t) {
+    const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)(?:\s*([+-]\d{2}:?\d{2}|Z))?/.exec(String(t || ''));
+    if (!m) return null;
+    const ms = Date.parse(`${m[1]}T${m[2]}${m[3] ? (m[3] === 'Z' ? 'Z' : m[3].replace(/^([+-]\d{2})(\d{2})$/, '$1:$2')) : ''}`);
+    return Number.isFinite(ms) ? ms : null;
+  }
   // Hideout levels this character still has to build, as the flat list the loot check reads. If the
   // station list can't load, every level counts (the older behaviour), so no need is dropped.
   async function hideoutStillNeeded(mode) {
@@ -121,13 +128,15 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           const map = await mapByNameId(ev.mapNameId).catch(() => null);
           state.mapNameId = ev.mapNameId;
           state.currentMap = map ? map.normalizedName : null;
-          state.raid = { raidId: ev.raidId, startedAt: ev.at, live: false, ended: false, online: ev.online };
+          state.raid = { raidId: ev.raidId, startedAt: ev.at, live: false, ended: false, online: ev.online, minutes: map?.raidDuration ?? null };
           state.position = null;
           if (!ev.replay) note(`Loading into ${map ? map.name : ev.mapNameId}`);
           break;
         }
         case 'raidLive':
-          if (state.raid) state.raid.live = true;
+          // The raid clock starts when the game says the raid has started. Read live, that's now; read
+          // from an old log, it's the time on the line.
+          if (state.raid) { state.raid.live = true; state.raid.liveAt = ev.replay ? logTimeMs(ev.at) : Date.now(); }
           break;
         case 'matchCancelled':
           if (state.raid && !state.raid.live) state.raid = null;

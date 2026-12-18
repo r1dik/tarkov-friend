@@ -106,11 +106,13 @@ test('map data: bosses, doors, switches, loot spots and PMC spawns', () => {
         spawnLocations: [{ name: 'ZonePort', chance: 0.5, spawnKey: 'ZonePort', positions: [] }, { name: 'ZoneGreenHouses', chance: 0.5, spawnKey: 'ZoneGreenHouses', positions: [{ x: 1, y: 2, z: 3 }] }] }],
       spawns: [{ zoneName: 'ZonePort', sides: ['scav'], categories: ['bot', 'boss'], position: { x: 9, y: 0, z: 9 } }, { zoneName: 'ZoneA', sides: ['pmc'], categories: ['player'], position: { x: 5, y: 0, z: 5 } }, { zoneName: 'ZoneB', sides: ['scav'], categories: ['player', 'bot'], position: { x: 6, y: 0, z: 6 } }],
       locks: [{ id: 'l1', lockType: 'door', key: 'k1', needsPower: false, position: { x: 1, y: 1, z: 1 } }],
-      switches: [{ id: 'sw', name: 'switch_custom_lever', switchType: 'Open', position: { x: 2, y: 2, z: 2 } }],
+      switches: [{ id: 'sw', name: 'switch_custom_lever', switchType: 'Open', position: { x: 2, y: 2, z: 2 } }, { id: 'lev', name: 'Bunker lever', switchType: 'Open', position: { x: 3, y: 2, z: 2 } }],
       lootContainers: [{ lootContainer: 's1', position: { x: 3, y: 3, z: 3 } }, { lootContainer: 'w1', position: { x: 4, y: 4, z: 4 } }, { lootContainer: 'j1', position: { x: 5, y: 5, z: 5 } }],
+      extracts: [{ id: 'e1', name: 'Car', faction: 'pmc', switch: 'sw', transferItem: { item: 'rub', count: 7000 }, position: { x: 1, y: 0, z: 1 } },
+        { id: 'e2', name: 'Bunker', faction: 'shared', switches: ['lev'], position: { x: 2, y: 0, z: 2 } }],
     } },
   };
-  const dict = { bossSanitar: 'Sanitar', followerSanitar: 'Sanitar guard', 'k1 Name': 'Health Resort west wing room 301 key', 'k1 ShortName': 'W301', 's1 Name': 'Safe', 'j1 Name': 'Jacket' };
+  const dict = { 'rub Name': 'Roubles', bossSanitar: 'Sanitar', followerSanitar: 'Sanitar guard', 'k1 Name': 'Health Resort west wing room 301 key', 'k1 ShortName': 'W301', 's1 Name': 'Safe', 'j1 Name': 'Jacket' };
   const m = tasksMapsFromJson(data, dict).maps[0];
   assert.equal(m.bosses[0].name, 'Sanitar');
   assert.equal(m.bosses[0].image, 'https://assets.tarkov.dev/sanitar-portrait.png');
@@ -121,6 +123,9 @@ test('map data: bosses, doors, switches, loot spots and PMC spawns', () => {
   assert.equal(m.switches[0].name, null);
   assert.deepEqual(m.loot.map(l => l.name), ['Safe', 'Jacket']);
   assert.deepEqual(m.pmcSpawns.map(s => s.zone), ['ZoneA']);
+  assert.deepEqual(m.extracts[0].pay, { id: 'rub', count: 7000, name: 'Roubles', shortName: null });
+  assert.equal(m.extracts[0].switches, undefined); // its switch has no name worth showing
+  assert.deepEqual(m.extracts[1].switches, ['Bunker lever']);
   // GraphQL shape
   const g = normalizeMap({ id: 'm1', name: 'Shoreline', normalizedName: 'shoreline',
     bosses: [{ boss: { name: 'Sanitar', normalizedName: 'sanitar', imagePortraitLink: null }, spawnChance: 0.6, spawnLocations: [{ spawnKey: 'ZonePort', name: 'Port', chance: 1 }], escorts: [] }],

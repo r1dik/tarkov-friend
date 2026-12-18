@@ -13,6 +13,7 @@ a { color: var(--accent); }
 .status { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .badge { padding: 3px 8px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); font-size: 12px; }
 .badge.live { border-color: var(--good); color: var(--good); }
+.badge.live.late { border-color: var(--bad); color: var(--bad); font-weight: 700; }
 .muted { color: var(--muted); }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); display: inline-block; }
 .dot.on { background: var(--good); }
@@ -253,3 +254,15 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .nd-have input { width: 56px; text-align: center; }
 .nd-have button { width: 28px; }
 .fir { font-size: 11px; padding: 1px 5px; border-radius: 3px; background: var(--warn); color: #111; font-weight: 700; }
+
+/* Raid timer and extracts in the map sidebar */
+.raid-panel h3 { margin-bottom: 4px; }
+.raid-panel h4 { margin: 8px 0 4px; }
+.raid-clock { font-size: 1.6em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.raid-clock.late { color: #e5534b; }
+.raid-clock.muted { font-size: 1em; font-weight: 400; }
+.ex-group { margin-bottom: 6px; }
+.ex-row { display: flex; flex-direction: column; padding: 2px 0 2px 8px; }
+.ex-row .muted { font-size: 0.85em; }
+.ex-cond { color: #f0b429; }
+.ex-conds { margin: 4px 0 0; padding-left: 18px; }
