@@ -231,6 +231,22 @@ const puppeteer = require('puppeteer-core');
   if (!boxLine) errors.push('battle pass documents label wraps');
   console.log('MAP_BPDOCS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   await page.click('#layer-bpdocs');
+  // Labyrinth puzzles (Bryan, Dec 18): keys, torch, handwheel, chamber doors and switches; the box shows only there.
+  const hiddenElsewhere = await page.$eval('#puzzles-row', e => e.hidden);
+  if (!hiddenElsewhere) errors.push('Labyrinth puzzles box shows on Customs');
+  await page.select('#map-select', 'the-labyrinth');
+  await page.waitForFunction(() => document.querySelectorAll('#map .puz').length > 0, { timeout: 60000 }).catch(() => {});
+  const puz = await page.evaluate(() => {
+    const kinds = {};
+    for (const e of document.querySelectorAll('#map .puz')) { const k = [...e.classList].find(c => c.startsWith('puz-')); kinds[k] = (kinds[k] || 0) + 1; }
+    return { shown: !document.querySelector('#puzzles-row').hidden, kinds };
+  });
+  console.log(`Labyrinth puzzles: ${JSON.stringify(puz)}`);
+  if (!puz.shown) errors.push('Labyrinth puzzles box hidden on the Labyrinth');
+  for (const k of ['puz-key', 'puz-door', 'puz-switch', 'puz-torch', 'puz-wheel']) if (!puz.kinds[k]) errors.push(`no ${k} markers on the Labyrinth`);
+  await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds)));
+  await new Promise(r => setTimeout(r, 1500));
+  console.log('MAP_PUZZLES_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   // Customs with its floor pickers, as Bryan sees it.
   await page.select('#map-select', 'customs');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');

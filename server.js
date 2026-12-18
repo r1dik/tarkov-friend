@@ -7,6 +7,7 @@ const path = require('path');
 const { Settings, VALID_MODES, PROFILE_DEFAULTS } = require('./lib/settings');
 const stash = require('./lib/stash');
 const bpdocs = require('./lib/bpdocs');
+const labyrinth = require('./lib/labyrinth');
 const loot = require('./lib/loot');
 const { Progress } = require('./lib/progress');
 const { TarkovDev, apiMode } = require('./lib/tarkovdev');
@@ -427,6 +428,12 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       return json(res, { maps: maps.data.map(({ looseLoot, ...m }) => ({ ...m, looseLootCount: looseLoot?.length || 0 })), meta: meta.data, stale: maps.stale || meta.stale, fetchedAt: maps.fetchedAt });
     }
     // Valuable loose loot on one map: spots whose items are worth at least `min` roubles each.
+    // Labyrinth's trap chambers: steps, and where the keys, torch, handwheel, doors and switches are.
+    if (p === '/api/maps/puzzles') {
+      const [maps, items] = await Promise.all([td.getMaps(modeParam), td.getItems(modeParam)]);
+      const m = maps.data.find(x => x.normalizedName === url.searchParams.get('map'));
+      return json(res, { mode: modeParam, map: m?.normalizedName || null, ...labyrinth.puzzleSpots(m, items.data.items) });
+    }
     if (p === '/api/maps/bpdocs') {
       const [maps, items] = await Promise.all([td.getMaps(modeParam), td.getItems(modeParam)]);
       const m = maps.data.find(x => x.normalizedName === url.searchParams.get('map'));

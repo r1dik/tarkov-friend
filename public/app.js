@@ -132,7 +132,7 @@ function fillMapSelect() {
 }
 $('#map-select').addEventListener('change', e => showMap(e.target.value));
 $('#map-style').addEventListener('change', () => showMap(app.viewMap, true));
-const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'valuables', 'bpdocs', 'spawns', 'me'];
+const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'valuables', 'bpdocs', 'puzzles', 'spawns', 'me'];
 $('#follow-raid').addEventListener('change', e => saveSetting({ followRaidMap: e.target.checked }));
 LAYER_KEYS.forEach(k => $(`#layer-${k}`).addEventListener('change', () => { localStorage.setItem(`tf-layer-${k}`, $(`#layer-${k}`).checked); drawOverlays(); }));
 // v0.26.1: "quests I could take" starts off again once, since it listed quests Bryan didn't have (Dec 18).
@@ -643,7 +643,7 @@ function drawDrawnMap() {
     for (const h of D.hazards || []) {
       L.polygon(ll(h.ring), { pane: 'tf-drawn-top', color: '#e5302b', weight: 1, fillColor: '#e5302b', fillOpacity: 0.6, interactive: false }).addTo(g);
       L.marker([h.at[1], h.at[0]], { pane: 'tf-drawn-top', keyboard: false, title: `Chamber ${h.n}: ${h.name}`, icon: L.divIcon({ className: '', html: `<span class="hazard-ic"><b>${h.n}</b>${esc(h.name)}</span>`, iconSize: [0, 0] }) })
-        .bindPopup(`<h4>Chamber ${h.n}: ${esc(h.name)}</h4><p>Trap room. Placed from a community map, may need nudging.</p>`).addTo(g);
+        .bindPopup(() => `<h4>Chamber ${h.n}: ${esc(h.name)}</h4>${chamberSteps(h.n) || '<p>Trap room. Turn on Labyrinth puzzles for its steps.</p>'}`).addTo(g);
     }
   }
   g.addTo(map);
@@ -1365,6 +1365,44 @@ function drawMapExtras(map, apiMap, tasks) {
   }
   if ($('#layer-valuables').checked) drawValuables(map);
   if ($('#layer-bpdocs').checked) drawBpDocs(map);
+  $('#puzzles-row').hidden = app.viewMap !== 'the-labyrinth';
+  if (app.viewMap === 'the-labyrinth' && $('#layer-puzzles').checked) drawPuzzles(map);
+}
+
+// Labyrinth puzzles (Bryan, Dec 18): what each trap chamber needs and where it lies. Keys are colored by
+// the chamber they open; the chamber's own steps are in its popup and in the trap room's popup.
+const puzzleCache = new Map();
+const CHAMBER_COLOR = { 1: '#7bd389', 2: '#7cc7ff', 3: '#ff9a4d', 4: '#ffd84d', 5: '#d39bff' };
+let puzzleChambers = [];
+function chamberSteps(n) {
+  const c = puzzleChambers.find(x => x.n === n);
+  return c ? `<ol class="steps">${c.steps.map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : '';
+}
+function drawPuzzles(map) {
+  const key = `${app.mode}:${app.viewMap}`;
+  const got = puzzleCache.get(key);
+  if (!got) {
+    puzzleCache.set(key, 'loading');
+    api(`/api/maps/puzzles?mode=${encodeURIComponent(app.mode)}&map=${encodeURIComponent(app.viewMap)}`)
+      .then(r => { puzzleCache.set(key, r); puzzleChambers = r.chambers || []; if (map === mapView.map) drawOverlays(); })
+      .catch(() => { puzzleCache.delete(key); toast("Couldn't load the Labyrinth puzzle spots.", 'warn'); });
+    return;
+  }
+  if (got === 'loading' || !got.spots) return;
+  puzzleChambers = got.chambers || [];
+  const g = L.layerGroup();
+  const ICON = { key: c => `K${c}`, wheel: () => '⚙', torch: () => '🔥', door: c => `${c}`, switch: () => '⏻', sealed: () => '✂' };
+  for (const s of got.spots) {
+    const col = CHAMBER_COLOR[s.chamber] || '#ddd';
+    const mark = (ICON[s.kind] || (() => '?'))(s.chamber);
+    const up = s.upstairs ? '<p class="muted">Upstairs.</p>' : '';
+    const steps = s.chamber && (s.kind === 'door' || s.kind === 'switch') ? `<p class="muted">Chamber ${s.chamber} steps:</p>${chamberSteps(s.chamber)}` : '';
+    const m = place(g, s.position, L.divIcon({ className: '', html: `<div class="puz puz-${s.kind}${s.upstairs ? ' up' : ''}" style="--c:${col}">${mark}</div>`, iconSize: [0, 0] }),
+      `<h4>${esc(s.label)}</h4><p>${esc(s.tip)}</p>${up}${steps}`, { zIndexOffset: 150 });
+    m.bindTooltip(`${esc(s.label)}${s.upstairs ? ' (upstairs)' : ''}`, { direction: 'top', offset: [0, -8] });
+  }
+  g.addTo(map); mapView.layers.puzzles = g;
+  mapView.puzzlesShown = got.spots.length;
 }
 
 // Battle pass documents (Bryan, Dec 18): spots where tarkov.dev's map data says a document type can lie as
