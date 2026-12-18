@@ -304,8 +304,8 @@ const puppeteer = require('puppeteer-core');
     } else {
       const rb = await page.evaluate(() => { const ls = floorsOf(metaFor('reserve')); return mapView.buildings.map(b => `${b.key}${b.label ? ' (labelled)' : ''}: ${b.order.map(i => floorShort(metaFor('reserve'), i)).join('/')}`); });
       console.log('Reserve buildings: ' + rb.join(' | '));
-      for (const n of ['White King', 'White Bishop', 'Black Bishop', 'White Pawn', 'Black Pawn', 'White Knight', 'Black Knight', 'Dome', 'Underground South', 'Underground North']) if (!rb.some(r => r.startsWith(n + ' ') || r.startsWith(n + ':'))) errors.push(`Reserve has no ${n} picker`);
-      await page.evaluate(() => { const b = mapView.buildings.find(x => x.key === 'Underground South'); const ls = floorsOf(metaFor('reserve')); if (b) setBuildingFloor(b.key, b.floors.find(f => /bunker/i.test(ls[f].name))); });
+      for (const n of ['White King', 'White Bishop', 'Black Bishop', 'White Pawn', 'Black Pawn', 'White Knight', 'Black Knight', 'Dome', 'Underground']) if (!rb.some(r => r.startsWith(n + ' ') || r.startsWith(n + ':'))) errors.push(`Reserve has no ${n} picker`);
+      await page.evaluate(() => { const b = mapView.buildings.find(x => x.key === 'Underground'); const ls = floorsOf(metaFor('reserve')); if (b) setBuildingFloor(b.key, b.floors.find(f => /bunker/i.test(ls[f].name))); });
       await snap('RESTUNNELS', -60, -190, 140, -10);
       await page.evaluate(() => { for (const b of mapView.buildings) setBuildingFloor(b.key, -1); for (const k of ['White King', 'White Bishop', 'Black Bishop', 'White Pawn', 'Black Pawn', 'White Knight', 'Black Knight']) { const b = mapView.buildings.find(x => x.key === k); if (b) setBuildingFloor(b.key, b.order[b.order.length > 2 ? 1 : 0]); } });
       await snap('RESCHESS', -60, -190, 110, 105);
@@ -359,7 +359,7 @@ const puppeteer = require('puppeteer-core');
   const labs = await page.evaluate(() => {
     const meta = metaFor(app.viewMap), ls = floorsOf(meta);
     const out = { buildings: mapView.buildings.map(b => `${b.key}${b.whole ? ' (whole)' : ''}: ${b.order.map(i => floorShort(meta, i)).join('/')}`), floors: [] };
-    const count = () => ({ layers: mapView.drawnLayer?.getLayers().length || 0, tiles: document.querySelectorAll('#map .leaflet-tile').length, stairs: document.querySelectorAll('#map .stair-ic').length, rooms: document.querySelectorAll('#map .room-no.area').length });
+    const count = () => ({ layers: mapView.drawnLayer?.getLayers().length || 0, tiles: document.querySelectorAll('#map .leaflet-tile').length, stairs: document.querySelectorAll('#map .stair-ic, #map .stair-ar').length, rooms: document.querySelectorAll('#map .room-no.area').length });
     out.floors.push({ floor: 'ground', ...count() });
     return out;
   });
@@ -375,7 +375,7 @@ const puppeteer = require('puppeteer-core');
       const b = mapView.buildings.find(b => b.floors.some(f => re.test(ls[f].name)));
       if (!b) return null;
       setBuildingFloor(b.key, b.floors.find(f => re.test(ls[f].name)));
-      return { b: b.key, layers: mapView.drawnLayer?.getLayers().length || 0, stairs: document.querySelectorAll('#map .stair-ic').length, rooms: document.querySelectorAll('#map .room-no.area').length };
+      return { b: b.key, layers: mapView.drawnLayer?.getLayers().length || 0, stairs: document.querySelectorAll('#map .stair-ic, #map .stair-ar').length, rooms: document.querySelectorAll('#map .room-no.area').length };
     }, want);
     console.log(`Labs ${label}: ${JSON.stringify(got)}`);
     if (!got?.stairs) errors.push(`Labs ${label} shows no stairs`);
