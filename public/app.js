@@ -974,8 +974,9 @@ function restyleSvgStairs(inner, meta) {
   const vb = inner.viewBox?.baseVal, b = meta.svgBounds || meta.bounds;
   if (!vb?.width || !b) return 0;
   const perM = Math.sqrt((vb.width * vb.height) / Math.abs((b[1][0] - b[0][0]) * (b[1][1] - b[0][1])));
-  const groups = [...inner.querySelectorAll('g[id]')].filter(g => /^stairs/i.test(g.id) && !g.closest('g.tf-stairs'));
+  const groups = [...inner.querySelectorAll('g[id]')].filter(g => /^(stairs|ladders)/i.test(g.id) && !g.closest('g.tf-stairs'));
   let made = 0, flightNo = 0;
+  const parts = new Map(), done = new Map();
   const list = [];
   for (const grp of groups) {
     const k = /down/i.test(grp.id) ? 'down' : 'up';
@@ -1017,7 +1018,7 @@ function restyleSvgStairs(inner, meta) {
         } catch { /* not measurable */ }
         if (d != null) { pen = pts[pts.length - 1] || pen; probe.remove(); }
         const tp = pts.map(p => new DOMPoint(p.x, p.y).matrixTransform(src === el ? m : mm)).map(p => ({ x: p.x, y: p.y }));
-        if (tp.length >= 3) pieces.push({ ps: tp, el, turn: edgeTurn(tp), area: ptArea(tp) });
+        if (tp.length >= 3) { pieces.push({ ps: tp, el, turn: edgeTurn(tp), area: ptArea(tp) }); parts.set(el, (parts.get(el) || 0) + 1); }
       }
     }
     for (const [e, v] of hidden) e.style.display = v;
@@ -1041,27 +1042,37 @@ function restyleSvgStairs(inner, meta) {
       // Too small to be a flight, or so long it is something else drawn with the stairs (a rail, a hall): left as drawn.
       if (long < 0.8 * perM || long > 14 * perM) continue;
       const n = ++flightNo;
-      for (const p of fl) { p.el.setAttribute('data-tf-old-stair', String(n)); }
+      for (const p of fl) { p.el.setAttribute('data-tf-old-stair', String(n)); done.set(p.el, (done.get(p.el) || 0) + 1); }
       const area = fl.reduce((t, p) => t + p.area, 0), boxArea = box.w * box.h;
-      if (area >= 0.8 * boxArea || Math.min(box.w, box.h) < 1.0 * perM) {
+      const isShape = !(area >= 0.8 * boxArea || Math.min(box.w, box.h) < 1.0 * perM);
+      if (!isShape) {
         // A plain box (or a flight drawn as a thin line, given a stair's width).
         if (Math.min(box.w, box.h) < 1.0 * perM) widenBox(box, 1.0 * perM);
         appendSvgStair(out, box, k, perM, n, big.turn);
       } else {
         // An L or a landing: its own outline in the stair colour, with the arrow on its middle.
+        // An L or a landing: its own outline in the stair colour, steps on each straight run, the arrow on the biggest.
         for (const p of fl) appendSvgShape(out, p.ps, k, n, big.turn);
-        appendSvgArrow(out, box, k, perM);
+        const runs = stairRuns(fl, big.turn, perM);
+        for (const r of runs) appendSvgSteps(out, r, perM);
+        appendSvgArrow(out, runs[0] || box, k, perM);
       }
       // For the check: the turn of the tightest box around the flight, found by trying every half degree.
       const all = fl.flatMap(p => p.ps);
       let tight = 0, tightA = Infinity;
       for (let a = 0; a < 90; a += 0.5) { const bx = boxAt(all, a); if (bx.w * bx.h < tightA) { tightA = bx.w * bx.h; tight = a; } }
-      list.push({ n, k, turn: big.turn, tight, fill: area / boxArea });
+      list.push({ n, k, turn: big.turn, tight, fill: area / boxArea, shape: isShape });
       made++;
     }
     grp.appendChild(out);
   }
-  for (const el of inner.querySelectorAll('[data-tf-old-stair]')) el.style.display = 'none';
+  // An old shape is hidden once all of it is redrawn; a part too small or too long to be a flight keeps its place,
+  // in the stair yellow so nothing gold is left.
+  for (const [el, n] of parts) {
+    if ((done.get(el) || 0) >= n) el.style.display = 'none';
+    else { el.removeAttribute('data-tf-old-stair'); el.style.fill = STAIR_FILL.up; }
+  }
+  for (const g of groups) g.style.fill = STAIR_FILL.up;
   mapView.svgStairs = made;
   mapView.svgStairList = list;
   return made;
@@ -1076,13 +1087,49 @@ function svgAdd(g, name, attrs) { const e = document.createElementNS(SVG_NS, nam
 function appendSvgStair(g, box, k, perM, n, turn) {
   const ring = box.ring;
   svgAdd(g, 'polygon', { points: ring.map(p => `${p.x},${p.y}`).join(' '), fill: STAIR_FILL[k], stroke: '#1c242c', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'data-tf-flight': n, 'data-tf-turn': turn.toFixed(2) });
-  // Steps across the long side.
+  appendSvgSteps(g, box, perM);
+  appendSvgArrow(g, box, k, perM);
+}
+// The straight runs inside an L-shaped flight: the shape is laid on a fine grid square to its own walls and the
+// biggest boxes that fit are taken one by one, so each run gets steps across it and nothing goes diagonal.
+function stairRuns(fl, turn, perM) {
+  const all = fl.flatMap(p => p.ps), box = boxAt(all, turn), { c, s } = box;
+  const cell = Math.max(0.2 * perM, Math.max(box.w, box.h) / 150);
+  const nu = Math.max(1, Math.ceil(box.w / cell)), nv = Math.max(1, Math.ceil(box.h / cell));
+  const polys = fl.map(p => p.ps.map(q => [q.x * c + q.y * s, -q.x * s + q.y * c]));
+  const inside = (u, v) => polys.some(pl => { let ins = false; for (let i = 0, j = pl.length - 1; i < pl.length; j = i++) { const [ui, vi] = pl[i], [uj, vj] = pl[j]; if ((vi > v) !== (vj > v) && u < (uj - ui) * (v - vi) / (vj - vi) + ui) ins = !ins; } return ins; });
+  const grid = Array.from({ length: nv }, (_, j) => Array.from({ length: nu }, (_, i) => inside(box.u0 + (i + 0.5) * cell, box.v0 + (j + 0.5) * cell)));
+  const runs = [], minSide = Math.ceil((0.8 * perM) / cell);
+  for (let guard = 0; guard < 8; guard++) {
+    // Biggest all-filled box, row by row with column heights.
+    const hgt = new Array(nu).fill(0);
+    let best = null;
+    for (let j = 0; j < nv; j++) {
+      for (let i = 0; i < nu; i++) hgt[i] = grid[j][i] ? hgt[i] + 1 : 0;
+      for (let i = 0; i < nu; i++) {
+        let h = Infinity;
+        for (let i2 = i; i2 < nu && hgt[i2]; i2++) {
+          h = Math.min(h, hgt[i2]);
+          const w = i2 - i + 1;
+          if (w >= minSide && h >= minSide && (!best || w * h > best.a)) best = { a: w * h, i0: i, i1: i2 + 1, j0: j - h + 1, j1: j + 1 };
+        }
+      }
+    }
+    if (!best) break;
+    for (let j = best.j0; j < best.j1; j++) for (let i = best.i0; i < best.i1; i++) grid[j][i] = false;
+    const u0 = box.u0 + best.i0 * cell, u1 = box.u0 + best.i1 * cell, v0 = box.v0 + best.j0 * cell, v1 = box.v0 + best.j1 * cell;
+    const pt = (u, v) => ({ x: u * c - v * s, y: u * s + v * c });
+    runs.push({ ring: [pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1)], w: u1 - u0, h: v1 - v0, c, s, u0, u1, v0, v1 });
+  }
+  return runs;
+}
+function appendSvgSteps(g, box, perM) {
+  const ring = box.ring;
   const [a, b2, c, d] = box.w >= box.h ? ring : [ring[1], ring[2], ring[3], ring[0]];
   const long = Math.max(box.w, box.h), steps = Math.max(3, Math.min(12, Math.round(long / perM / 0.6)));
   const lines = [];
   for (let i = 1; i < steps; i++) { const t = i / steps; lines.push(`M${a.x + (b2.x - a.x) * t},${a.y + (b2.y - a.y) * t}L${d.x + (c.x - d.x) * t},${d.y + (c.y - d.y) * t}`); }
   svgAdd(g, 'path', { d: lines.join(''), stroke: '#1c242c', 'stroke-opacity': 0.55, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', fill: 'none' });
-  appendSvgArrow(g, box, k, perM);
 }
 function appendSvgShape(g, ps, k, n, turn) {
   svgAdd(g, 'polygon', { points: ps.map(p => `${p.x},${p.y}`).join(' '), fill: STAIR_FILL[k], stroke: '#1c242c', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'data-tf-flight': n, 'data-tf-turn': turn.toFixed(2), 'data-tf-shape': '1' });

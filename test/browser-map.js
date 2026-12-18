@@ -566,11 +566,11 @@ const puppeteer = require('puppeteer-core');
       if (!svg) return null;
       const list = mapView.svgStairList || [];
       const off = d => { const t = Math.abs(d) % 90; return Math.min(t, 90 - t); };
-      const skew = list.filter(f => off(f.turn - f.tight) > 3);
+      const skew = list.filter(f => !f.shape && off(f.turn - f.tight) > 3);
       const fills = [...svg.querySelectorAll('.tf-stairs polygon')].map(e => e.getAttribute('fill'));
       const gold = [...svg.querySelectorAll('path, rect, polygon, use')].filter(e => getComputedStyle(e).fill === 'rgb(255, 215, 0)' && getComputedStyle(e).display !== 'none' && e.getBBox().width > 0).length;
-      const groups = [...svg.querySelectorAll('g[id]')].filter(g => /^stairs/i.test(g.id)).length;
-      return { groups, flights: list.length, up: fills.filter(f => f === '#f2d43b').length, down: fills.filter(f => f === '#e0892b').length,
+      const groups = [...svg.querySelectorAll('g[id]')].filter(g => /^(stairs|ladders)/i.test(g.id)).length;
+      return { groups, flights: list.length, shapes: list.filter(f => f.shape).length, up: fills.filter(f => f === '#f2d43b').length, down: fills.filter(f => f === '#e0892b').length,
         other: fills.filter(f => f !== '#f2d43b' && f !== '#e0892b').length, skew: skew.length, skewed: skew.slice(0, 4), gold, steps: svg.querySelectorAll('.tf-stairs path').length,
         hidden: svg.querySelectorAll('[data-tf-old-stair]').length };
     });
@@ -584,11 +584,12 @@ const puppeteer = require('puppeteer-core');
       const spots = await page.evaluate(() => {
         const r = document.getElementById('map').getBoundingClientRect();
         const polys = [...mapView.svgInner.querySelectorAll('.tf-stairs polygon')].filter(e => getComputedStyle(e.closest('g')).display !== 'none' && e.getBoundingClientRect().width > 0);
-        const pick = [polys[0], polys[Math.floor(polys.length / 2)], polys[polys.length - 1]].filter(Boolean);
+        const shapes = polys.filter(e => e.hasAttribute('data-tf-shape'));
+        const pick = [polys[0], polys[Math.floor(polys.length / 2)], shapes[0], shapes[Math.floor(shapes.length / 2)]].filter(Boolean);
         return pick.map(e => { const b = e.getBoundingClientRect(); return mapView.map.containerPointToLatLng([b.x + b.width / 2 - r.left, b.y + b.height / 2 - r.top]); }).map(ll => [ll.lat, ll.lng]);
       });
       for (const [i, ll] of spots.entries()) {
-        await page.evaluate(ll => mapView.map.setView(ll, mapView.map.getMaxZoom() - 0.5, { animate: false }), ll);
+        await page.evaluate(ll => mapView.map.setView(ll, mapView.map.getMaxZoom() - 2.5, { animate: false }), ll);
         await new Promise(r => setTimeout(r, 1200));
         console.log(`STAIRS_${name.toUpperCase().replace(/-/g, '_')}${i}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: { x: 300, y: 60, width: 1100, height: 800 } }));
       }
