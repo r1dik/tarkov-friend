@@ -12,6 +12,16 @@ const list = d => { const v = d?.data ?? d; return Array.isArray(v) ? v : v && t
 
 (async () => {
   const td = new TarkovDev({ cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tf-probe-')) });
+  // Bryan, Dec 18: Interchange loot shows in the wrong store. Dump the mall's locks, containers and loose loot to check the drawn floors.
+  try {
+    const maps = (await td.getMaps('regular')).data;
+    const ic = maps.find(x => x.normalizedName === 'interchange');
+    const r = p => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(p.z * 10) / 10];
+    console.log(`PROBE IC locks ${JSON.stringify(ic.locks.map(l => [l.keyName, ...r(l.position)]))}`);
+    console.log(`PROBE IC loot ${JSON.stringify(ic.loot.map(l => [l.name, ...r(l.position)]))}`);
+    console.log(`PROBE IC switches ${JSON.stringify(ic.switches.map(l => [l.name, ...r(l.position)]))}`);
+    console.log(`PROBE IC loose ${JSON.stringify(ic.looseLoot.map(l => r(l.position)))}`);
+  } catch (e) { console.log(`PROBE IC failed: ${e.message}`); }
   // Bryan, Dec 18: battle pass (TerraGroup) documents on the map. Does tarkov.dev know them and where they spawn?
   for (const m of ['regular', 'pve', 'pvp-season']) {
     try {
