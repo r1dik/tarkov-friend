@@ -19,6 +19,18 @@ const list = d => { const v = d?.data ?? d; return Array.isArray(v) ? v : v && t
       const d = raw?.data ?? raw;
       const items = Array.isArray(d.items) ? d.items : Object.values(d.items || {});
       const docs = items.filter(i => /terragroup.*doc|documents?\b|battle ?pass|\bdocs?\b/i.test(`${i.name} ${i.shortName}`));
+      if (m === 'regular') {
+        const fresh = items.filter(i => /^6a[3-9]/.test(i.id)).sort((a, b) => a.id.localeCompare(b.id));
+        console.log(`PROBE BP2 new items ${fresh.length}: ${fresh.slice(0, 80).map(i => `${i.name} [${i.shortName}] ${i.id} t=${(i.types || []).join('/')}`).join(' | ')}`);
+        const mraw2 = await td.getJsonSet(`${m}/maps`);
+        const maps2 = Object.values((mraw2?.data ?? mraw2).maps || {});
+        const byId = new Map(items.map(i => [i.id, i]));
+        const cnt = {};
+        for (const mp of maps2) for (const x of mp.lootLoose || []) for (const it of x.items || []) { const id = typeof it === 'string' ? it : it?.id; if (/^6a[3-9]/.test(id || '')) { const k = `${byId.get(id)?.name || id}`; cnt[k] = cnt[k] || {}; cnt[k][mp.normalizedName] = (cnt[k][mp.normalizedName] || 0) + 1; } }
+        console.log(`PROBE BP2 new items on maps ${JSON.stringify(cnt).slice(0, 4000)}`);
+        const bp = items.filter(i => /battle ?pass|\(BP|blueprint|documentation|personnel|test results|technical|project/i.test(`${i.name} ${i.shortName}`));
+        console.log(`PROBE BP2 named ${bp.length}: ${bp.slice(0, 60).map(i => `${i.name} [${i.shortName}] ${i.id}`).join(' | ')}`);
+      }
       console.log(`PROBE BP ${m} items top keys ${Object.keys(d || {}).join(',')}; doc-like items ${docs.length}: ${docs.slice(0, 40).map(i => `${i.name} [${i.shortName}] ${i.id} types=${(i.types || []).join('/')}`).join(' | ')}`);
       const mraw = await td.getJsonSet(`${m}/maps`);
       const md = mraw?.data ?? mraw;
