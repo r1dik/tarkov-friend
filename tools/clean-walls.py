@@ -336,7 +336,12 @@ def clean_entry(e, ang=None):
         mh &= ~(mv & ~runs_mask(m & ~mv, 1, int(MIN_RUN * RES)))   # crossings go to the longer direction
         bs = bars(mh, 1, x0, y0, 0) + bars(mv & ~mh, 0, x0, y0, 0)
         bs = tidy_bars(bs, outline)
-        polys = [bar_poly(b) for b in bs] + [b for b in blocks if b is not None and not b.is_empty]
+        # A bar with little traced wall under it is a raster mistake (Black Bishop 2F had one across the
+        # whole building): dropped.
+        near_w = wr.buffer(0.3)
+        bs = [b for b in bs if bar_poly(b).intersection(near_w).area >= 0.45 * bar_poly(b).area]
+        # Outer walls drawn a little wider so no hairline of floor shows outside them.
+        polys = [bar_poly(dict(b, t=b['t'] + 0.16) if b['t'] >= OUTER else b) for b in bs] + [b for b in blocks if b is not None and not b.is_empty]
         # The floor stops at the outside face of its outer walls (no thin strip of floor showing outside them).
         cuts = []
         for b in bs:
@@ -363,6 +368,28 @@ def clean_entry(e, ang=None):
         for p in pieces:
             w_out += out_rings(p)
         out['walls'] = w_out
+    # Thin strips of floor left outside the outer walls (they showed as pale lines): opened away, and the
+    # floor's edge band next to a wall cut back to the wall.
+    if out.get('shapes') and out.get('walls'):
+        wu = unary_union([g for g in (to_shape(w) for w in out['walls']) if g is not None])
+        sh2 = []
+        for sh in out['shapes']:
+            g = to_shape(sh)
+            if g is None:
+                continue
+            band = g.difference(g.buffer(-0.35, join_style=2)).intersection(wu.buffer(0.3)).difference(wu)
+            c = g.difference(band.buffer(0.01))
+            sh2 += out_rings(c) if not c.is_empty and c.area > 0.9 * g.area else [sh]
+        out['shapes'] = sh2
+    if out.get('shapes'):
+        sh2 = []
+        for sh in out['shapes']:
+            g = to_shape(sh)
+            if g is None:
+                continue
+            o = g.buffer(-0.2, join_style=2).buffer(0.2, join_style=2)
+            sh2 += out_rings(o) if not o.is_empty and o.area > 0.9 * g.area else [sh]
+        out['shapes'] = sh2
     if e.get('_wells'):
         out['wells'] = [rr[0] for w in e.pop('_wells') for rr in out_rings(w)]
         out.pop('_wells', None)
@@ -425,7 +452,8 @@ def main():
             continue
         data[i] = clean_entry(e, None if e.get('whole') else angs.get((e['map'], tuple(e.get('names') or []))))
         n += 1
-    open(PATH, 'w').write(head + json.dumps(data, separators=(',', ':')) + ';\n')
+    # Same layout as the file had: one plan per line, so a change shows as a change to that plan only.
+    open(PATH, 'w').write(head + '[\n' + ',\n'.join(json.dumps(e, separators=(',', ':')) for e in data) + '\n];\n')
     print(f'cleaned {n} plans')
 
 
