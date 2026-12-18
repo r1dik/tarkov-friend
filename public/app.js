@@ -976,7 +976,7 @@ function restyleSvgStairs(inner, meta) {
   const perM = Math.sqrt((vb.width * vb.height) / Math.abs((b[1][0] - b[0][0]) * (b[1][1] - b[0][1])));
   const groups = [...inner.querySelectorAll('g[id]')].filter(g => /^(stairs|ladders)/i.test(g.id) && !g.closest('g.tf-stairs'));
   let made = 0, flightNo = 0;
-  const parts = new Map(), done = new Map();
+  const partsOf = new Map(), done = new Map();
   const list = [];
   for (const grp of groups) {
     const k = /down/i.test(grp.id) ? 'down' : 'up';
@@ -1018,7 +1018,7 @@ function restyleSvgStairs(inner, meta) {
         } catch { /* not measurable */ }
         if (d != null) { pen = pts[pts.length - 1] || pen; probe.remove(); }
         const tp = pts.map(p => new DOMPoint(p.x, p.y).matrixTransform(src === el ? m : mm)).map(p => ({ x: p.x, y: p.y }));
-        if (tp.length >= 3) { pieces.push({ ps: tp, el, turn: edgeTurn(tp), area: ptArea(tp) }); parts.set(el, (parts.get(el) || 0) + 1); }
+        if (tp.length >= 3) { pieces.push({ ps: tp, el, turn: edgeTurn(tp), area: ptArea(tp) }); partsOf.set(el, (partsOf.get(el) || 0) + 1); }
       }
     }
     for (const [e, v] of hidden) e.style.display = v;
@@ -1068,7 +1068,7 @@ function restyleSvgStairs(inner, meta) {
   }
   // An old shape is hidden once all of it is redrawn; a part too small or too long to be a flight keeps its place,
   // in the stair yellow so nothing gold is left.
-  for (const [el, n] of parts) {
+  for (const [el, n] of partsOf) {
     if ((done.get(el) || 0) >= n) el.style.display = 'none';
     else { el.removeAttribute('data-tf-old-stair'); el.style.fill = STAIR_FILL.up; }
   }
