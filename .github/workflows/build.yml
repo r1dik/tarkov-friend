@@ -29,6 +29,7 @@ jobs:
         with:
           node-version: 22
       - run: node test/live-check.js
+      - run: node tools/probe-shapes.js || true
       - name: Quest pictures, map layers and stash value in Chrome
         run: |
           npm install --no-save puppeteer-core@23

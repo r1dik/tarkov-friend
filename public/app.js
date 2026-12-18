@@ -1506,6 +1506,7 @@ function onModeChanged() {
   if (typeof renderOcrResults === 'function') renderOcrResults();
   if (typeof onStashModeChanged === 'function') onStashModeChanged();
   if (typeof onHideoutModeChanged === 'function') onHideoutModeChanged();
+  if (typeof onNeededChanged === 'function') onNeededChanged(true);
 }
 
 // ---------------------------------------------------------------- flea tab
@@ -1679,6 +1680,7 @@ function connectEvents() {
     renderQuests(); drawOverlays();
   });
   es.addEventListener('hideout', e => { if (typeof onHideoutEvent === 'function') onHideoutEvent(JSON.parse(e.data)); });
+  for (const ev of ['hideout', 'progress', 'needed']) es.addEventListener(ev, () => { if (typeof onNeededChanged === 'function') onNeededChanged(); });
   es.addEventListener('toast', e => { const d = JSON.parse(e.data); toast(d.text, d.kind); });
   es.addEventListener('update', e => { app.update = JSON.parse(e.data); renderUpdate(); });
   es.addEventListener('capture', e => { if (typeof onCapture === 'function') onCapture(JSON.parse(e.data)); });

@@ -16,6 +16,7 @@
       <button data-tab="flea">Flea market</button>
       <button data-tab="loot">Loot</button>
       <button data-tab="hideout">Hideout</button>
+      <button data-tab="needed">Needed items</button>
       <button data-tab="settings">Settings</button>
     </nav>
     <div class="status">
@@ -205,6 +206,19 @@
       </div>
     </section>
 
+    <section id="tab-needed" class="tab">
+      <p class="muted">Every item your open quests and the hideout levels you haven't built still want, for the <b id="needed-mode">PvP</b> character. An item drops off when its quest is done or its station level is built. Set how many you've already put aside and the count goes down.</p>
+      <div class="needed-filters">
+        <input type="search" id="needed-search" placeholder="Search items or quests" autocomplete="off">
+        <label class="check"><input type="checkbox" id="needed-active"> Only quests I've started</label>
+        <label class="check"><input type="checkbox" id="needed-fir"> Only found-in-raid</label>
+        <label class="check"><input type="checkbox" id="needed-hide-done" checked> Hide items I have enough of</label>
+        <select id="needed-kind" aria-label="Wanted by"><option value="">Quests and hideout</option><option value="quest">Quests only</option><option value="hideout">Hideout only</option></select>
+      </div>
+      <div id="needed-meta" class="muted small"></div>
+      <div id="needed-list" class="needed-list"></div>
+    </section>
+
     <section id="tab-settings" class="tab">
       <form id="settings-form" class="settings">
         <fieldset>
@@ -283,5 +297,6 @@
   <script src="stash.js"></script>
   <script src="loot.js"></script>
   <script src="hideout.js"></script>
+  <script src="needed.js"></script>
 </body>
 </html>

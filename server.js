@@ -16,6 +16,7 @@ const { missingPrerequisites, matchQuestNames } = require('./lib/quests');
 const { Capturer, CaptureStore, WindowsHelper } = require('./lib/capture');
 const { GameShotCleaner } = require('./lib/gameshots');
 const hideoutLib = require('./lib/hideout');
+const { neededList } = require('./lib/needed');
 const { Updater } = require('./lib/updater');
 const VERSION = require('./package.json').version;
 
@@ -525,6 +526,21 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         itemInfo[it.id] = { name: it.name, shortName: it.shortName, icon: it.icon || it.iconLink || null, buy: [a?.fleaPrice, a?.cheapestBuy?.priceRUB].filter(v => v > 0).reduce((m, v) => (m == null || v < m ? v : m), null) };
       }
       return json(res, { mode, stations: st.data, built, items: itemInfo, keep: hideoutLib.itemsToKeep(st.data, built), keepNext: hideoutLib.itemsToKeep(st.data, built, { nextOnly: true }), money: hideoutLib.moneyNeeded(st.data, built), moneyNext: hideoutLib.moneyNeeded(st.data, built, { nextOnly: true }), moneyIds: hideoutLib.MONEY, profile: settings.profile(mode), error: st.error || null, stale: st.stale, fetchedAt: st.fetchedAt });
+    }
+    // ---- every item open quests and the hideout still want
+    if (p === '/api/needed') {
+      const mode = VALID_MODES.includes(url.searchParams.get('mode')) ? url.searchParams.get('mode') : effectiveMode();
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        const m = VALID_MODES.includes(body.mode) ? body.mode : mode;
+        if (typeof body.id !== 'string' || !body.id) return json(res, { error: 'item id required' }, 400);
+        const have = progress.setHave(m, body.id, body.have);
+        broadcast('needed', { mode: m });
+        return json(res, { mode: m, have });
+      }
+      const [items, tasks, hideout] = await Promise.all([td.getItems(mode), td.getTasks(mode).catch(() => null), hideoutStillNeeded(mode)]);
+      const idx = loot.needsIndex(tasks?.data || [], progress.get(mode), hideout || []);
+      return json(res, { mode, items: neededList(idx, items.data.items, progress.have(mode)), questsKnown: !!tasks, hideoutKnown: !!hideout, hideoutSet: Object.keys(progress.hideout(mode)).length > 0, fetchedAt: items.fetchedAt });
     }
     if (p === '/api/hideout/match' && req.method === 'POST') {
       const body = await readBody(req, 4e6);

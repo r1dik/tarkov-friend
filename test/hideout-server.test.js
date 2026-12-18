@@ -51,6 +51,18 @@ test('hideout: levels per character, keep list, Intelligence Center level, loot 
   const needs = lootRes.results[0].needs.filter(n => n.kind === 'hideout');
   assert.deepStrictEqual(needs.map(n => `${n.station} ${n.level}`), ['Intelligence Center 3']);
 
+  // Needed items: open quests plus hideout levels not built, found-in-raid marked, with a count set aside.
+  let nd = await get('/api/needed?mode=regular');
+  const salewa = nd.items.find(i => i.id === 's');
+  assert.deepStrictEqual([salewa.total, salewa.fir, salewa.need], [3, 3, 3]);
+  assert.deepStrictEqual(nd.items.find(i => i.id === LEDX).uses.map(u => `${u.station} ${u.level}`), ['Intelligence Center 3']);
+  await post('/api/needed', { mode: 'regular', id: 's', have: 2 });
+  nd = await get('/api/needed?mode=regular');
+  assert.strictEqual(nd.items.find(i => i.id === 's').need, 1);
+  assert.strictEqual((await get('/api/needed?mode=pve')).items.find(i => i.id === 's')?.have ?? 0, 0);
+  await post('/api/progress', { mode: 'regular', taskId: '5967733e86f774602332fc84', status: 'done' });
+  assert.strictEqual((await get('/api/needed?mode=regular')).items.find(i => i.id === 's'), undefined);
+
   // Picture reading: names and levels, with the level saved now.
   const w = (text, x, y) => ({ text, x0: x, y0: y, x1: x + text.length * 12, y1: y + 20 });
   const m = await post('/api/hideout/match', { mode: 'regular', words: [w('Medstation', 100, 100), w('Level', 100, 126), w('2', 170, 126)] });
