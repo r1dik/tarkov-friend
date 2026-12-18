@@ -44,7 +44,7 @@ function fakeSpawn(record = {}) {
             });
             say(`HOTKEYS\t${res.join(',')}`);
           }
-          else if (kind === 'POPUP') { record.popup = [Number(a), Number(b), c]; say('POPUP_OK'); }
+          else if (kind === 'POPUP') { record.popup = [Number(a), Number(b), Buffer.from(c, 'base64').toString('utf8')]; record.popupRaw = c; say('POPUP_OK'); }
           else if (kind === 'HOVER') { record.hover = [Number(a), b]; say(`HOVER\t${Number(a) > 0 ? 'on' : 'off'}`); }
           else if (kind === 'NOHOTKEY') { record.hotkey = null; record.hotkeys = {}; say('NOHOTKEY_OK'); }
           else if (kind === 'QUIT') { setImmediate(() => proc.emit('exit', 0)); }
@@ -131,6 +131,9 @@ test('Windows helper: starts PowerShell once, captures, and reports hotkey press
   assert.deepStrictEqual(cur, { picked: 'cursor', size: '1176x672', cursor: { x: 588, y: 336 }, screenCursor: { x: 1300, y: 700 }, screenSize: '2560x1440' });
   await helper.popup(1300, 700, 'Bitcoin\t₽ 300,000 a slot');
   assert.deepStrictEqual(rec.popup, [1300, 700, 'Bitcoin ₽ 300,000 a slot']);
+  // The text goes over as plain ASCII (base64 of UTF-8), so the ₽ survives any console code page.
+  assert.match(rec.popupRaw, /^[A-Za-z0-9+/=]+$/);
+  assert.match(HELPER_PS1, /UTF8\.GetString\(\[Convert\]::FromBase64String\(\$p\[3\]\)\)/);
   helper.stop();
 });
 

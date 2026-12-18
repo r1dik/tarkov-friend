@@ -457,7 +457,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       let popup = null, popupWindow = null;
       const at = body.popupAt;
       if (at && Number.isFinite(at.x) && Number.isFinite(at.y) && results[0] && settings.get('lootPopup') && capturer.supported) {
-        popup = await capturer.popup(at.x, at.y, loot.popupText(results[0]), 4000).then(r => { popupWindow = r?.handle ? { handle: r.handle, drawn: r.drawn, byTitle: r.byTitle } : null; return r?.visible === false ? 'made but not showing' : 'shown'; }, err => `failed: ${err.message}`);
+        popup = await capturer.popup(at.x, at.y, loot.popupText(results[0]), 4000).then(r => { popupWindow = r?.handle ? { handle: r.handle, drawn: r.drawn, byTitle: r.byTitle, rouble: r.rouble } : null; return r?.visible === false ? 'made but not showing' : 'shown'; }, err => `failed: ${err.message}`);
       }
       return json(res, { mode, pricesFrom: data.mode, results, hideoutKnown: !!hideout, questsKnown: !!tasks, popup, popupWindow, flea: data.data.flea, error: data.error || null, fetchedAt: data.fetchedAt });
     }

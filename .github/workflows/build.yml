@@ -127,6 +127,7 @@ jobs:
           $h = [System.IntPtr]::new([long]$v.popupWindow.handle)
           Write-Host "Popup window $($v.popupWindow.handle): visible $([TF.Win]::IsWindowVisible($h)); found by its title: $($byName -ne [System.IntPtr]::Zero)"
           if ($h -eq [System.IntPtr]::Zero -or -not [TF.Win]::IsWindowVisible($h)) { throw "popup window missing" }
+          if ($v.popupWindow.rouble -ne $true) { throw "the popup's rouble sign came out garbled" }
           Start-Sleep -Seconds 5
           Write-Host "Popup still visible after 5 s: $([TF.Win]::IsWindowVisible($h)) (should be False)"
 
