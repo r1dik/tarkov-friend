@@ -60,6 +60,18 @@ const puppeteer = require('puppeteer-core');
   const pvpMarked = await page.evaluate(() => Object.keys(app.progress).length);
   console.log(`Saved. Quests now marked: ${pvpMarked}`);
 
+  // A crop of Bryan's 4K trader Tasks list: dark blue rows are completed quests, the brown one is not.
+  const shot = 'data:image/png;base64,' + require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'tasks-list-4k.png')).toString('base64');
+  await page.evaluate(() => { importUi.matches.clear(); renderOcrResults(); });
+  await page.evaluate(async src => { const img = await loadImage(src); await readPictures([img]); }, shot);
+  const rows = await page.evaluate(() => [...importUi.matches.values()].map(m => ({ name: m.name, blue: !!m.completedRow, pick: m.pick })));
+  console.log(`Tasks list rows: ${rows.map(r => `${r.name}${r.blue ? ' (blue, Done)' : ` (${r.pick})`}`).join(' | ')}`);
+  console.log(`Status: ${await page.$eval('#ocr-status', e => e.textContent)}`);
+  const blueRows = rows.filter(r => r.blue);
+  if (blueRows.length < 6 || blueRows.some(r => r.pick !== 'done')) errors.push('blue rows were not read as completed');
+  if (rows.some(r => /persuasion/i.test(r.name) && r.blue)) errors.push('the brown row was read as completed');
+  await page.evaluate(() => { importUi.matches.clear(); renderOcrResults(); });
+
   // Each mode is its own character: switch with the header menu, set a level, switch back.
   await page.select('#mode-select', 'pve');
   await page.waitForFunction(() => app.mode === 'pve' && Object.keys(app.progress).length === 0 && app.tasks.length > 100, { timeout: 60000 });

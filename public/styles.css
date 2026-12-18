@@ -52,6 +52,7 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .quest .actions button.on { border-color: var(--accent); color: var(--accent); }
 .tag { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: var(--panel2); color: var(--muted); }
 .tag.kappa { color: var(--accent); }
+.tag.done-row { color: #7fb0d0; }
 .flea-table { width: 100%; border-collapse: collapse; }
 .flea-table th, .flea-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .flea-table th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--bg); }

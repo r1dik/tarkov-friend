@@ -160,6 +160,48 @@ function preparePicture(img) {
   return c;
 }
 
+// Every line the reader found, with its box on the enlarged picture.
+function ocrLines(data) {
+  const out = [];
+  for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
+    const text = String(l.text || '').trim();
+    if (text && l.bbox) out.push({ text, bbox: l.bbox });
+  }
+  return out;
+}
+
+// The color of the row behind each line of text, read from the original picture: the row's dim
+// background to the right of the words, leaving out the light text and the black gaps between rows.
+// Returns [[line text, 'blue' | 'brown' | null], ...].
+function rowColors(img, prepared, lines) {
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  const s = prepared.width / w;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  return lines.map(l => {
+    const y0 = Math.max(0, Math.floor(l.bbox.y0 / s)), y1 = Math.min(h, Math.ceil(l.bbox.y1 / s));
+    const x0 = Math.max(0, Math.floor(l.bbox.x0 / s) - 20), x1 = Math.min(w, Math.ceil(l.bbox.x1 / s) + 400);
+    if (y1 - y0 < 2 || x1 - x0 < 10) return [l.text, null];
+    return [l.text, rowColorOf(ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data)];
+  });
+}
+
+function rowColorOf(px) {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const hi = Math.max(px[i], px[i + 1], px[i + 2]);
+    if (hi < 8 || hi > 90) continue;
+    r += px[i]; g += px[i + 1]; b += px[i + 2]; n++;
+  }
+  if (n < 50) return null;
+  r /= n; g /= n; b /= n;
+  if (b - r >= 10 && g - r >= 5) return 'blue';
+  if (r - b >= 12) return 'brown';
+  return null;
+}
+
 function getWorker() {
   if (importUi.worker) return Promise.resolve(importUi.worker);
   if (!importUi.workerLoading) {
@@ -190,18 +232,33 @@ async function readPictures(imgs) {
     setOcrStatus('Getting the text reader ready...');
     const worker = await getWorker();
     let text = '';
+    const colors = new Map();
     for (let i = 0; i < imgs.length; i++) {
       setOcrStatus(`Reading picture ${i + 1} of ${imgs.length}...`);
-      const { data } = await worker.recognize(preparePicture(imgs[i]));
-      text += '\n' + data.text;
+      const prepared = preparePicture(imgs[i]);
+      const { data } = await worker.recognize(prepared, {}, { text: true, blocks: true });
+      const lines = ocrLines(data);
+      if (lines.length) {
+        for (const [line, color] of rowColors(imgs[i], prepared, lines)) if (color) colors.set(line, color);
+        text += '\n' + lines.map(l => l.text).join('\n');
+      } else text += '\n' + data.text;
     }
     // A list started for one character keeps going to that character, even if the mode changes meanwhile.
     if (!importUi.matches.size) importUi.mode = app.mode;
     const { matches } = await api('/api/quests/match', { method: 'POST', body: JSON.stringify({ mode: importUi.mode, text }) });
     let added = 0;
-    for (const m of matches) if (!importUi.matches.has(m.taskId)) { importUi.matches.set(m.taskId, { ...m, pick: m.current === 'done' ? 'done' : 'active', checked: m.current !== 'done' && m.current !== 'active' }); added++; }
+    let blue = 0;
+    for (const m of matches) {
+      // In the trader's Tasks list a completed quest's row is dark blue (Bryan, Dec 18).
+      const done = colors.get(m.line) === 'blue';
+      if (done) blue++;
+      const had = importUi.matches.get(m.taskId);
+      if (had) { if (done && !had.completedRow) Object.assign(had, { pick: 'done', checked: m.current !== 'done', completedRow: true }); continue; }
+      importUi.matches.set(m.taskId, { ...m, completedRow: done, pick: m.current === 'done' || done ? 'done' : 'active', checked: done ? m.current !== 'done' : m.current !== 'done' && m.current !== 'active' });
+      added++;
+    }
     setOcrStatus(matches.length
-      ? `Found ${matches.length} quest name${matches.length === 1 ? '' : 's'}${added < matches.length ? ` (${matches.length - added} already listed)` : ''}. Check the list, then save.`
+      ? `Found ${matches.length} quest name${matches.length === 1 ? '' : 's'}${added < matches.length ? ` (${matches.length - added} already listed)` : ''}${blue ? `; ${blue} on a blue row, so set to Done` : ''}. Check the list, then save.`
       : "I couldn't find any quest names in that picture. A sharper or closer screenshot of the Tasks list helps.");
     renderOcrResults();
   } catch (err) {
@@ -221,7 +278,7 @@ function renderOcrResults() {
       <tr><th></th><th>Quest</th><th>Mark as</th><th>Now</th></tr>
       ${list.map(m => `<tr data-id="${esc(m.taskId)}">
         <td><input type="checkbox" data-check ${m.checked ? 'checked' : ''}></td>
-        <td>${esc(m.name)} <span class="muted">${esc(m.trader)}</span>${m.score < 1 ? `<div class="read">Read as "${esc(m.line)}"</div>` : ''}</td>
+        <td>${esc(m.name)} <span class="muted">${esc(m.trader)}</span>${m.completedRow ? ' <span class="tag done-row">blue row: completed</span>' : ''}${m.score < 1 ? `<div class="read">Read as "${esc(m.line)}"</div>` : ''}</td>
         <td><select data-pick><option value="active" ${m.pick === 'active' ? 'selected' : ''}>Active</option><option value="done" ${m.pick === 'done' ? 'selected' : ''}>Done</option></select></td>
         <td class="muted">${esc(m.current || '–')}</td>
       </tr>`).join('')}
