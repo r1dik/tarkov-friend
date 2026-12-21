@@ -1,6 +1,6 @@
 {
   "name": "tarkov-friend",
-  "version": "0.29.3",
+  "version": "0.30.0",
   "private": true,
   "description": "Escape from Tarkov companion: live map with quest markers, quest tracker, flea market and log-based tracking.",
   "main": "server.js",
