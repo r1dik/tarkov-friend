@@ -562,7 +562,7 @@ const STAIR_ICON = { up: '▲', down: '▼', both: '<span class="u">▲</span><s
 // arrow in the middle. Stairs known only as a point get a flight of a set size.
 const STAIR_FILL = { up: '#f2d43b', down: '#e0892b', both: '#f2d43b' };
 function stairRing(x, z, half = 1.6) { return [[x - half, z - half], [x + half, z - half], [x + half, z + half], [x - half, z + half]]; }
-function drawStair(g, ring, k = 'up', pane, title) {
+function drawStair(g, ring, k = 'up', pane, title, arrow = true) {
   k = STAIR_FILL[k] ? k : 'up';
   const ll = r => r.map(([x, z]) => [z, x]);
   L.polygon(ll(ring), { pane, interactive: false, color: '#1c242c', weight: 1, fillColor: STAIR_FILL[k], fillOpacity: 1 }).addTo(g);
@@ -585,7 +585,7 @@ function drawStair(g, ring, k = 'up', pane, title) {
     L.polyline(lines, { pane, interactive: false, color: '#1c242c', weight: 1, opacity: 0.55 }).addTo(g);
   }
   const cx = ring.reduce((t, p) => t + p[0], 0) / ring.length, cz = ring.reduce((t, p) => t + p[1], 0) / ring.length;
-  L.marker([cz, cx], { pane, keyboard: false, interactive: !!title, title: title || '', icon: L.divIcon({ className: '', html: `<span class="stair-ar ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
+  if (arrow) L.marker([cz, cx], { pane, keyboard: false, interactive: !!title, title: title || '', icon: L.divIcon({ className: '', html: `<span class="stair-ar ${k}">${STAIR_ICON[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
 }
 function drawnFloorsShown() {
   const meta = metaFor(app.viewMap), ls = floorsOf(meta);
@@ -622,10 +622,12 @@ function drawDrawnMap() {
     // a warmer colour than the corridors (Bryan, Dec 15: Labs hard to read).
     const sf = D.sectorFloors?.[name];
     for (const sh of f.slabs || []) L.polygon(sh.map(ll), { ...o, color: '#d7dde2', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
-    for (const [k, rs] of sf?.areas || []) for (const sh of rs) L.polygon(sh.map(ll), { ...o, stroke: false, fillColor: SC[k], fillOpacity: 0.35 }).addTo(g);
-    for (const sh of f.rooms || []) L.polygon(sh.map(ll), { ...o, stroke: false, fillColor: '#b5a47a', fillOpacity: 1 }).addTo(g);
-    for (const [k, rs] of sf?.roomFills || []) for (const sh of rs) L.polygon(sh.map(ll), { ...o, stroke: false, fillColor: SC[k], fillOpacity: 0.95 }).addTo(g);
-    for (const sh of f.walls || []) L.polygon(sh.map(ll), { ...o, color: '#1c242c', weight: 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
+    // A redrawn floor (bare: Labs, Dec 21) has its walls straight from tarkov.dev's pictures and no room fills
+    // laid over it, so the sector tint stays light and the walls get a firm edge even where they are thin.
+    for (const [k, rs] of sf?.areas || []) for (const sh of rs) L.polygon(sh.map(ll), { ...o, stroke: false, fillColor: SC[k], fillOpacity: f.bare ? 0.2 : 0.35 }).addTo(g);
+    if (!f.bare) for (const sh of f.rooms || []) L.polygon(sh.map(ll), { ...o, stroke: false, fillColor: '#b5a47a', fillOpacity: 1 }).addTo(g);
+    if (!f.bare) for (const [k, rs] of sf?.roomFills || []) for (const sh of rs) L.polygon(sh.map(ll), { ...o, stroke: false, fillColor: SC[k], fillOpacity: 0.95 }).addTo(g);
+    for (const sh of f.walls || []) L.polygon(sh.map(ll), { ...o, color: '#1c242c', weight: f.bare ? 1.5 : 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
   };
   const shown = drawnFloorsShown();
   floor(D.floors.ground, 'ground');
@@ -640,10 +642,31 @@ function drawDrawnMap() {
   const words = { up: 'Stairs up', down: 'Stairs down', both: 'Stairs up and down' };
   for (const s of shown) {
     const inside = (x, z) => !s.b || s.b.whole || coversMap(s.b) || inBox({ x, z }, s.b.box, 4);
-    for (const [x1, z1, x2, z2] of D.doors?.[s.name] || []) if (inside(x1, z1)) L.polyline([[z1, x1], [z2, x2]], { ...top, color: '#ff9f1c', weight: 5, lineCap: 'butt' }).addTo(g);
+    const fl = D.floors[s.name] || {};
+    // On a redrawn floor the doorways are the gaps in its walls, so no door marks are laid over them.
+    if (!fl.bare) for (const [x1, z1, x2, z2] of D.doors?.[s.name] || []) if (inside(x1, z1)) L.polyline([[z1, x1], [z2, x2]], { ...top, color: '#ff9f1c', weight: 5, lineCap: 'butt' }).addTo(g);
     // Where each flight leads (Bryan, Dec 18), as a small tag beside it and in its tooltip.
     const to = D.stairTo?.[s.name] || {};
-    for (const [x, z, k] of [...D.stairs?.[s.name] || [], ...D.extraStairs?.[s.name] || []]) {
+    const titleOf = k => {
+      const where = k === 'both' ? [to.up, to.down].filter(Boolean).join(' / ') : to[k];
+      return [where, k === 'both' && to.up && to.down ? `Stairs up to ${to.up} and down to ${to.down}` : `${words[k]}${where ? ` to ${where}` : ''}`];
+    };
+    // Measured flights (each run its own box, square to its walls): one tag per stair, on its biggest run.
+    const tagged = new Set();
+    for (const f of fl.flights || []) {
+      const c = f.ring.reduce((a, [x, z]) => [a[0] + x / f.ring.length, a[1] + z / f.ring.length], [0, 0]);
+      if (!inside(c[0], c[1])) continue;
+      const [where, title] = titleOf(f.kind);
+      // The arrow goes on a stair's longest run only, so a U-shaped stair reads as one stair.
+      const runs = fl.flights.filter(o => o.name === f.name), len = o => { const xs = o.ring.map(p => p[0]), zs = o.ring.map(p => p[1]); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)); };
+      drawStair(g, f.ring, f.kind, 'tf-drawn-top', title, runs.reduce((b, o) => (len(o) > len(b) ? o : b), runs[0]) === f);
+      if (where && !tagged.has(f.name)) {
+        tagged.add(f.name);
+        const xs = f.ring.map(p => p[0]);
+        L.marker([c[1], Math.max(...xs) + 1.2], { pane: 'tf-drawn-top', interactive: false, keyboard: false, icon: L.divIcon({ className: '', html: `<span class="stair-to">${esc(where)}</span>`, iconSize: [0, 0] }) }).addTo(g);
+      }
+    }
+    for (const [x, z, k] of fl.flights ? [] : [...D.stairs?.[s.name] || [], ...D.extraStairs?.[s.name] || []]) {
       if (!inside(x, z)) continue;
       const where = k === 'both' ? [to.up, to.down].filter(Boolean).join(' / ') : to[k];
       const title = k === 'both' && to.up && to.down ? `Stairs up to ${to.up} and down to ${to.down}` : `${words[k]}${where ? ` to ${where}` : ''}`;
