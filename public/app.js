@@ -862,7 +862,8 @@ function drawHandFloors() {
     for (const w of f.wells || []) L.polygon(ll(w), { ...o, stroke: false, fillColor: '#a9b0b7', fillOpacity: 1 }).addTo(g);
     // Thin inner walls, drawn as lines along their middle (Reserve's redraw, Bryan Dec 18), so door gaps stay open.
     for (const w of f.walls || []) L.polyline(ll(w), { ...o, color: '#1c242c', weight: 3 }).addTo(g);
-    for (const w of f.fills || []) L.polygon(w.map(ll), { ...o, color: '#1c242c', weight: 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
+    // Walls traced from tarkov.dev's pictures can be a hand's width thin, so a bare floor gives them a firm edge.
+    for (const w of f.fills || []) L.polygon(w.map(ll), { ...o, color: '#1c242c', weight: f.bare ? 1.2 : 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const t of f.tanks || []) L.polygon(ring(t), { ...o, stroke: false, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const st of f.stairs || []) drawStair(g, st, 'up', 'tf-hand');
     // Stair flights: yellow going up, orange going down, each with its steps and arrow (Bryan, Dec 15).
