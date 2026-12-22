@@ -1634,6 +1634,9 @@ function keyLabel(l) {
   if (card) return `${card[1].trim()} keycard`;
   if (/arsenal storage/i.test(n)) return 'Arsenal room key';
   if (/manager'?s office/i.test(n)) return "Manager's office key";
+  if (/weapon testing/i.test(n)) return 'Weapon testing key';
+  if (/residential unit/i.test(n)) return 'Residential unit keycard';
+  if (/admin'?s? (office )?key|administrator/i.test(n)) return "Admin's key";
   return l.keyShort || (n ? n.split(' ').slice(0, 2).join(' ') : '?');
 }
 
@@ -1648,13 +1651,16 @@ function drawMapExtras(map, apiMap, tasks) {
   const needed = questKeys();
   const showDoors = $('#layer-doors').checked, showQuests = $('#layer-quests').checked;
   if ((showDoors || showQuests) && apiMap.locks?.length) {
-    const g = L.layerGroup();
+    const g = L.layerGroup(), named = [];
     for (const l of apiMap.locks) {
       const quests = l.keyId ? needed.get(l.keyId) : null;
       if (!(showDoors || (quests && showQuests))) continue;
-      const label = keyLabel(l);
+      const label = keyLabel(l), p = l.position;
+      // Two leaves of one door (or two doors side by side) for the same key: one name, a mark on each.
+      const twin = p && named.some(n => n.label === label && Math.hypot(n.p.x - p.x, n.p.z - p.z) < 9 && Math.abs((n.p.y || 0) - (p.y || 0)) < 2);
+      if (p && !twin) named.push({ label, p });
       // A small mark on the door itself, with the key's name just beside it (Bryan, Dec 22: labels hid which door).
-      const icon = L.divIcon({ className: '', html: `<span class="lkw"><i class="lkd"></i><span class="lk${quests ? ' quest' : ''}">${KEY_SVG}${esc(label)}</span></span>`, iconSize: [0, 0] });
+      const icon = L.divIcon({ className: '', html: `<span class="lkw"><i class="lkd"></i>${twin ? '' : `<span class="lk${quests ? ' quest' : ''}">${KEY_SVG}${esc(label)}</span>`}</span>`, iconSize: [0, 0] });
       place(g, l.position, icon, `<h4>${esc(LOCK_KIND[l.type] || 'Locked')}</h4><p>${l.keyName ? `Key: ${esc(l.keyName)}` : "Key isn't known."}</p>${roomNear(l.position) ? `<p>Opens a door at ${esc(roomNear(l.position))}.</p>` : ''}${l.needsPower ? '<p class="muted">Needs the power on.</p>' : ''}${quests ? `<p>Your quests need it: ${[...quests].map(esc).join(', ')}</p>` : ''}`, { zIndexOffset: quests ? 300 : 0 });
     }
     g.addTo(map); mapView.layers.doors = g;

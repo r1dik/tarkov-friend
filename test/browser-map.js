@@ -67,7 +67,7 @@ const puppeteer = require('puppeteer-core');
   console.log(`Could-take box on at start: ${guess.boxOn}; ${guess.quests.join(' | ')}`);
   if (guess.boxOn) errors.push('"quests I could pick up" is ticked on a fresh start');
   const count = sel => page.$$eval(`#map ${sel}`, e => e.length);
-  const counts = { bosses: await count('.bossgrp:not(.cult) .boss'), bossMarkers: await count('.bossgrp:not(.cult)'), doors: await count('.lk'), questDoors: await count('.lk.quest'), switches: await count('.sw'), loot: await count('.loot'), spawns: await count('.spawn') };
+  const counts = { bosses: await count('.bossgrp:not(.cult) .boss'), bossMarkers: await count('.bossgrp:not(.cult)'), doors: await count('.lkd'), questDoors: await count('.lk.quest'), switches: await count('.sw'), loot: await count('.loot'), spawns: await count('.spawn') };
   const raw = await page.evaluate(() => { const sh = app.maps.find(m => m.normalizedName === 'shoreline'); return { spawnSpots: sh.pmcSpawns.length, bossEntries: sh.bosses.map(b => b.name) }; });
   console.log(`Shoreline markers: ${JSON.stringify(counts)}; PMC spawn spots ${raw.spawnSpots}; bosses listed: ${raw.bossEntries.join(', ')}; quest with a key: ${keyQuest || 'none found'}`);
   for (const k of ['bosses', 'doors', 'loot', 'spawns']) if (!counts[k]) errors.push(`no ${k} drawn on Shoreline`);
