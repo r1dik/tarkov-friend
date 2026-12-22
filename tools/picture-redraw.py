@@ -156,7 +156,14 @@ def tidy(entry):
         c = Polygon(pts).buffer(0).representative_point() if len(pts) >= 3 else Polygon([*pts, pts[0]] if len(pts) == 2 else pts * 3).centroid
         best = min(homes, key=lambda h: h[0].distance(c))
         return best[1]
-    sq = lambda sh, t: [r for r in (square(ring, t) for ring in sh) if len(r) >= 3]
+    # Plans traced from a low-resolution picture (Customs) have ragged edges: smoothed first, then squared.
+    tol = 0.35 if entry['map'] == 'customs' else 0.12
+    def smooth(ring):
+        g = Polygon(ring).buffer(0)
+        if g.geom_type != 'Polygon' or g.area < 0.3: return ring
+        g = g.simplify(tol, preserve_topology=True)
+        return [list(q) for q in g.exterior.coords[:-1]]
+    sq = lambda sh, t: [r for r in (square(smooth(ring), t) for ring in sh) if len(r) >= 3]
     entry['shapes'] = [r for (g, t), sh in zip(homes, shapes) if (r := sq(sh, t))]
     for key in ('walls', 'dark'):
         if entry.get(key): entry[key] = [r for sh in entry[key] if (r := sq(sh, turn_at(sh[0])))]
