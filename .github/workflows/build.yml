@@ -39,6 +39,8 @@ jobs:
           # Run every check even when one fails, then fail at the end.
           bad=0
           node tools/align-shots.js http://localhost:7399 "$(which google-chrome || which chromium)" || true
+          # Every loot marker against its drawn floor (counts only; pictures with the trace workflow's markers run).
+          MARKER_SHOTS=0 MARKER_GROUP_SHOTS=0 node tools/marker-check.js http://localhost:7399 "$(which google-chrome || which chromium)" | grep '^MARKERS' || true
           for t in ocr map stash loot hideout ammo trades chain; do node test/browser-$t.js http://localhost:7399 "$(which google-chrome || which chromium)" || { echo "::error::browser-$t failed"; bad=1; }; done
           exit $bad
 
