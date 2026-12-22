@@ -36,7 +36,7 @@ jobs:
           elif [ "${{ inputs.capture }}" = probe ]; then
             node tools/data-probe.js "${{ inputs.maps }}"
           elif [ "${{ inputs.capture }}" = spot ]; then
-            SPOT='${{ inputs.boxes }}' node tools/spot-shot.js http://localhost:7399 "$(which google-chrome || which chromium)"
+            SPOT_LAYERS=layer-doors SPOT_VARIANTS="${{ inputs.maps }}" SPOT='${{ inputs.boxes }}' node tools/spot-shot.js http://localhost:7399 "$(which google-chrome || which chromium)"
           elif [ "${{ inputs.capture }}" = markers ]; then
             MARKER_PROBE=1 MARKER_MAPS="${{ inputs.maps }}" node tools/marker-check.js http://localhost:7399 "$(which google-chrome || which chromium)"
           elif [ "${{ inputs.capture }}" = yes ]; then
