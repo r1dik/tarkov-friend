@@ -956,7 +956,7 @@ function sizeRoomLabels() {
   map.getContainer().classList.toggle('tf-rooms-small', Math.hypot(a.x - b.x, a.y - b.y) / 10 < 6);
 }
 // Key labels give way (Bryan, Dec 22: on Labs' whole-level view they covered Security office, Infirmary and each
-// other): a key's name that would sit over a room, shop, place or extract name, or over another key's name, is
+// other): a key's name that would sit over a room, shop, place or extract name, a floor picker, or another key's name, is
 // hidden and its door mark stays; zoom in, or point at the mark, to read it. Quest keys keep their names first.
 function declutterKeyLabels() {
   const map = mapView.map;
@@ -966,7 +966,8 @@ function declutterKeyLabels() {
   const hits = (a, b) => a.left < b.right + 2 && b.left < a.right + 2 && a.top < b.bottom + 2 && b.top < a.bottom + 2;
   const keys = [...map.getContainer().querySelectorAll('.lkw .lk')];
   keys.forEach(el => el.classList.remove('lk-hid'));
-  const taken = [...map.getContainer().querySelectorAll('.room-name, .shop-name, .store-name, .ex')].map(seen).filter(Boolean);
+  const pickers = []; mapView.pickers?.eachLayer(m => { const el = m.getElement?.(); if (el) pickers.push(...el.querySelectorAll('button[data-bld]')); });
+  const taken = [...map.getContainer().querySelectorAll('.room-name, .shop-name, .store-name, .room-no, .ex'), ...pickers].map(seen).filter(Boolean);
   keys.sort((a, b) => b.classList.contains('quest') - a.classList.contains('quest'));
   for (const el of keys) {
     const r = seen(el);
