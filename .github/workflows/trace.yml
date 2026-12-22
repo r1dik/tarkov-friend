@@ -38,7 +38,7 @@ jobs:
           elif [ "${{ inputs.capture }}" = spot ]; then
             SPOT_LAYERS=layer-doors SPOT_VARIANTS="${{ inputs.maps }}" SPOT='${{ inputs.boxes }}' node tools/spot-shot.js http://localhost:7399 "$(which google-chrome || which chromium)"
           elif [ "${{ inputs.capture }}" = markers ]; then
-            MARKER_PROBE=1 MARKER_MAPS="${{ inputs.maps }}" node tools/marker-check.js http://localhost:7399 "$(which google-chrome || which chromium)"
+            MARKER_PROBE=1 MARKER_NEAR='${{ inputs.boxes }}' MARKER_MAPS="${{ inputs.maps }}" node tools/marker-check.js http://localhost:7399 "$(which google-chrome || which chromium)"
           elif [ "${{ inputs.capture }}" = yes ]; then
             CAPTURE_BOXES='${{ inputs.boxes }}' CAPTURE_LOG=1 TRACE_MAPS="${{ inputs.maps }}" node tools/capture-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" captures
           else

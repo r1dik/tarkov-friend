@@ -233,7 +233,12 @@ const GAP = 20, NEAR = 12, SPLIT_GAP = 8, FLOOR_MIN_AREA = 20, HUGE = 160;
 // note: what an extract needs that tarkov.dev doesn't say (Bryan, Dec 22: Old Gas Station only needs its green flare
 // lit, which shows it is open this raid).
 const EXTRACT_FIXES = { factory: { drop: ['gate 2'] }, customs: { move: { 'zb-1011': [633, -133.3] },
-  note: { 'old gas station': 'Open only in raids where its green flare is lit. You don\'t need a flare of your own.' } } };
+  note: { 'old gas station': 'Open only in raids where its green flare is lit. You don\'t need a flare of your own.',
+    'zb-1013': 'Bring the ZB-1013 key for its door. Older guides say the Factory key, which stopped working in patch 1.2.' },
+  // tarkov.dev spells this switch ZB-013 and its data hangs it on every Customs extract, so it is set here.
+  switches: { 'zb-1013': ['ZB-013 Power Switch'] } },
+  // Labs' vent is only open to you with no backpack on.
+  'the-lab': { note: { 'ventilation shaft': 'Go with no backpack on, or it stays shut.' } } };
 // A drop is a tarkov.dev outline name, or { name, at: [x, z] } for just the outline of that name near there.
 // Customs, Bryan Dec 15: the scav checkpoint, the small building west of the boiler, the old construction
 // annex and the long building by the skeleton have too little upstairs to need a picker.
@@ -1608,6 +1613,27 @@ function drawBosses(map, entries, layerKey) {
   g.addTo(map); mapView.layers[layerKey] = g;
 }
 
+// The named room nearest a spot on its own floor, on maps the app draws itself (Labs' room names).
+function roomNear(p) {
+  const D = window.DRAWN_MAPS?.[app.viewMap];
+  if (!D?.names || !p) return null;
+  const meta = metaFor(app.viewMap), { f } = floorAt(meta, p);
+  const key = f < 0 ? 'ground' : floorsOf(meta)[f]?.name;
+  let best = null, bd = 14;
+  for (const [t, x, z] of D.names[key] || []) { const d = Math.hypot(x - p.x, z - p.z); if (d < bd) { bd = d; best = t; } }
+  return best;
+}
+// A key's name as players say it: "Black keycard", "Arsenal room key", not the game's short code.
+function keyLabel(l) {
+  const n = l.keyName || '';
+  const card = /keycard\s*\(([^)]+)\)/i.exec(n) || /^([A-Za-z]+) keycard/i.exec(n) || /keycard with an? ([A-Za-z]+) marking/i.exec(n);
+  if (card && /with an? \w+ marking/i.test(n)) return `${card[1][0].toUpperCase()}${card[1].slice(1)}-marked keycard`;
+  if (card) return `${card[1].trim()} keycard`;
+  if (/arsenal storage/i.test(n)) return 'Arsenal room key';
+  if (/manager'?s office/i.test(n)) return "Manager's office key";
+  return l.keyShort || (n ? n.split(' ').slice(0, 2).join(' ') : '?');
+}
+
 // Bosses, locked doors, switches, loot spots and PMC spawns, all from tarkov.dev for the picked game mode.
 function drawMapExtras(map, apiMap, tasks) {
   if (!apiMap) return;
@@ -1623,9 +1649,10 @@ function drawMapExtras(map, apiMap, tasks) {
     for (const l of apiMap.locks) {
       const quests = l.keyId ? needed.get(l.keyId) : null;
       if (!(showDoors || (quests && showQuests))) continue;
-      const label = l.keyShort || (l.keyName ? l.keyName.split(' ').slice(0, 2).join(' ') : '?');
-      const icon = L.divIcon({ className: '', html: `<span class="lk${quests ? ' quest' : ''}">${KEY_SVG}${esc(label)}</span>`, iconSize: [0, 0] });
-      place(g, l.position, icon, `<h4>${esc(LOCK_KIND[l.type] || 'Locked')}</h4><p>${l.keyName ? `Key: ${esc(l.keyName)}` : "Key isn't known."}</p>${l.needsPower ? '<p class="muted">Needs the power on.</p>' : ''}${quests ? `<p>Your quests need it: ${[...quests].map(esc).join(', ')}</p>` : ''}`, { zIndexOffset: quests ? 300 : 0 });
+      const label = keyLabel(l);
+      // A small mark on the door itself, with the key's name just beside it (Bryan, Dec 22: labels hid which door).
+      const icon = L.divIcon({ className: '', html: `<span class="lkw"><i class="lkd"></i><span class="lk${quests ? ' quest' : ''}">${KEY_SVG}${esc(label)}</span></span>`, iconSize: [0, 0] });
+      place(g, l.position, icon, `<h4>${esc(LOCK_KIND[l.type] || 'Locked')}</h4><p>${l.keyName ? `Key: ${esc(l.keyName)}` : "Key isn't known."}</p>${roomNear(l.position) ? `<p>Opens a door at ${esc(roomNear(l.position))}.</p>` : ''}${l.needsPower ? '<p class="muted">Needs the power on.</p>' : ''}${quests ? `<p>Your quests need it: ${[...quests].map(esc).join(', ')}</p>` : ''}`, { zIndexOffset: quests ? 300 : 0 });
     }
     g.addTo(map); mapView.layers.doors = g;
   }
@@ -2248,7 +2275,8 @@ function extractConditions(e) {
   const out = [];
   const cash = { '5449016a4bdc2d6f028b456f': '₽', '5696686a4bdc2da3298b456a': '$', '569668774bdc2da2298b4568': '€' }[e.pay?.id];
   if (e.pay) out.push(cash ? `Pay ${cash}${Number(e.pay.count).toLocaleString('en-US')}` : `Hand over ${e.pay.count > 1 ? e.pay.count + ' × ' : ''}${e.pay.name || e.pay.shortName || 'an item'}`);
-  for (const sw of e.switches || []) out.push(`Pull first: ${sw}`);
+  const sws = [...new Set([...(e.switches || []), ...(EXTRACT_FIXES[app.viewMap]?.switches?.[(e.name || '').toLowerCase()] || [])])];
+  for (const sw of sws) out.push(`Pull first: ${sw}`);
   const note = EXTRACT_FIXES[app.viewMap]?.note?.[(e.name || '').toLowerCase()];
   if (note) out.push(note);
   return out;
