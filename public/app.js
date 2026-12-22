@@ -967,7 +967,7 @@ function declutterKeyLabels() {
   const keys = [...map.getContainer().querySelectorAll('.lkw .lk')];
   keys.forEach(el => el.classList.remove('lk-hid'));
   const pickers = []; mapView.pickers?.eachLayer(m => { const el = m.getElement?.(); if (el) pickers.push(...el.querySelectorAll('button[data-bld]')); });
-  const taken = [...map.getContainer().querySelectorAll('.room-name, .shop-name, .store-name, .ex'), ...pickers].map(seen).filter(Boolean);
+  const taken = [...map.getContainer().querySelectorAll('.room-name, .shop-name, .store-name, .room-no, .ex'), ...pickers].map(seen).filter(Boolean);
   keys.sort((a, b) => b.classList.contains('quest') - a.classList.contains('quest'));
   for (const el of keys) {
     const r = seen(el);
