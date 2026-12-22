@@ -89,7 +89,13 @@ const puppeteer = require('puppeteer-core');
             if (mine) continue;
             if (el.closest('.tf-hidden-layer')) continue;
             let bb; try { bb = el.getBBox(); } catch { continue; }
-            if (bb.width * bb.height > 0.15 * W.width * W.height) continue;
+            if (bb.width * bb.height > 0.15 * W.width * W.height) {
+              // A big shape still counts when it is about the building's own size (a mall's whole parking deck).
+              if (!bld || bld.whole) continue;
+              const r = el.getBoundingClientRect(), a = map.latLngToContainerPoint([bld.box.z0, bld.box.x0]), c = map.latLngToContainerPoint([bld.box.z1, bld.box.x1]);
+              const bw = Math.abs(c.x - a.x), bh = Math.abs(c.y - a.y);
+              if (r.width * r.height > 2 * bw * bh) continue;
+            }
             shapes.push(el);
           }
         }
@@ -134,6 +140,13 @@ const puppeteer = require('puppeteer-core');
       });
     }
     console.log(`MARKERS ${name} ${JSON.stringify(counts)}`);
+    if (process.env.MARKER_PROBE) console.log(`PROBE ${name} ${JSON.stringify(await page.evaluate(() => {
+      const meta = metaFor(app.viewMap), m = app.maps.find(x => x.normalizedName === app.viewMap) || {};
+      const at = p => { const { b, f } = floorAt(meta, p); return [Math.round(p.x), Math.round(p.z), Math.round(p.y * 10) / 10, b?.key || '-', f < 0 ? 'ground' : floorsOf(meta)[f]?.name]; };
+      const quests = [];
+      for (const t of app.tasks || []) for (const o of t.objectives || []) for (const z of o.zones || []) if (z.map?.normalizedName === app.viewMap || z.map?.id === m.id) quests.push([t.name, ...at(z.position)]);
+      return { extracts: (m.extracts || []).map(e => [e.name, ...at(e.position)]), transits: (m.transits || []).map(e => [e.description, ...at(e.position)]), switches: (m.switches || []).map(e => [e.name, ...at(e.position)]), locks: (m.locks || []).map(e => [e.keyName, ...at(e.position)]), quests: quests.slice(0, 120) };
+    }))}`);
     console.log(`LAYERS ${name} ${JSON.stringify(await page.evaluate(() => floorsOf(metaFor(app.viewMap)).map(l => ({ name: l.name, h: (l.extents || []).map(e => e.height) }))))}`);
     // Each spot with nothing under it: is it drawn on another floor of its building? Then it is on the wrong
     // floor in the app (FIX lines, with how far its height is from that floor's edge).
