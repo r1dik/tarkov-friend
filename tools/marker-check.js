@@ -140,12 +140,17 @@ const puppeteer = require('puppeteer-core');
       });
     }
     console.log(`MARKERS ${name} ${JSON.stringify(counts)}`);
+    if (process.env.MARKER_NEAR) await page.evaluate(v => { window.__near = v; }, process.env.MARKER_NEAR);
     if (process.env.MARKER_PROBE) console.log(`PROBE ${name} ${JSON.stringify(await page.evaluate(() => {
       const meta = metaFor(app.viewMap), m = app.maps.find(x => x.normalizedName === app.viewMap) || {};
       const at = p => { const { b, f } = floorAt(meta, p); return [Math.round(p.x), Math.round(p.z), Math.round(p.y * 10) / 10, b?.key || '-', f < 0 ? 'ground' : floorsOf(meta)[f]?.name]; };
       const quests = [];
       for (const t of app.tasks || []) for (const o of t.objectives || []) for (const z of o.zones || []) if (z.map?.normalizedName === app.viewMap || z.map?.id === m.id) quests.push([t.name, ...at(z.position)]);
-      return { extracts: (m.extracts || []).map(e => [e.name, ...at(e.position)]), transits: (m.transits || []).map(e => [e.description, ...at(e.position)]), switches: (m.switches || []).map(e => [e.name, ...at(e.position)]), locks: (m.locks || []).map(e => [e.keyName, ...at(e.position)]), quests: quests.slice(0, 120) };
+      // MARKER_NEAR 'x0,z0,x1,z1': every loot container and loose loot spot in that box, with its floor.
+      const nb = (window.__near || '').split(',').map(Number), inBox = p => nb.length === 4 && p.x >= Math.min(nb[0], nb[2]) && p.x <= Math.max(nb[0], nb[2]) && p.z >= Math.min(nb[1], nb[3]) && p.z <= Math.max(nb[1], nb[3]);
+      const api = apiMapFor(app.viewMap) || {};
+      const near = [...(api.loot || []).filter(c => inBox(c.position)).map(c => [c.name, ...at(c.position)]), ...(api.looseLoot || []).filter(c => inBox(c.position)).map(c => ['loose: ' + (c.items || []).slice(0, 3).map(i => i.shortName || i.name).join('/'), ...at(c.position)])];
+      return { near, extracts: (m.extracts || []).map(e => [e.name, ...at(e.position)]), transits: (m.transits || []).map(e => [e.description, ...at(e.position)]), switches: (m.switches || []).map(e => [e.name, ...at(e.position)]), locks: (m.locks || []).map(e => [e.keyName, ...at(e.position)]), quests: quests.slice(0, 120) };
     }))}`);
     console.log(`LAYERS ${name} ${JSON.stringify(await page.evaluate(() => floorsOf(metaFor(app.viewMap)).map(l => ({ name: l.name, h: (l.extents || []).map(e => e.height) }))))}`);
     // Each spot with nothing under it: is it drawn on another floor of its building? Then it is on the wrong
