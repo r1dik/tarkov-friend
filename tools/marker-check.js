@@ -84,7 +84,9 @@ const puppeteer = require('puppeteer-core');
           const inFloor = new Set((mapView.svgEls || []).map(e => e.el));
           const W = mapView.svgInner.getBBox?.() || { width: 1e9, height: 1e9 };
           for (const el of mapView.svgInner.querySelectorAll('path,rect,polygon,circle,ellipse')) {
-            if ([...inFloor].some(f => f === el || f.contains?.(el))) continue;
+            let up = el, mine = false;
+            while (up && up !== mapView.svgInner) { if (inFloor.has(up)) { mine = true; break; } up = up.parentNode; }
+            if (mine) continue;
             if (el.closest('.tf-hidden-layer')) continue;
             let bb; try { bb = el.getBBox(); } catch { continue; }
             if (bb.width * bb.height > 0.04 * W.width * W.height) continue;
