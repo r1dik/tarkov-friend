@@ -78,6 +78,19 @@ const puppeteer = require('puppeteer-core');
           const l = floorsOf(meta)[g.f];
           for (const el of mapView.svgInner.querySelectorAll(':scope > g, :scope > g > g')) if (l?.svgLayer && el.id === l.svgLayer && !el.classList.contains('tf-hidden-layer')) shapes.push(...geo(el));
         }
+        // On a building's ground level tarkov.dev's own drawing of the map counts too (Interchange's mall),
+        // leaving out shapes that span most of the map (land, water), which would hold every spot.
+        if (g.f < 0 && mapView.svgInner) {
+          const inFloor = new Set((mapView.svgEls || []).map(e => e.el));
+          const W = mapView.svgInner.getBBox?.() || { width: 1e9, height: 1e9 };
+          for (const el of mapView.svgInner.querySelectorAll('path,rect,polygon,circle,ellipse')) {
+            if ([...inFloor].some(f => f === el || f.contains?.(el))) continue;
+            if (el.closest('.tf-hidden-layer')) continue;
+            let bb; try { bb = el.getBBox(); } catch { continue; }
+            if (bb.width * bb.height > 0.04 * W.width * W.height) continue;
+            shapes.push(el);
+          }
+        }
         mapView.handLayer?.eachLayer(l => { if (l instanceof L.Polygon && l._path && l.options.fillOpacity > 0) shapes.push(l._path); });
         if (mapView.drawnLayer) {
           let list = [];
@@ -119,7 +132,45 @@ const puppeteer = require('puppeteer-core');
       });
     }
     console.log(`MARKERS ${name} ${JSON.stringify(counts)}`);
-    for (const o of offs.slice(0, 80)) console.log(`OFF ${name} ${o.kind} "${o.label}" at ${o.p.x.toFixed(1)},${o.p.z.toFixed(1)} y ${o.y.toFixed(2)} on ${o.key} ${o.floor}${o.edge ? ' (near a floor edge)' : ''}`);
+    console.log(`LAYERS ${name} ${JSON.stringify(await page.evaluate(() => floorsOf(metaFor(app.viewMap)).map(l => ({ name: l.name, h: (l.extents || []).map(e => e.height) }))))}`);
+    // Each spot with nothing under it: is it drawn on another floor of its building? Then it is on the wrong
+    // floor in the app (FIX lines, with how far its height is from that floor's edge).
+    for (const o of offs) {
+      const alt = await page.evaluate(async o => {
+        const meta = metaFor(app.viewMap), ls = floorsOf(meta);
+        const b = mapView.buildings.find(x => x.key === o.key) || mapView.buildings.find(x => x.whole);
+        const cands = b ? [-1, ...b.floors].filter(f => f !== o.f) : [];
+        const out = [];
+        for (const f of cands) {
+          for (const x of mapView.buildings) if (x.key !== (b?.key) && mapView.floorSel.get(x.key) !== -1) setBuildingFloor(x.key, -1);
+          if (b) setBuildingFloor(b.key, f);
+          mapView.map.setView(pos(o.p), Math.min(mapView.map.getMaxZoom(), 5), { animate: false });
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const shapes = [];
+          const geo = el => (el instanceof SVGGeometryElement ? [el] : [...el.querySelectorAll('path,rect,polygon,circle,ellipse')]);
+          for (const e of mapView.svgEls || []) if (e.key === b?.key && e.floor === f && e.el.isConnected && !e.el.classList.contains('tf-hidden-layer')) shapes.push(...geo(e.el));
+          mapView.handLayer?.eachLayer(l => { if (l instanceof L.Polygon && l._path && l.options.fillOpacity > 0) shapes.push(l._path); });
+          if (mapView.drawnLayer) { let list = []; mapView.drawnLayer.eachLayer(l => { if (l instanceof L.Rectangle) list = []; else if (l instanceof L.Polygon && l._path && l.options.pane === 'tf-drawn') list.push(l._path); }); shapes.push(...list); }
+          if (f < 0 && mapView.svgInner && !mapView.drawnLayer) {
+            const W = mapView.svgInner.getBBox();
+            for (const el of mapView.svgInner.querySelectorAll('path,rect,polygon')) { if (el.closest('.tf-hidden-layer')) continue; let bb; try { bb = el.getBBox(); } catch { continue; } if (bb.width * bb.height <= 0.04 * W.width * W.height) shapes.push(el); }
+          }
+          const rect = mapView.map.getContainer().getBoundingClientRect();
+          const c = mapView.map.latLngToContainerPoint(pos(o.p));
+          const sx = c.x + rect.left, sy = c.y + rect.top;
+          const hit = shapes.some(el => { const m = el.getScreenCTM(); if (!m) return false; const q = new DOMPoint(sx, sy).matrixTransform(m.inverse()); try { return el.isPointInFill(q); } catch { return false; } });
+          if (hit) {
+            const hs = (f < 0 ? [] : ls[f].extents || []).flatMap(e => e.height || []).concat((ls[o.f]?.extents || []).flatMap(e => e.height || [])).filter(Number.isFinite);
+            const gap = Math.min(...hs.map(h => Math.abs(o.p.y - h)));
+            out.push({ f, name: f < 0 ? 'ground' : ls[f].name, gap: Math.round(gap * 100) / 100 });
+          }
+        }
+        return out;
+      }, o);
+      if (alt.length) console.log(`FIX ${name} ${o.kind} "${o.label}" ${o.p.x.toFixed(2)} ${o.p.z.toFixed(2)} ${o.y.toFixed(2)} from ${o.floor} to ${alt.map(a => `${a.name}(gap ${a.gap})`).join(',')}`);
+      else console.log(`NOALT ${name} ${o.kind} "${o.label}" ${o.p.x.toFixed(2)} ${o.p.z.toFixed(2)} ${o.y.toFixed(2)} on ${o.floor}`);
+    }
+    for (const o of offs.slice(0, 0)) console.log(`OFF ${name} ${o.kind} "${o.label}" at ${o.p.x.toFixed(1)},${o.p.z.toFixed(1)} y ${o.y.toFixed(2)} on ${o.key} ${o.floor}${o.edge ? ' (near a floor edge)' : ''}`);
     for (const [n, o] of offs.slice(0, shotsLeft).entries()) {
       await page.evaluate(async o => {
         if (o.key !== '') setBuildingFloor(o.key, o.f);
