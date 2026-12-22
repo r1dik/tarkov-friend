@@ -237,6 +237,9 @@ const EXTRACT_FIXES = { factory: { drop: ['gate 2'] }, customs: { move: { 'zb-10
     'zb-1013': 'Bring the ZB-1013 key for its door. Older guides say the Factory key, which stopped working in patch 1.2.' },
   // tarkov.dev spells this switch ZB-013 and its data hangs it on every Customs extract, so it is set here.
   switches: { 'zb-1013': ['ZB-013 Power Switch'] } },
+  // Interchange's saferoom: the mall's power must be on before its panel works, and it takes the #11SR keycard.
+  interchange: { switches: { 'saferoom exfil': ['Mall Main Power Switch'] },
+    note: { 'saferoom exfil': 'Swipe an Object #11SR keycard at its panel.' } },
   // Labs' vent is only open to you with no backpack on.
   'the-lab': { note: { 'ventilation shaft': 'Go with no backpack on, or it stays shut.' } } };
 // A drop is a tarkov.dev outline name, or { name, at: [x, z] } for just the outline of that name near there.
@@ -2275,7 +2278,7 @@ function extractConditions(e) {
   const out = [];
   const cash = { '5449016a4bdc2d6f028b456f': '₽', '5696686a4bdc2da3298b456a': '$', '569668774bdc2da2298b4568': '€' }[e.pay?.id];
   if (e.pay) out.push(cash ? `Pay ${cash}${Number(e.pay.count).toLocaleString('en-US')}` : `Hand over ${e.pay.count > 1 ? e.pay.count + ' × ' : ''}${e.pay.name || e.pay.shortName || 'an item'}`);
-  const sws = [...new Set([...(e.switches || []), ...(EXTRACT_FIXES[app.viewMap]?.switches?.[(e.name || '').toLowerCase()] || [])])];
+  const sws = [...new Set([...(EXTRACT_FIXES[app.viewMap]?.switches?.[(e.name || '').toLowerCase()] || []), ...(e.switches || [])])];
   for (const sw of sws) out.push(`Pull first: ${sw}`);
   const note = EXTRACT_FIXES[app.viewMap]?.note?.[(e.name || '').toLowerCase()];
   if (note) out.push(note);
