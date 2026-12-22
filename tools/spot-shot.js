@@ -33,14 +33,15 @@ const puppeteer = require('puppeteer-core');
       const f = floor === 'ground' ? -1 : ls.findIndex(l => l.name === floor);
       const b = (bname && mapView.buildings.find(x => x.names?.includes(bname))) || mapView.buildings.find(x => !x.whole && inBox({ x: cx, z: cz }, x.box)) || mapView.buildings.find(x => x.whole);
       if (b) setBuildingFloor(b.key, f);
-      mapView.map.fitBounds(L.latLngBounds([cz - half, cx - half], [cz + half, cx + half]), { animate: false });
+      // half 0: the whole map, as it opens.
+      mapView.map.fitBounds(half ? L.latLngBounds([cz - half, cx - half], [cz + half, cx + half]) : toBounds(meta.bounds), { animate: false });
       await new Promise(r => setTimeout(r, 2500));
       const q = `mode=${encodeURIComponent(app.mode)}&map=${encodeURIComponent(app.viewMap)}`;
       const vals = await api(`/api/maps/valuables?${q}&min=1`);
       const here = (vals.spots || []).filter(s => Math.abs(s.position.x - cx) <= half && Math.abs(s.position.z - cz) <= half);
       const by = {};
       for (const s of here) { const r = floorAt(meta, s.position); const k = r.f < 0 ? 'ground' : ls[r.f].name; (by[k] ||= []).push(`${s.items[0]?.shortName}@${s.position.y.toFixed(1)}`); }
-      return { building: b?.key, floorShown: floor, spotsByFloor: by };
+      return { building: b?.key, floorShown: floor, keyLabels: document.querySelectorAll('.lkw .lk').length, keyLabelsHidden: document.querySelectorAll('.lk-hid').length, spotsByFloor: by };
     }, floor, cx, cz, half, bname, (process.env.SPOT_LAYERS || 'layer-valuables,layer-loot,layer-bpdocs').split(','));
     console.log(`SPOTINFO ${name} ${floor} ${JSON.stringify(info)}`);
     const rect = await page.$eval('#map', el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });

@@ -891,7 +891,7 @@ function drawHandFloors() {
     for (const [r, k] of f.flights || []) drawStair(g, r, k, 'tf-hand');
     // Shop names, shown once the shops are big enough on screen to read them.
     if (f.shopNames?.length && !map.getPane('tf-rooms')) { const p = map.createPane('tf-rooms'); p.style.zIndex = 610; p.style.pointerEvents = 'none'; }
-    for (const [name, x, z, turned] of f.shopNames || []) L.marker([z, x], { pane: 'tf-rooms', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="shop-name${turned ? ' turned' : ''}">${esc(name)}</span>`, iconSize: [0, 0] }) }).addTo(g);
+    for (const [name, x, z, turned] of f.shopNames || []) L.marker([z, x], { pane: 'tf-rooms', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="shop-name${turned ? ' turned' : ''}">${esc(name).replace(/\n/g, '<br>')}</span>`, iconSize: [0, 0] }) }).addTo(g);
     // Stairs found in the traced pictures, drawn like every other stair.
     for (const [x, z, k] of f.marks || []) drawStair(g, stairRing(x, z), k, 'tf-hand');
   }
@@ -954,6 +954,25 @@ function sizeRoomLabels() {
   if (!map) return;
   const a = map.latLngToContainerPoint([0, 0]), b = map.latLngToContainerPoint([0, 10]);
   map.getContainer().classList.toggle('tf-rooms-small', Math.hypot(a.x - b.x, a.y - b.y) / 10 < 6);
+}
+// Key labels give way (Bryan, Dec 22: on Labs' whole-level view they covered Security office, Infirmary and each
+// other): a key's name that would sit over a room, shop, place or extract name, or over another key's name, is
+// hidden and its door mark stays; zoom in, or point at the mark, to read it. Quest keys keep their names first.
+function declutterKeyLabels() {
+  const map = mapView.map;
+  if (!map) return;
+  const box = map.getContainer().getBoundingClientRect();
+  const seen = el => { const r = el.getBoundingClientRect(); return r.width && r.height && getComputedStyle(el).display !== 'none' && r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom ? r : null; };
+  const hits = (a, b) => a.left < b.right + 2 && b.left < a.right + 2 && a.top < b.bottom + 2 && b.top < a.bottom + 2;
+  const keys = [...map.getContainer().querySelectorAll('.lkw .lk')];
+  keys.forEach(el => el.classList.remove('lk-hid'));
+  const taken = [...map.getContainer().querySelectorAll('.room-name, .shop-name, .store-name, .ex')].map(seen).filter(Boolean);
+  keys.sort((a, b) => b.classList.contains('quest') - a.classList.contains('quest'));
+  for (const el of keys) {
+    const r = seen(el);
+    if (!r) continue;
+    if (taken.some(t => hits(r, t))) el.classList.add('lk-hid'); else taken.push(r);
+  }
 }
 // Ramps and escalators in tarkov.dev's drawings are faint fades; paint them the stair yellow, keeping
 // a lighter end that shows which way they go.
@@ -1344,7 +1363,8 @@ async function showMap(normalizedName, force = false) {
   map.fitBounds(bounds);
   const c = bounds.getCenter(), sw = bounds.getSouthWest(), ne = bounds.getNorthEast();
   map.setMaxBounds(L.latLngBounds([c.lat + (sw.lat - c.lat) * 1.5, c.lng + (sw.lng - c.lng) * 1.5], [c.lat + (ne.lat - c.lat) * 1.5, c.lng + (ne.lng - c.lng) * 1.5]));
-  map.on('zoomend viewreset', () => { clipFloorTiles(); placeFloorPickers(); sizeRoomLabels(); });
+  map.on('zoomend viewreset', () => { clipFloorTiles(); placeFloorPickers(); sizeRoomLabels(); requestAnimationFrame(declutterKeyLabels); });
+  map.on('moveend', () => requestAnimationFrame(declutterKeyLabels));
 
   if (style === 'tile' || (!meta.svgPath && !mapView.drawnOnly)) L.tileLayer(meta.tilePath, { tileSize: meta.tileSize || 256, bounds, maxNativeZoom: meta.maxZoom, maxZoom }).addTo(map);
   // The drawing: shown in the drawing style. In the picture style it is measured invisibly, then
@@ -1664,6 +1684,7 @@ function drawMapExtras(map, apiMap, tasks) {
       place(g, l.position, icon, `<h4>${esc(LOCK_KIND[l.type] || 'Locked')}</h4><p>${l.keyName ? `Key: ${esc(l.keyName)}` : "Key isn't known."}</p>${roomNear(l.position) ? `<p>Opens a door at ${esc(roomNear(l.position))}.</p>` : ''}${l.needsPower ? '<p class="muted">Needs the power on.</p>' : ''}${quests ? `<p>Your quests need it: ${[...quests].map(esc).join(', ')}</p>` : ''}`, { zIndexOffset: quests ? 300 : 0 });
     }
     g.addTo(map); mapView.layers.doors = g;
+    requestAnimationFrame(() => requestAnimationFrame(declutterKeyLabels));
   }
   if ($('#layer-switches').checked && apiMap.switches?.length) {
     const g = L.layerGroup();
