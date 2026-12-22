@@ -1687,7 +1687,10 @@ const bpDocsCache = new Map();
 function fillBpDocTypes(types) {
   const sel = $('#bpdocs-type');
   const want = localStorage.getItem('tf-bpdocs-type') || sel.value || 'all';
-  sel.innerHTML = '<option value="all">All document types</option>' + types.map(t => `<option value="${esc(t.id)}">${esc(t.name)}${t.here ? '' : ' (none here)'}</option>`).join('');
+  // Grouped by battle pass season (Season 1 now; a later season's documents get their own group).
+  const groups = [...new Set(types.map(t => t.seasonName || 'Documents'))];
+  const opt = t => `<option value="${esc(t.id)}">${esc(t.name)}${t.here ? '' : ' (none here)'}</option>`;
+  sel.innerHTML = '<option value="all">All document types</option>' + groups.map(gn => `<optgroup label="${esc(gn)}">${types.filter(t => (t.seasonName || 'Documents') === gn).map(opt).join('')}</optgroup>`).join('');
   sel.value = [...sel.options].some(o => o.value === want) ? want : 'all';
 }
 function drawBpDocs(map) {

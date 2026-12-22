@@ -11,7 +11,9 @@ test('battle pass documents: types by id or name, spots per map', () => {
     { id: 'x3', name: 'Medical documents', shortName: 'Medical' },
   ];
   const types = docTypes(items);
+  // Season 1's listed documents first; a known name with an id no season lists is a newer season's.
   assert.deepStrictEqual(types.map(t => t.name), ['Financial documents', 'Medical documents', 'Test documentation']);
+  assert.deepStrictEqual(types.map(t => t.seasonName), ['Season 1', 'Newer season (not sorted yet)', 'Newer season (not sorted yet)']);
   const map = { looseLoot: [
     { position: { x: 1, y: 0, z: 2 }, items: ['6a31807f17005505b70d5827', 'bolts'] },
     { position: { x: 3, y: 0, z: 4 }, items: ['x1', 'x1', '6a31807f17005505b70d5827'] },

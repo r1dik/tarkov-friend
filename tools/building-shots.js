@@ -17,6 +17,18 @@ const puppeteer = require('puppeteer-core');
     if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
     await page.waitForFunction(() => mapView.svgInner || !metaFor(app.viewMap).svgPath, { timeout: 20000 }).catch(() => {});
     await new Promise(r => setTimeout(r, 2500));
+    if (process.env.SHOT_OVERVIEW) {
+      // The whole map in four quarters, big enough to judge the drawing.
+      const b = await page.evaluate(() => { const bb = toBounds(metaFor(app.viewMap).bounds); return [bb.getSouth(), bb.getWest(), bb.getNorth(), bb.getEast()]; });
+      const [s0, w0, n0, e0] = b, hz = (n0 - s0) / 2, hx = (e0 - w0) / 2;
+      for (const [i, [s1, w1]] of [[s0 + hz, w0], [s0 + hz, w0 + hx], [s0, w0], [s0, w0 + hx]].entries()) {
+        await page.evaluate((a, c, d, e) => mapView.map.fitBounds(L.latLngBounds([a, c], [d, e]), { animate: false }), s1, w1, s1 + hz, w1 + hx);
+        await new Promise(r => setTimeout(r, 1800));
+        const rect = await page.$eval('#map', el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+        console.log(`SHOT ${name} overview_q${i} null ${await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: rect })}`);
+      }
+      continue;
+    }
     const each = !!process.env.SHOT_FLOORS;  // also a shot of every floor of every picker, the whole-map one too
     const blds = await page.evaluate(each => mapView.buildings.filter(b => each || !b.whole).map(b => ({ key: b.key, whole: !!b.whole, box: b.box, floors: b.order?.map(i => i) })), each);
     console.log(`${name}: ${blds.length} pickers: ${blds.map(b => b.key).join(' | ')}`);
