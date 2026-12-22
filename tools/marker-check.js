@@ -1,0 +1,120 @@
+'use strict';
+// Checks every loot marker the map shows (safes, caches and jackets; valuable loose loot; battle pass
+// documents) against the Drawing style: the floor each one is put on by its height, and whether that floor's
+// drawing is under it. Ground-level markers outside any drawn building floor are only counted.
+// Prints "MARKERS <map> {json}" per map, "OFF <map> ..." per marker with nothing drawn under it, and
+// "OFFSHOT <map> <n> <jpeg base64>" pictures of the first few, with the marker ringed.
+// Usage: MARKER_MAPS=the-lab,reserve node tools/marker-check.js http://localhost:7399 /path/to/chrome
+const puppeteer = require('puppeteer-core');
+
+(async () => {
+  const [base, chrome] = process.argv.slice(2);
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] });
+  const page = await browser.newPage();
+  page.on('pageerror', e => console.log('page error: ' + e.message));
+  await page.setViewport({ width: 1400, height: 1000 });
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof app !== 'undefined' && app.maps.length, { timeout: 60000 });
+  const all = await page.evaluate(() => [...document.querySelectorAll('#map-select option')].map(o => o.value));
+  const maps = process.env.MARKER_MAPS ? process.env.MARKER_MAPS.split(',') : all;
+  const shotsLeft = Number(process.env.MARKER_SHOTS || 4);
+  for (const name of maps) {
+    await page.select('#map-select', name);
+    await new Promise(r => setTimeout(r, 1500));
+    if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
+    await page.waitForFunction(() => (mapView.svgInner || !metaFor(app.viewMap).svgPath || mapView.drawnOnly) && mapView.buildings, { timeout: 30000 }).catch(() => {});
+    await new Promise(r => setTimeout(r, 2500));
+    // Every marker, with the building and floor its height puts it on.
+    const groups = await page.evaluate(async name => {
+      const meta = metaFor(app.viewMap), ls = floorsOf(meta);
+      const m = app.maps.find(x => x.normalizedName === name) || {};
+      const q = `mode=${encodeURIComponent(app.mode)}&map=${encodeURIComponent(name)}`;
+      const [docs, vals] = await Promise.all([api(`/api/maps/bpdocs?${q}`).catch(() => ({ spots: [] })), api(`/api/maps/valuables?${q}&min=1`).catch(() => ({ spots: [] }))]);
+      const names = new Map((docs.types || []).map(t => [t.id, t.shortName]));
+      const pts = [
+        ...(m.loot || []).map(c => ({ kind: 'container', label: c.name, p: c.position })),
+        ...(vals.spots || []).map(s => ({ kind: 'loose', label: s.items[0]?.shortName || 'loot', p: s.position })),
+        ...(docs.spots || []).map(s => ({ kind: 'doc', label: s.ids.map(id => names.get(id) || id).join('/'), p: s.position })),
+      ].filter(x => x.p && Number.isFinite(x.p.x));
+      const D = mapView.drawnOnly && window.DRAWN_MAPS?.[name];
+      const out = new Map();
+      for (const x of pts) {
+        const { b, f } = floorAt(meta, x.p);
+        // Floor boundaries: a marker within 0.3 m of one could belong to either floor.
+        const edge = ls.some(l => (l.extents || []).some(e => (e.height || []).some(h => Number.isFinite(h) && Math.abs(x.p.y - h) < 0.3) && inArea(x.p, e)));
+        const drawnHere = !!D || f >= 0 || (b && !!handFloorOf(b, -1));
+        const key = drawnHere && b ? `${b.key}|${f}` : 'ground';
+        if (!out.has(key)) out.set(key, { key: b && drawnHere ? b.key : null, f, floor: f < 0 ? 'ground' : ls[f]?.name, pts: [] });
+        out.get(key).pts.push({ ...x, edge, y: x.p.y });
+      }
+      return [...out.values()];
+    }, name);
+    const counts = {};
+    const bump = (kind, k) => { (counts[kind] ||= { total: 0, onFloor: 0, near: 0, off: 0, pictureOnly: 0, groundOnly: 0, nearFloorEdge: 0 })[k]++; };
+    const offs = [];
+    for (const g of groups) {
+      if (g.key == null) { for (const x of g.pts) { bump(x.kind, 'total'); bump(x.kind, 'groundOnly'); if (x.edge) bump(x.kind, 'nearFloorEdge'); } continue; }
+      const res = await page.evaluate(async g => {
+        const meta = metaFor(app.viewMap);
+        // Only this building on this floor; the others on their ground level.
+        for (const b of mapView.buildings) if (b.key !== g.key && !b.whole && mapView.floorSel.get(b.key) !== -1) setBuildingFloor(b.key, -1);
+        setBuildingFloor(g.key, g.f);
+        const map = mapView.map;
+        const lls = g.pts.map(x => pos(x.p));
+        const bld = mapView.buildings.find(b => b.key === g.key);
+        const bounds = L.latLngBounds(lls);
+        if (bld && !bld.whole) bounds.extend(L.latLngBounds([bld.box.z0, bld.box.x0], [bld.box.z1, bld.box.x1]));
+        map.fitBounds(bounds.pad(0.1), { animate: false, maxZoom: map.getMaxZoom() });
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        // What is drawn for this floor: tarkov.dev's shapes of this building and floor, the app's own floor
+        // shapes (traced and hand-drawn), and on a drawn map the floor on top (after the dark veil).
+        const shapes = [];
+        const geo = el => (el instanceof SVGGeometryElement ? [el] : [...el.querySelectorAll('path,rect,polygon,circle,ellipse')]);
+        for (const e of mapView.svgEls || []) if (e.key === g.key && e.floor === g.f && e.el.isConnected && !e.el.classList.contains('tf-hidden-layer')) shapes.push(...geo(e.el));
+        if (!mapView.svgEls && mapView.svgInner) {
+          const l = floorsOf(meta)[g.f];
+          for (const el of mapView.svgInner.querySelectorAll(':scope > g, :scope > g > g')) if (l?.svgLayer && el.id === l.svgLayer && !el.classList.contains('tf-hidden-layer')) shapes.push(...geo(el));
+        }
+        mapView.handLayer?.eachLayer(l => { if (l instanceof L.Polygon && l._path && l.options.fillOpacity > 0) shapes.push(l._path); });
+        if (mapView.drawnLayer) {
+          let list = [];
+          mapView.drawnLayer.eachLayer(l => { if (l instanceof L.Rectangle) list = []; else if (l instanceof L.Polygon && l._path && l.options.pane === 'tf-drawn') list.push(l._path); });
+          shapes.push(...list);
+        }
+        if (!shapes.length) return { none: true };
+        const rect = map.getContainer().getBoundingClientRect();
+        const px = ll => { const c = map.latLngToContainerPoint(ll); return [c.x + rect.left, c.y + rect.top]; };
+        const mPx = px(L.latLng(1, 1))[0] - px(L.latLng(1, 0))[0];
+        const hit = (sx, sy) => shapes.some(el => { const m = el.getScreenCTM(); if (!m) return false; const p = new DOMPoint(sx, sy).matrixTransform(m.inverse()); try { return el.isPointInFill(p) || el.isPointInStroke(p); } catch { return false; } });
+        const ring = r => Array.from({ length: 12 }, (_, i) => [Math.cos(i * Math.PI / 6) * r * mPx, Math.sin(i * Math.PI / 6) * r * mPx]);
+        return { mPx, res: g.pts.map(x => {
+          const [sx, sy] = px(pos(x.p));
+          if (hit(sx, sy) || ring(0.6).some(([dx, dy]) => hit(sx + dx, sy + dy))) return 'onFloor';
+          if (ring(2).some(([dx, dy]) => hit(sx + dx, sy + dy))) return 'near';
+          return 'off';
+        }) };
+      }, g);
+      g.pts.forEach((x, i) => {
+        bump(x.kind, 'total');
+        if (x.edge) bump(x.kind, 'nearFloorEdge');
+        if (res.none) { bump(x.kind, 'pictureOnly'); return; }
+        bump(x.kind, res.res[i]);
+        if (res.res[i] === 'off') offs.push({ ...x, key: g.key, f: g.f, floor: g.floor });
+      });
+    }
+    console.log(`MARKERS ${name} ${JSON.stringify(counts)}`);
+    for (const o of offs.slice(0, 80)) console.log(`OFF ${name} ${o.kind} "${o.label}" at ${o.p.x.toFixed(1)},${o.p.z.toFixed(1)} y ${o.y.toFixed(2)} on ${o.key} ${o.floor}${o.edge ? ' (near a floor edge)' : ''}`);
+    for (const [n, o] of offs.slice(0, shotsLeft).entries()) {
+      await page.evaluate(async o => {
+        setBuildingFloor(o.key, o.f);
+        mapView.map.setView(pos(o.p), Math.min(mapView.map.getMaxZoom(), 4), { animate: false });
+        mapView.ring?.remove();
+        mapView.ring = L.circleMarker(pos(o.p), { radius: 14, color: '#ff00ff', weight: 3, fill: false }).addTo(mapView.map);
+        await new Promise(r => setTimeout(r, 600));
+      }, o);
+      const rect = await page.$eval('#map', el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+      console.log(`OFFSHOT ${name} ${n} ${await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 50, clip: rect })}`);
+    }
+  }
+  await browser.close();
+})().catch(e => { console.error(e); process.exit(1); });

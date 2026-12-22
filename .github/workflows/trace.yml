@@ -8,7 +8,7 @@ on:
         description: Picture-only maps (comma list)
         default: ''
       capture:
-        description: Save floor pictures instead of tracing (yes/no), shots for building screenshots, floorshots for every floor of every picker, or svg to save tarkov.dev's drawings (maps = svg file names)
+        description: Save floor pictures instead of tracing (yes/no), shots for building screenshots, floorshots for every floor of every picker, svg to save tarkov.dev's drawings (maps = svg file names), or markers to check loot markers against the drawn floors
         default: 'no'
       boxes:
         description: Capture boxes per map (JSON), optional
@@ -31,6 +31,8 @@ jobs:
             mkdir -p captures && for m in ${{ inputs.maps }}; do curl -sfL "https://assets.tarkov.dev/maps/svg/$m.svg" -o "captures/$m.svg"; python3 -c "import sys,gzip,base64,time,os; os.set_blocking(1,True); d=base64.b64encode(gzip.compress(open(sys.argv[1],'rb').read(),9)).decode(); [ (sys.stdout.write('SVG '+sys.argv[2]+' '+d[i:i+20000]+chr(10)), sys.stdout.flush(), time.sleep(0.02)) for i in range(0,len(d),20000)]" "captures/$m.svg" "$m"; done; ls -la captures
           elif [ "${{ inputs.capture }}" = shots ] || [ "${{ inputs.capture }}" = floorshots ]; then
             SHOT_FLOORS="${{ inputs.capture == 'floorshots' && '1' || '' }}" SHOT_MAPS="${{ inputs.maps }}" node tools/building-shots.js http://localhost:7399 "$(which google-chrome || which chromium)"
+          elif [ "${{ inputs.capture }}" = markers ]; then
+            MARKER_MAPS="${{ inputs.maps }}" node tools/marker-check.js http://localhost:7399 "$(which google-chrome || which chromium)"
           elif [ "${{ inputs.capture }}" = yes ]; then
             CAPTURE_BOXES='${{ inputs.boxes }}' CAPTURE_LOG=1 TRACE_MAPS="${{ inputs.maps }}" node tools/capture-floors.js http://localhost:7399 "$(which google-chrome || which chromium)" captures
           else
