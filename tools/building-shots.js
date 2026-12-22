@@ -18,6 +18,7 @@ const puppeteer = require('puppeteer-core');
     await page.waitForFunction(() => mapView.svgInner || !metaFor(app.viewMap).svgPath, { timeout: 20000 }).catch(() => {});
     await new Promise(r => setTimeout(r, 2500));
     if (process.env.SHOT_OVERVIEW) {
+      console.log(`TILES ${name} ${JSON.stringify(await page.evaluate(async () => { const m = metaFor(app.viewMap); const out = {}; for (const l of [{ name: 'ground', tilePath: m.tilePath }, ...floorsOf(m)].slice(0, 4)) { if (!l.tilePath) continue; for (const z of [0, 1, 2, 3]) { try { const r = await fetch(l.tilePath.replace('{z}', z).replace('{x}', 0).replace('{y}', 0)); out[`${l.name} z${z}`] = r.status; } catch (e) { out[`${l.name} z${z}`] = String(e.message).slice(0, 40); } } } return { maxZoom: m.maxZoom, minZoom: m.minZoom, tileSize: m.tileSize, out }; }))}`);
       console.log(`META ${name} ${JSON.stringify(await page.evaluate(() => { const m = metaFor(app.viewMap); return { svg: m.svgPath || null, tile: m.tilePath || null, bounds: m.bounds, layers: floorsOf(m).map(l => ({ name: l.name, svg: l.svgLayer || null, tile: l.tilePath || null, h: (l.extents || []).map(e => e.height) })) }; }))}`);
       // The whole map in four quarters, big enough to judge the drawing.
       const b = await page.evaluate(() => { const bb = toBounds(metaFor(app.viewMap).bounds); return [bb.getSouth(), bb.getWest(), bb.getNorth(), bb.getEast()]; });
