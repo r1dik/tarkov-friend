@@ -89,7 +89,7 @@ const puppeteer = require('puppeteer-core');
             if (mine) continue;
             if (el.closest('.tf-hidden-layer')) continue;
             let bb; try { bb = el.getBBox(); } catch { continue; }
-            if (bb.width * bb.height > 0.04 * W.width * W.height) continue;
+            if (bb.width * bb.height > 0.15 * W.width * W.height) continue;
             shapes.push(el);
           }
         }
@@ -155,7 +155,7 @@ const puppeteer = require('puppeteer-core');
           if (mapView.drawnLayer) { let list = []; mapView.drawnLayer.eachLayer(l => { if (l instanceof L.Rectangle) list = []; else if (l instanceof L.Polygon && l._path && l.options.pane === 'tf-drawn') list.push(l._path); }); shapes.push(...list); }
           if (f < 0 && mapView.svgInner && !mapView.drawnLayer) {
             const W = mapView.svgInner.getBBox();
-            for (const el of mapView.svgInner.querySelectorAll('path,rect,polygon')) { if (el.closest('.tf-hidden-layer')) continue; let bb; try { bb = el.getBBox(); } catch { continue; } if (bb.width * bb.height <= 0.04 * W.width * W.height) shapes.push(el); }
+            for (const el of mapView.svgInner.querySelectorAll('path,rect,polygon')) { if (el.closest('.tf-hidden-layer')) continue; let bb; try { bb = el.getBBox(); } catch { continue; } if (bb.width * bb.height <= 0.15 * W.width * W.height) shapes.push(el); }
           }
           const rect = mapView.map.getContainer().getBoundingClientRect();
           const c = mapView.map.latLngToContainerPoint(pos(o.p));
@@ -167,9 +167,11 @@ const puppeteer = require('puppeteer-core');
             out.push({ f, name: f < 0 ? 'ground' : ls[f].name, gap: Math.round(gap * 100) / 100 });
           }
         }
-        return out;
+        // The height range of the spot's own floor where it stands, and of each floor it is drawn on.
+        const range = f => { if (f < 0) return null; const e = (ls[f].extents || []).find(e => inArea(o.p, e) && e.height); return e ? e.height : null; };
+        return { own: range(o.f), alts: out.map(a => ({ ...a, range: range(a.f) })) };
       }, o);
-      if (alt.length) console.log(`FIX ${name} ${o.kind} "${o.label}" ${o.p.x.toFixed(2)} ${o.p.z.toFixed(2)} ${o.y.toFixed(2)} from ${o.floor} to ${alt.map(a => `${a.name}(gap ${a.gap})`).join(',')}`);
+      if (alt.alts.length) console.log(`FIX ${name} ${o.kind} "${o.label}" ${o.p.x.toFixed(2)} ${o.p.z.toFixed(2)} ${o.y.toFixed(2)} from ${o.floor} ${JSON.stringify(alt.own)} to ${JSON.stringify(alt.alts.map(a => [a.name, a.range]))}`);
       else console.log(`NOALT ${name} ${o.kind} "${o.label}" ${o.p.x.toFixed(2)} ${o.p.z.toFixed(2)} ${o.y.toFixed(2)} on ${o.floor}`);
     }
     for (const o of offs.slice(0, 0)) console.log(`OFF ${name} ${o.kind} "${o.label}" at ${o.p.x.toFixed(1)},${o.p.z.toFixed(1)} y ${o.y.toFixed(2)} on ${o.key} ${o.floor}${o.edge ? ' (near a floor edge)' : ''}`);
