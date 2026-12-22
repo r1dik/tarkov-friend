@@ -52,6 +52,7 @@ const puppeteer = require('puppeteer-core');
     const counts = {};
     const bump = (kind, k) => { (counts[kind] ||= { total: 0, onFloor: 0, near: 0, off: 0, pictureOnly: 0, groundOnly: 0, nearFloorEdge: 0 })[k]++; };
     const offs = [];
+    let groupShots = 0;
     for (const g of groups) {
       if (g.key == null) { for (const x of g.pts) { bump(x.kind, 'total'); bump(x.kind, 'groundOnly'); if (x.edge) bump(x.kind, 'nearFloorEdge'); } continue; }
       const res = await page.evaluate(async g => {
@@ -94,6 +95,19 @@ const puppeteer = require('puppeteer-core');
           return 'off';
         }) };
       }, g);
+      // A picture of each building floor that has markers off its drawing: green on the floor, red off it.
+      if (!res.none && res.res.includes('off') && groupShots < Number(process.env.MARKER_GROUP_SHOTS || 12)) {
+        groupShots++;
+        await page.evaluate((g, r) => {
+          mapView.dots?.remove();
+          mapView.dots = L.layerGroup(g.pts.map((x, i) => L.circleMarker(pos(x.p), { radius: 4, color: r[i] === 'off' ? '#ff2020' : r[i] === 'near' ? '#ffb000' : '#20ff40', weight: 2, fillOpacity: 0.6 }))).addTo(mapView.map);
+          document.querySelectorAll('.leaflet-marker-pane').forEach(e => { e.style.visibility = 'hidden'; });
+        }, g, res.res);
+        await new Promise(r => setTimeout(r, 700));
+        const rect = await page.$eval('#map', el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+        console.log(`GROUPSHOT ${name} ${String(g.key).replace(/\s+/g, '_')}_${String(g.floor).replace(/\s+/g, '_')} ${await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: rect })}`);
+        await page.evaluate(() => { mapView.dots?.remove(); mapView.dots = null; document.querySelectorAll('.leaflet-marker-pane').forEach(e => { e.style.visibility = ''; }); });
+      }
       g.pts.forEach((x, i) => {
         bump(x.kind, 'total');
         if (x.edge) bump(x.kind, 'nearFloorEdge');
