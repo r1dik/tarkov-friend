@@ -21,5 +21,8 @@ const { TarkovDev } = require('../lib/tarkovdev');
         console.log(`  SWITCH ${JSON.stringify(ex).slice(0, 600)}`);
       }
     }
+    // What the app shows for each extract after its own fixes.
+    const { data: maps } = await td.getMaps(mode);
+    for (const m of maps) for (const e of m.extracts || []) if (e.switches || e.pay) console.log(`SHOWN ${mode} ${m.normalizedName} ${JSON.stringify(e.name)} ${e.faction} switches=${JSON.stringify(e.switches || [])} pay=${e.pay ? `${e.pay.count} ${e.pay.name || e.pay.id}` : '-'}`);
   }
 })().catch(e => { console.error(e); process.exit(1); });
