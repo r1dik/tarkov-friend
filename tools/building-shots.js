@@ -18,6 +18,7 @@ const puppeteer = require('puppeteer-core');
     await page.waitForFunction(() => mapView.svgInner || !metaFor(app.viewMap).svgPath, { timeout: 20000 }).catch(() => {});
     await new Promise(r => setTimeout(r, 2500));
     if (process.env.SHOT_OVERVIEW) {
+      console.log(`META ${name} ${JSON.stringify(await page.evaluate(() => { const m = metaFor(app.viewMap); return { svg: m.svgPath || null, tile: m.tilePath || null, bounds: m.bounds, layers: floorsOf(m).map(l => ({ name: l.name, svg: l.svgLayer || null, tile: l.tilePath || null, h: (l.extents || []).map(e => e.height) })) }; }))}`);
       // The whole map in four quarters, big enough to judge the drawing.
       const b = await page.evaluate(() => { const bb = toBounds(metaFor(app.viewMap).bounds); return [bb.getSouth(), bb.getWest(), bb.getNorth(), bb.getEast()]; });
       const [s0, w0, n0, e0] = b, hz = (n0 - s0) / 2, hx = (e0 - w0) / 2;

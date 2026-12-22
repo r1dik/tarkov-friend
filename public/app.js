@@ -417,7 +417,15 @@ function buildingAt(p) {
 }
 function floorAt(meta, p) {
   const b = buildingAt(p);
-  return b ? { b, f: floorOf(meta, p, b.floors) } : { b: null, f: -1 };
+  if (!b) return { b: null, f: -1 };
+  // A loot spot right at the line between two floors, listed in marker-floors.js, goes on the floor its
+  // drawing shows it on (Bryan, Dec 22: every spot in the right place).
+  const fix = p && (window.MARKER_FLOORS?.[app.viewMap] || []).find(([x, z, y]) => Math.abs(x - p.x) < 0.05 && Math.abs(z - p.z) < 0.05 && Math.abs(y - p.y) < 0.05);
+  if (fix) {
+    const i = fix[3] === 'ground' ? -1 : floorsOf(meta).findIndex(l => l.name === fix[3]);
+    if (i === -1 || b.floors.includes(i)) return { b, f: i };
+  }
+  return { b, f: floorOf(meta, p, b.floors) };
 }
 function offFloor(meta, p) {
   const { b, f } = floorAt(meta, p);
