@@ -71,6 +71,9 @@ function describeLogImport(r) {
   if (said.length) notes.push(`The game named its mode ${said.join(', ')}.`);
   const cl = r.oldSeasonCleared;
   if (cl) notes.push(`${cl.removed ? `On ${new Date(cl.at).toLocaleDateString()} I took ${cl.removed} quest${cl.removed === 1 ? '' : 's'} that old season logs had set off your PvP season character. ` : ''}Logs from before ${new Date(cl.since).toLocaleDateString()} are ignored for your PvP season character.`);
+  const heldNames = Object.entries(r.held?.unknownNames || {});
+  if (heldNames.length) notes.push(`I held ${heldNames.map(([raw, n]) => `${n} update${n === 1 ? '' : 's'} from sessions in "${raw}" mode`).join(', ')}, a mode name I don't know yet, so none went on a character.`);
+  if (r.held?.unnamed) notes.push(`I held ${r.held.unnamed} update${r.held.unnamed === 1 ? '' : 's'} from sessions that didn't say their game mode, because a PvP season is running and they could belong to it. Switch to the character they belong to and read the logs again to bring them in.`);
   if (r.unknownMode) notes.push(`${r.unknownMode} came from sessions that didn't say their game mode, so they went to your ${MODE_LABEL[r.shownMode] || r.shownMode} character.`);
   if (!r.events && r.chats) notes.push(`The logs hold ${r.chats} game chat message${r.chats === 1 ? '' : 's'}, but none read as a quest update${r.unreadable ? ` (${r.unreadable} I couldn't read)` : ''}. The game may write quests differently now.`);
   if (!r.events && !r.chats) notes.push('The logs hold no game chat messages at all, so quest updates may not be written to this folder.');

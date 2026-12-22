@@ -62,7 +62,14 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   const effectiveMode = () => state.modeOverride
     || ((settings.get('followGameMode') && state.detectedMode) ? state.detectedMode : settings.get('gameMode'));
   // Quest changes from the game's log belong to the mode that session runs in, whatever is on screen.
-  const logMode = () => state.detectedMode || effectiveMode();
+  // Null when it can't be told: the game named a mode the app doesn't know, or the session hasn't said
+  // its mode while a PvP season is running and the screen shows another character. Those are held.
+  const logMode = () => {
+    if (state.heldModeRaw) return null;
+    if (state.detectedMode) return state.detectedMode;
+    const shown = effectiveMode();
+    return state.seasonRunning && shown !== 'pvp-season' ? null : shown;
+  };
 
   function broadcast(type, data) {
     const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -124,6 +131,11 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         case 'sessionMode':
           state.logActivity.mode = ev.mode || `unknown (${ev.raw})`;
           state.logActivity.modeRaw = ev.raw;
+          // A mode name the app doesn't know: hold quest updates rather than put them on the last mode.
+          if (!ev.mode) {
+            if (state.heldModeRaw !== ev.raw && !ev.replay) note(`The game says it's in "${ev.raw}" mode, which I don't know yet, so I'm holding its quest updates instead of putting them on a character.`, 'warn');
+            state.heldModeRaw = ev.raw;
+          } else state.heldModeRaw = null;
           if (ev.mode && ev.mode !== state.detectedMode) {
             const before = effectiveMode();
             state.detectedMode = ev.mode;
@@ -158,6 +170,8 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           const status = { started: 'active', finished: 'done', failed: 'failed' }[ev.status];
           const mode = logMode();
           state.logActivity.quests++;
+          if (!mode) { state.logActivity.held = (state.logActivity.held || 0) + 1; break; }
+          if (mode === 'pvp-season') await startNewSeasonIfDue().catch(() => null);
           if (!task) {
             state.logActivity.unknown++;
             const ids = state.logActivity.unknownIds || (state.logActivity.unknownIds = []);
@@ -197,8 +211,30 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   // Dec 18 2026: the PvP season had ended and Bryan asked to clear what its old logs put on the
   // season character. Done once per install: quests that only the logs set come off, and logs
   // from before now are ignored there, unless a season that began after that date is running.
+  function toMsEarly(v) { return typeof v === 'number' ? v : Date.parse(v || '') || 0; }
   const SEASON_CLEAR_AFTER = Date.parse('2026-12-18T00:00:00Z');
-  const toMs = v => typeof v === 'number' ? v : Date.parse(v || '') || 0;
+  // Is a PvP season running now, by tarkov.dev's season dates? Unknown counts as no.
+  async function seasonRunning() {
+    const s = (await td.getSeason().catch(() => null))?.data;
+    const start = toMsEarly(s?.start), end = toMsEarly(s?.end);
+    return !!start && start <= Date.now() && (!end || end > Date.now());
+  }
+  // A new PvP season is a new character: the last season's progress and level are kept in a file of
+  // their own and the season character starts empty. Never touches regular PvP or PvE.
+  async function startNewSeasonIfDue() {
+    const s = (await td.getSeason().catch(() => null))?.data;
+    state.seasonRunning = await seasonRunning();
+    if (!s) return null;
+    const r = progress.startSeasonIfNew('pvp-season', s, { profile: settings.profile('pvp-season') });
+    if (r.started) {
+      settings.update({ profiles: { 'pvp-season': { ...PROFILE_DEFAULTS } } });
+      broadcast('progress', { mode: 'pvp-season', tasks: {} });
+      broadcast('hideout', { mode: 'pvp-season', built: {} });
+      note(`A new PvP season has started, so your PvP season character starts fresh${r.archived ? '. Last season\'s progress is kept' : ''}.`, 'good');
+    }
+    return r;
+  }
+  const toMs = toMsEarly;
   function clearOldSeason() {
     if (progress.logsFrom('pvp-season')) return Promise.resolve();
     return (clearOldSeason.running ||= (async () => {
@@ -237,15 +273,22 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   }
 
   async function importLogHistory({ remap = {} } = {}) {
+    await startNewSeasonIfDue();
     await clearOldSeason();
     const folder = state.logs.folder || await findLogsFolder(settings.get('logsPath'));
     if (!folder) return { found: false };
     const { folders, events, chats, unreadable, rawModes } = scanLogHistory(folder);
     const byMode = new Map();
     let unknownMode = 0;
-    // A game session whose log never says its mode goes to the character on screen.
+    // A game session whose log never says its mode goes to the character on screen, except while a
+    // PvP season is running and the screen shows regular PvP or PvE: then it can't be told apart
+    // from a season session, so it's held. A mode name the app doesn't know is always held.
     const shown = effectiveMode();
+    const running = await seasonRunning();
+    const held = { unnamed: 0, unknownNames: {} };
     for (const ev of events) {
+      if (!ev.mode && ev.unknownRaw) { held.unknownNames[ev.unknownRaw] = (held.unknownNames[ev.unknownRaw] || 0) + 1; continue; }
+      if (!ev.mode && running && shown !== 'pvp-season' && !remap[shown]) { held.unnamed++; continue; }
       if (!ev.mode) unknownMode++;
       const m = remap[ev.mode || shown] || ev.mode || shown;
       if (!byMode.has(m)) byMode.set(m, []);
@@ -302,7 +345,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       modes[mode] = { events: evs.length, changed: changes.length + earlier.filter(e => !changes.some(c => c.taskId === e.taskId)).length, active: count('active'), done: count('done'), failed: count('failed'), skippedOld: skipped, unmatched, unknownIds: unknownIds.size, knownElsewhere, already: final.size - changes.length, seasonOver, earlier: earlier.length };
       if (changes.length || earlier.length) broadcast('progress', { mode, tasks: progress.get(mode) });
     }
-    return { found: true, folder, folders, events: events.length, chats, unreadable, unknownMode, shownMode: shown, modes, rawModes, oldSeasonCleared: progress.load('pvp-season').clearedFromLogs || null };
+    return { found: true, folder, folders, events: events.length, chats, unreadable, unknownMode, held, seasonRunning: running, shownMode: shown, modes, rawModes, oldSeasonCleared: progress.load('pvp-season').clearedFromLogs || null };
   }
 
   function screenshotsFolder() { return settings.get('screenshotsPath') || defaultScreenshotsFolder(); }
@@ -355,7 +398,13 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     });
     shotWatcher.start();
   }
-  if (startWatchers) { startTracking(); clearOldSeason(); }
+  if (startWatchers) {
+    startTracking();
+    startNewSeasonIfDue().catch(() => {}).then(() => clearOldSeason());
+    // The app may be left running across the start of a season.
+    const seasonTimer = setInterval(() => startNewSeasonIfDue().catch(() => {}), 60 * 60 * 1000);
+    seasonTimer.unref?.();
+  }
 
   // --- the app's own screenshots for reading the quest list ---------------
   capturer.on('captured', item => broadcast('capture', item));
@@ -495,7 +544,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         taskLists[modeLabel(m)] = new Set(data.flatMap(t => [t.id, t.startMessageId, t.successMessageId, t.failMessageId]).filter(Boolean));
       }
       const a = state.logActivity;
-      const head = `App shows: ${modeLabel(effectiveMode())}; live game session: mode ${a.mode ? modeLabel(a.mode) : 'not said yet'}${a.modeRaw ? ` ("${a.modeRaw}")` : ''}, ${a.chats} chat notifications (${a.unreadable} unreadable), ${a.quests} quest updates (${a.unknown} unknown${a.unknownIds?.length ? `: ${a.unknownIds.join(', ')}` : ''})`;
+      const head = `App shows: ${modeLabel(effectiveMode())}; live game session: mode ${a.mode ? modeLabel(a.mode) : 'not said yet'}${a.modeRaw ? ` ("${a.modeRaw}")` : ''}, ${a.chats} chat notifications (${a.unreadable} unreadable), ${a.quests} quest updates (${a.unknown} unknown${a.unknownIds?.length ? `: ${a.unknownIds.join(', ')}` : ''}${a.held ? `, ${a.held} held because the mode couldn't be told` : ''})${progress.season('pvp-season') ? `; PvP season character is for the season that began ${String(progress.season('pvp-season').start).slice(0, 10)}` : ''}`;
       return json(res, { text: `${head}\n${buildLogReport(folder, { taskLists, version: VERSION })}` });
     }
     // Old game log folders: a list first, deleted only when he confirms that list in the app.
