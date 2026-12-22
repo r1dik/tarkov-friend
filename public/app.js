@@ -639,6 +639,8 @@ function drawDrawnMap() {
     if (!f.bare) for (const sh of f.rooms || []) L.polygon(sh.map(ll), { ...o, stroke: false, fillColor: '#b5a47a', fillOpacity: 1 }).addTo(g);
     if (!f.bare) for (const [k, rs] of sf?.roomFills || []) for (const sh of rs) L.polygon(sh.map(ll), { ...o, stroke: false, fillColor: SC[k], fillOpacity: 0.95 }).addTo(g);
     for (const sh of f.walls || []) L.polygon(sh.map(ll), { ...o, color: '#1c242c', weight: f.bare ? 1.5 : 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
+    // Walls redrawn as straight lines of one width (Dec 22), like the chess buildings' plans.
+    for (const w of f.lines || []) L.polyline(ll(w), { ...o, color: '#1c242c', weight: 3 }).addTo(g);
   };
   const shown = drawnFloorsShown();
   floor(D.floors.ground, 'ground');

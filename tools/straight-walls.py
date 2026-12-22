@@ -36,7 +36,7 @@ def unrot(pts, t):
     c, s = math.cos(t), math.sin(t)
     return [[round(u * c - v * s, 2), round(u * s + v * c, 2)] for u, v in pts]
 
-def clean(entry):
+def clean(entry, walls_only=False):
     shapes = [poly(s) for s in entry['shapes']]
     homes = [(g, turn_of(list(g.exterior.coords)[:-1])) for g in shapes if g.area > 1]
     def home_of(g):
@@ -70,6 +70,12 @@ def clean(entry):
             if area < SPECK: continue
             thick = 2 * dist[comp].max() / K
             rr, cc = np.nonzero(comp)
+            if thick > BLOCK and area > 4 and walls_only:
+                # Keep the layout: a solid block stays a block, squared.
+                for c in measure.find_contours(np.pad(comp, 1).astype(float), 0.5):
+                    g = Polygon([to_m(r - 1, q - 1) for r, q in c]).buffer(0).simplify(0.3)
+                    if g.geom_type == 'Polygon' and g.area > 2: pillars.append([unrot(square(list(g.exterior.coords)[:-1], 0, tol=0.5), t)])
+                continue
             if thick > BLOCK and area > 4:
                 # Solid rock between tunnels: cut it out of the floor, squared.
                 for c in measure.find_contours(np.pad(comp, 1).astype(float), 0.5):
@@ -96,6 +102,9 @@ def clean(entry):
                         if (r2.max() - r2.min() + 1) < RUN: continue
                         uu = c2.mean(); p0, p1 = to_m(r2.min(), uu), to_m(r2.max() + 1, uu)
                     if math.dist(p0, p1) >= 0.5: lines.append(unrot([p0, p1], t))
+    if walls_only:
+        entry.update(walls=pillars, lines=lines)
+        return entry
     # A wall that runs both ways at a corner gives two lines that meet; short overlaps are fine at 3 px.
     floor = unary_union(shapes)
     if rock: floor = floor.difference(unary_union([Polygon(r).buffer(0) for r in rock]))
