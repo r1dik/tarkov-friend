@@ -54,11 +54,16 @@ for e in data:
                     while j <= n and on[j]: j += 1
                     if (j - k) * STEP >= 0.6:
                         ta, tb = k / max(n, 1), min(j, n) / max(n, 1)
-                        added.append(LineString([(x0 + (x1 - x0) * ta, z0 + (z1 - z0) * ta), (x0 + (x1 - x0) * tb, z0 + (z1 - z0) * tb)]).buffer(W / 2, cap_style=2, join_style=2))
+                        ax_, az_, bx_, bz_ = x0 + (x1 - x0) * ta, z0 + (z1 - z0) * ta, x0 + (x1 - x0) * tb, z0 + (z1 - z0) * tb
+                        # The mall is square to the map: a wall within 4 degrees of square is set square.
+                        if abs(bx_ - ax_) < 0.07 * abs(bz_ - az_): ax_ = bx_ = (ax_ + bx_) / 2
+                        elif abs(bz_ - az_) < 0.07 * abs(bx_ - ax_): az_ = bz_ = (az_ + bz_) / 2
+                        added.append(LineString([(ax_, az_), (bx_, bz_)]).buffer(W / 2, cap_style=2, join_style=2))
                     k = j
     if added:
         # The new straight walls replace the traced bits along the same edges, which were lumpy and broken.
-        u = unary_union(added).buffer(0.02, join_style=2).buffer(-0.02, join_style=2)
+        # walls along both a shop and the closed room beside it merge into one, with no floor showing between them
+        u = unary_union(added).buffer(0.3, join_style=2).buffer(-0.3, join_style=2)
         parts = [g for g in getattr(u, 'geoms', [u]) if g.area > 0.15]
         near = u.buffer(0.5, join_style=2)
         kept = []
