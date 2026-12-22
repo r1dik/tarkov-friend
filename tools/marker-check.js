@@ -43,8 +43,9 @@ const puppeteer = require('puppeteer-core');
         // Floor boundaries: a marker within 0.3 m of one could belong to either floor.
         const edge = ls.some(l => (l.extents || []).some(e => (e.height || []).some(h => Number.isFinite(h) && Math.abs(x.p.y - h) < 0.3) && inArea(x.p, e)));
         const drawnHere = !!D || f >= 0 || (b && !!handFloorOf(b, -1));
-        const key = drawnHere && b ? `${b.key}|${f}` : 'ground';
-        if (!out.has(key)) out.set(key, { key: b && drawnHere ? b.key : null, f, floor: f < 0 ? 'ground' : ls[f]?.name, pts: [] });
+        // A drawn map with no floor pickers (the Labyrinth) is checked as one floor.
+        const key = drawnHere ? `${b?.key ?? ''}|${f}` : 'ground';
+        if (!out.has(key)) out.set(key, { key: drawnHere ? b?.key ?? '' : null, f, floor: f < 0 ? 'ground' : ls[f]?.name, pts: [] });
         out.get(key).pts.push({ ...x, edge, y: x.p.y });
       }
       return [...out.values()];
@@ -58,8 +59,9 @@ const puppeteer = require('puppeteer-core');
       const res = await page.evaluate(async g => {
         const meta = metaFor(app.viewMap);
         // Only this building on this floor; the others on their ground level.
-        for (const b of mapView.buildings) if (b.key !== g.key && !b.whole && mapView.floorSel.get(b.key) !== -1) setBuildingFloor(b.key, -1);
-        setBuildingFloor(g.key, g.f);
+        // Whole-map floors too: Reserve's Underground view hides every surface building while it is on.
+        for (const b of mapView.buildings) if (b.key !== g.key && mapView.floorSel.get(b.key) !== -1) setBuildingFloor(b.key, -1);
+        if (g.key !== '') setBuildingFloor(g.key, g.f);
         const map = mapView.map;
         const lls = g.pts.map(x => pos(x.p));
         const bld = mapView.buildings.find(b => b.key === g.key);
@@ -120,7 +122,7 @@ const puppeteer = require('puppeteer-core');
     for (const o of offs.slice(0, 80)) console.log(`OFF ${name} ${o.kind} "${o.label}" at ${o.p.x.toFixed(1)},${o.p.z.toFixed(1)} y ${o.y.toFixed(2)} on ${o.key} ${o.floor}${o.edge ? ' (near a floor edge)' : ''}`);
     for (const [n, o] of offs.slice(0, shotsLeft).entries()) {
       await page.evaluate(async o => {
-        setBuildingFloor(o.key, o.f);
+        if (o.key !== '') setBuildingFloor(o.key, o.f);
         mapView.map.setView(pos(o.p), Math.min(mapView.map.getMaxZoom(), 4), { animate: false });
         mapView.ring?.remove();
         mapView.ring = L.circleMarker(pos(o.p), { radius: 14, color: '#ff00ff', weight: 3, fill: false }).addTo(mapView.map);
