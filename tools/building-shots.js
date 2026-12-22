@@ -22,6 +22,11 @@ const puppeteer = require('puppeteer-core');
       console.log(`META ${name} ${JSON.stringify(await page.evaluate(() => { const m = metaFor(app.viewMap); return { svg: m.svgPath || null, tile: m.tilePath || null, bounds: m.bounds, layers: floorsOf(m).map(l => ({ name: l.name, svg: l.svgLayer || null, tile: l.tilePath || null, h: (l.extents || []).map(e => e.height) })) }; }))}`);
       // The whole map in four quarters, big enough to judge the drawing.
       const b = await page.evaluate(() => { const bb = toBounds(metaFor(app.viewMap).bounds); return [bb.getSouth(), bb.getWest(), bb.getNorth(), bb.getEast()]; });
+      await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds), { animate: false }));
+      await new Promise(r => setTimeout(r, 2000));
+      { const rect = await page.$eval('#map', el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+        console.log(`SHOT ${name} overview_all null ${await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: rect })}`); }
+      if (process.env.SHOT_OVERVIEW === 'all') continue;
       const [s0, w0, n0, e0] = b, hz = (n0 - s0) / 2, hx = (e0 - w0) / 2;
       for (const [i, [s1, w1]] of [[s0 + hz, w0], [s0 + hz, w0 + hx], [s0, w0], [s0, w0 + hx]].entries()) {
         await page.evaluate((a, c, d, e) => mapView.map.fitBounds(L.latLngBounds([a, c], [d, e]), { animate: false }), s1, w1, s1 + hz, w1 + hx);

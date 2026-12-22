@@ -14,10 +14,10 @@ for line in open(sys.argv[1], encoding='utf8', errors='replace'):
     lo = -INF if lo is None or lo < -1e5 else lo; hi = INF if hi is None or hi > 1e5 else hi
     pick = None
     if y - lo <= 1.0:   # near the bottom: the floor below
-        below = [a for a in alts if a[1] and a[1][1] <= lo + 0.5]
+        below = [a for a in alts if a[1] and lo - 1.5 <= a[1][1] <= lo + 0.5]
         pick = max(below, key=lambda a: a[1][1])[0] if below else next((a[0] for a in alts if a[0] == 'ground'), None)
     elif hi - y <= 1.0:  # near the top: the floor above
-        above = [a for a in alts if a[1] and a[1][0] >= hi - 0.5]
+        above = [a for a in alts if a[1] and hi - 0.5 <= a[1][0] <= hi + 1.5]
         pick = min(above, key=lambda a: a[1][0])[0] if above else None
     if pick: fixes.setdefault(name, []).append([round(x, 2), round(z, 2), round(y, 2), pick])
     else: kept.append(line.strip()[:160])

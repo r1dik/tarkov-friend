@@ -32,7 +32,7 @@ jobs:
           elif [ "${{ inputs.capture }}" = shots ] || [ "${{ inputs.capture }}" = floorshots ]; then
             SHOT_FLOORS="${{ inputs.capture == 'floorshots' && '1' || '' }}" SHOT_MAPS="${{ inputs.maps }}" node tools/building-shots.js http://localhost:7399 "$(which google-chrome || which chromium)"
           elif [ "${{ inputs.capture }}" = overview ]; then
-            SHOT_OVERVIEW=1 SHOT_MAPS="${{ inputs.maps }}" node tools/building-shots.js http://localhost:7399 "$(which google-chrome || which chromium)"
+            SHOT_OVERVIEW=all SHOT_MAPS="${{ inputs.maps }}" node tools/building-shots.js http://localhost:7399 "$(which google-chrome || which chromium)"
           elif [ "${{ inputs.capture }}" = markers ]; then
             MARKER_MAPS="${{ inputs.maps }}" node tools/marker-check.js http://localhost:7399 "$(which google-chrome || which chromium)"
           elif [ "${{ inputs.capture }}" = yes ]; then
