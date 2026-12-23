@@ -22,11 +22,14 @@ const WAYS = {
   const post = (p, b) => fetch(base + p, { method: 'POST', body: JSON.stringify(b) }).then(r => r.json());
   const point = (n, g) => post('/api/settings', { logsPath: g.logs, screenshotsPath: g.shots }).then(() => n);
   const { maps } = await fetch(`${base}/api/maps?mode=regular`).then(r => r.json());
-  const way = name => {
-    const m = maps.find(x => x.normalizedName === name), spots = [...m.pmcSpawns, ...m.loot].map(s => s.position), used = [];
+  const way = async name => {
+    const m = maps.find(x => x.normalizedName === name), used = [];
+    const loose = await fetch(`${base}/api/maps/valuables?mode=regular&map=${name}&min=1`).then(r => r.json());
+    const spots = [...m.pmcSpawns, ...m.loot, ...(loose.spots || [])].map(s => s.position);
     return WAYS[name].at.map(([x, z, lo = -50, hi = 50], i) => {
       const from = i ? spots.slice(m.pmcSpawns.length) : m.pmcSpawns.map(s => s.position).filter(p => p.y >= lo && p.y < hi);
-      const p = from.filter(p => p.y >= lo && p.y < hi && !used.some(u => Math.hypot(u.x - p.x, u.z - p.z) < 6)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0] || spots[0];
+      const p = from.filter(p => p.y >= lo && p.y < hi && !used.some(u => Math.hypot(u.x - p.x, u.z - p.z) < 6)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+      if (!p) throw new Error(`${name}: no real spot near stop ${i + 1}`);
       used.push(p);
       return [p.x, p.y, p.z];
     });
@@ -55,7 +58,7 @@ const WAYS = {
   await page.evaluate(() => { window.dings = 0; const real = playDing; playDing = () => { const on = real(); window.dings += on ? 1 : 0; return on; }; });
   await page.click('.brand');
   await page.evaluate(() => { app.settings.followRaidMap = true; });
-  const c = way('customs');
+  const c = await way('customs');
   let s = await look(page);
   check(!s.stops && !s.reminder, 'no path and no reminder before a raid');
   game.loading(Date.now(), 'bigmap', 'PATH01');
@@ -124,7 +127,7 @@ const WAYS = {
   // ---- the app opened in the middle of a raid, on three maps, one of them turned
   const phone = await open(390, 844);
   for (const [n, name] of Object.keys(WAYS).entries()) {
-    const now = Date.now(), pts = way(name), g = new FakeGame(path.join(root, name)).launch(now - 15 * MIN);
+    const now = Date.now(), pts = await way(name), g = new FakeGame(path.join(root, name)).launch(now - 15 * MIN);
     g.loading(now - 14 * MIN, WAYS[name].id, `MID00${n}`).started(now - 13 * MIN);
     // Customs from the start; on the others the first screenshot comes four minutes in.
     const from = name === 'customs' ? 12 / 60 : 4;
