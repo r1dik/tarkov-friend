@@ -18,6 +18,12 @@ FLOORS = [
     ('cinema', '3rd Floor', (-179.3, 417.1)), ('cinema', '3rd Floor', (-179.9, 382.5)),
     ('40,-156', '2nd Floor', (63.6, -131.3)), ('40,-156', '2nd Floor', (70.7, -136.1)),
     ('-70,-153', '2nd Floor', (-56.1, -154.9)),
+    # Concordia's L-shaped block (north wing and east tower) has a 2nd and 3rd floor along both arms (Bryan's map,
+    # looked at by eye); tarkov.dev draws only some rooms of the north wing and, on 2F, the east tower: the rest is
+    # the block's outline from its drawing
+    ('concordia', '2nd Floor', (200.0, 408.0), (150.0, 396.0, 273.0, 419.0)),
+    ('concordia', '3rd Floor', (200.0, 408.0), (150.0, 396.0, 273.0, 419.0)),
+    ('concordia', '3rd Floor', (267.0, 370.0), (257.0, 342.0, 279.0, 397.0)),
 ]
 STAIRS = {'2nd Floor': 'Stairs-2', '3rd Floor': 'Stairs-3', '4th Floor': 'Stairs-4', '5th Floor': 'Stairs-5'}
 LAYER = {'2nd Floor': 'Floor-2', '3rd Floor': 'Floor-3', '4th Floor': 'Floor-4', '5th Floor': 'Floor-5'}
@@ -44,7 +50,7 @@ def polys(src, gid):
     return out
 
 PICKER = {'center parking #4': (32.4, 63.2, 53.8, 162.8), '74,119': (74.3, 119.4, 135.3, 157.6), 'cinema': (-195.6, 372.9, -122.8, 490.0),
-          '40,-156': (40.1, -155.5, 72.5, -115.6), '-70,-153': (-69.8, -156.0, -47.9, -141.9)}   # the app's picker boxes
+          '40,-156': (40.1, -155.5, 72.5, -115.6), '-70,-153': (-69.8, -156.0, -47.9, -141.9), 'concordia': (131.9, 340.8, 278.3, 418.0)}   # the app's picker boxes
 
 def main(path):
     src = open(path).read()
@@ -55,14 +61,23 @@ def main(path):
     for pick in dict.fromkeys(f[0] for f in FLOORS):
         for floor in dict.fromkeys(f[1] for f in FLOORS if f[0] == pick):
             pts = [Point(*f[2]) for f in FLOORS if f[0] == pick and f[1] == floor]
+            clips = [f[3] for f in FLOORS if f[0] == pick and f[1] == floor and len(f) > 3]
             # the building: its ground-floor rooms in tarkov.dev's drawing, or else its block outline cut to the spots
             x0, z0, x1, z1 = PICKER[pick]; pbox = Polygon([(x0, z0), (x1, z0), (x1, z1), (x0, z1)])
-            if floor != '2nd Floor':      # an upper floor follows the floor below it in tarkov.dev's drawing
+            if clips:                     # a whole arm of a block: its outline in tarkov.dev's drawing, cut to the arm
+                parts = []
+                for f in FLOORS:
+                    if f[0] != pick or f[1] != floor or len(f) < 4: continue
+                    cx0, cz0, cx1, cz1 = f[3]; pt = Point(*f[2])
+                    blk = unary_union([b for b in buildings if b.buffer(1).contains(pt)])
+                    parts.append(blk.intersection(Polygon([(cx0, cz0), (cx1, cz0), (cx1, cz1), (cx0, cz1)])))
+                foot = unary_union(parts)
+            elif floor != '2nd Floor':    # an upper floor follows the floor below it in tarkov.dev's drawing
                 below = unary_union([q for q in polys(src, 'Floor-2') if q.intersects(pbox)])
                 foot = unary_union([q for q in getattr(below, 'geoms', [below]) if any(q.distance(pt) < 6 for pt in pts)])
             else:
                 foot = unary_union([q for q in comps if any(q.distance(pt) < 3 for pt in pts)])
-            for pt in pts:
+            for pt in ([] if clips else pts):
                 if not foot.is_empty and foot.buffer(0.5).contains(pt): continue
                 blk = unary_union([b for b in buildings if b.buffer(1).contains(pt)])
                 foot = foot.union(blk.intersection(pt.buffer(9, cap_style=3)).intersection(pbox))
