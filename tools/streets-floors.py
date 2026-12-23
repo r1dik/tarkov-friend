@@ -13,10 +13,10 @@ KX, KZ = 605.32 / 603, 831.58 / 827
 G = lambda u, v: (round(323 - u / KX, 2), round(v / KZ - 295, 2))     # svg (u, v) -> game (x, z)
 # (picker, floor, a point inside the building on that floor: a loot spot tarkov.dev puts there)
 FLOORS = [
-    ('center parking #4', '2nd Floor', (43.3, 122.3)), ('center parking #4', '2nd Floor', (38.5, 94.05)),
-    ('74,119', '2nd Floor', (116.9, 137.6)), ('74,119', '2nd Floor', (123.7, 155.1)),
+    ('center parking #4', '2nd Floor', (43.3, 122.3)), ('center parking #4', '2nd Floor', (38.5, 94.05)), ('center parking #4', '2nd Floor', (43.19, 121.99)),
+    ('74,119', '2nd Floor', (116.9, 137.6)), ('74,119', '2nd Floor', (123.7, 155.1)), ('74,119', '2nd Floor', (116.69, 144.13)), ('74,119', '2nd Floor', (115.07, 137.92)),
     ('cinema', '3rd Floor', (-179.3, 417.1)), ('cinema', '3rd Floor', (-179.9, 382.5)),
-    ('40,-156', '2nd Floor', (63.6, -131.3)), ('40,-156', '2nd Floor', (70.7, -136.1)),
+    ('40,-156', '2nd Floor', (63.6, -131.3)), ('40,-156', '2nd Floor', (70.7, -136.1)), ('40,-156', '2nd Floor', (69.45, -126.22)),
     ('-70,-153', '2nd Floor', (-56.1, -154.9)),
 ]
 STAIRS = {'2nd Floor': 'Stairs-2', '3rd Floor': 'Stairs-3', '4th Floor': 'Stairs-4', '5th Floor': 'Stairs-5'}
