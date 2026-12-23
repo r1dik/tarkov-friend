@@ -8,7 +8,7 @@
 import io, re, sys, json, math
 import numpy as np
 from svgelements import SVG, Shape, Path
-from shapely.geometry import Polygon, box as sbox, LineString
+from shapely.geometry import Polygon, Point, box as sbox, LineString
 from shapely.ops import unary_union
 
 SVGF, OUT = sys.argv[1], sys.argv[2]
@@ -37,9 +37,10 @@ def polys(gid):
 
 BUILDINGS = polys('Buildings')
 
-def outline(box):
+def outline(box, largest=False):
     x0, z0, x1, z1 = box
     bb = sbox(x0 - 3, z0 - 3, x1 + 3, z1 + 3)
+    if largest: return max([p for p in BUILDINGS if p.intersects(bb)], key=lambda p: p.intersection(bb).area)
     return unary_union([p for p in BUILDINGS if p.intersects(bb) and p.intersection(bb).area > 0.5 * p.area])
 
 def corners(o):
@@ -59,15 +60,15 @@ def frame(o, W, H, turn=0):
     tl, tr, bl = np.array(tl), np.array(tr), np.array(bl)
     return lambda x, y: tuple(round(float(v), 2) for v in tl + (tr - tl) * x / W + (bl - tl) * y / H)
 
-def build(name, box, W, H, floors, turn=0):
-    o = outline(box); m = frame(o, W, H, turn)
+def build(name, box, W, H, floors, turn=0, largest=False):
+    o = outline(box, largest); m = frame(o, W, H, turn)
     inside = o.buffer(0.05)
     out = []
     for fname, f in floors.items():
         full = sbox(0, 0, W, H)
         slab = full.difference(unary_union([sbox(*r) for r in f.get('dark', [])])) if f.get('dark') else full
         if f.get('cut'): slab = slab.difference(unary_union([sbox(*r) for r in f['cut']]))
-        if f.get('only'): slab = slab.intersection(unary_union([sbox(*r) for r in f['only']]))
+        if 'only' in f: slab = slab.intersection(unary_union([sbox(*r) for r in f['only']] + [Point(cx, cy).buffer(r, 48) for cx, cy, r in f.get('discs', [])]))
         parts = [q for q in getattr(slab, 'geoms', [slab]) if q.geom_type == 'Polygon' and q.area > 0.5]
         geo = unary_union([Polygon([m(x, y) for x, y in p.exterior.coords], [[m(x, y) for x, y in h.coords] for h in p.interiors]) for p in parts]).intersection(inside)
         rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in h.coords] for h in q.interiors] for q in getattr(geo, 'geoms', [geo]) if q.geom_type == 'Polygon' and q.area >= 1]
@@ -97,6 +98,12 @@ def wall(x0, y0, x1, y1, gaps=()):
 
 def box_walls(x0, y0, x1, y1, top=(), bottom=(), left=(), right=()):
     return wall(x0, y0, x1, y0, top) + wall(x0, y1, x1, y1, bottom) + wall(x0, y0, x0, y1, left) + wall(x1, y0, x1, y1, right)
+
+def arc(cx, cy, r, a0, a1, step=10):
+    """A curved wall as short straight pieces, from angle a0 to a1 (degrees, clockwise from east as his picture draws)."""
+    n = max(2, int(abs(a1 - a0) / step) + 1)
+    pts = [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / (n - 1))), cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / (n - 1)))) for i in range(n)]
+    return [(pts[i], pts[i + 1]) for i in range(n - 1)]
 
 ENTRIES = []
 exec(open(__file__.replace('reserve-rooms.py', 'reserve-rooms-plans.py')).read())

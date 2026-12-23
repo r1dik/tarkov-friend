@@ -278,7 +278,9 @@ const BUILDING_PLAN = {
     { name: 'Black Pawn', from: ['pawns'], box: [-180, 24, -149, 79], floorNames: CHESS_FLOORS },
     { name: 'White Knight', from: ['knights'], box: [64, -52, 98, -11], floorNames: CHESS_FLOORS },
     { name: 'Black Knight', from: ['knights'], box: [-2, -34, 31, 13], floorNames: CHESS_FLOORS },
-    { name: 'Dome', from: ['dome'], floorNames: CHESS_FLOORS },
+    // The Dome's 5th floor (the radar deck, Bryan's map Dec 23) and the train depot's 3rd are the app's own drawing.
+    { name: 'Dome', from: ['dome'], floorNames: CHESS_FLOORS, layers: ['2nd Floor', '3rd Floor', '4th Floor', '5th Floor'] },
+    { name: 'Train depot', from: ['train depot'], floorNames: CHESS_FLOORS, layers: ['2nd Floor', '3rd Floor'] },
     // Every tunnel and bunker under the map in one view (Bryan, Dec 15: only some bunkers showed).
     { name: 'Underground', from: ['storage bunker', 'command bunkers', 'D2', 'dome tunnels', 'bunker hermetic door bunkers', 'E1 bunkers', 'bunkers'],
       label: false, under: true, check: false, whole: true, floorNames: { '': ['Surface', 'Surface'], Bunkers: ['Underground (all tunnels and bunkers)', 'UG'] } },

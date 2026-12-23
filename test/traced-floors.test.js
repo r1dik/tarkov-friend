@@ -21,15 +21,16 @@ test('traced floor shapes keep the form the map reads', () => {
   }
 });
 
-// Reserve's buildings were redrawn from Bryan's reference maps (Dec 18: "draw each building over again until it is
-// correct"): every floor keeps its outer walls with the door gaps in them, its inner walls and its stair flights.
+// Reserve's buildings drawn by hand, room by room, from Bryan's maps looked at by eye (Dec 23: "make sure all rooms are
+// drawn correctly with doors and stuff"): every floor has its walls as lines with the door gaps in them, and its stairs.
 test('Reserve buildings are drawn with walls, doors and stairs', () => {
-  const want = { 'White Pawn': 5, 'Black Pawn': 5, 'White King': 4, 'White Knight': 4, 'Black Knight': 3, 'White Bishop': 3, 'Black Bishop': 3, 'Dome': 4, 'train depot': 2 };
+  const want = { 'White Pawn': 5, 'Black Pawn': 5, 'White King': 4, 'White Knight': 4, 'Black Knight': 3, 'White Bishop': 3, 'Black Bishop': 3, 'Dome': 5, 'train depot': 3 };
   for (const [name, n] of Object.entries(want)) {
     const fl = window.TRACED_FLOORS.filter(e => e.map === 'reserve' && (e.names || [])[0] === name);
     assert.strictEqual(fl.length, n, name);
     for (const e of fl) {
-      assert.ok(e.walls.length >= 1 && e.lines.length >= 3, `${name} ${e.floor} walls`);
+      assert.ok(e.lines.length >= 3, `${name} ${e.floor} walls`);
+      assert.ok(/by hand/.test(e.note), `${name} ${e.floor} drawn by hand, not traced`);
       assert.ok(e.flights.length >= 1, `${name} ${e.floor} stairs`);
       assert.ok(e.bare, `${name} ${e.floor} drawn with its own walls`);
     }
