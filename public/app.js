@@ -311,6 +311,8 @@ function plannedBuildings(meta, svgParts = []) {
     ls.forEach((l, i) => { for (const e of l.extents || []) for (const b of e.bounds || []) if (p.from.includes(b[2])) bounds.push({ i, r: rectOf(b) }); });
     // A building tarkov.dev draws no upper floor for (Streets, Dec 23) names its floors itself (layers).
     if (!bounds.length && !p.layers) continue;
+    // Those floors are the app's own drawing, so the tarkov.dev map style has nothing to show for them: no picker.
+    if (p.layers && mapView.plain) continue;
     const box = p.box ? { x0: p.box[0], z0: p.box[1], x1: p.box[2], z1: p.box[3] } : bounds.map(b => b.r).reduce(joinBox);
     const floors = p.layers ? new Set(ls.map((l, i) => (p.layers.includes(l.name) ? i : -1)).filter(i => i >= 0))
       : new Set(bounds.filter(b => overlapArea(b.r, box) > 0 && (p.check === false || tracedShows(ls[b.i].name, box))).map(b => b.i));
@@ -324,6 +326,10 @@ const overlapArea = (a, b) => boxArea({ x0: Math.max(a.x0, b.x0), x1: Math.min(a
 const mostlyOver = (a, b) => { const small = Math.min(boxArea(a), boxArea(b)); return small > 0 && overlapArea(a, b) >= 0.3 * small; };
 // Maps whose floors all cover most of the map: one floor picker for the whole map (Labs: 2F, 1F, Tech).
 const ONE_PICKER = new Set(['the-lab']);
+// Maps where the floor picker shows one floor's markers only and hides the rest, so the floor picked reads
+// on its own: Labs (Bryan, Dec 15), and Icebreaker, whose 13 decks stack on one hull (Bryan, Dec 23: the
+// picker didn't change the layers, every deck's marks still showed faded on top of each other).
+const ONE_FLOOR_MARKERS = new Set(['the-lab', 'icebreaker']);
 // Maps whose sprawling groups split into blocks, with garages below not tying blocks together.
 const SPLIT_BY_LEVEL = new Set(['streets-of-tarkov']);
 function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
@@ -1255,7 +1261,7 @@ function applyFloorDim() {
     // In the Underground view, markers above ground are hidden, not just faded.
     // On a map with one floor picker for everything (Labs), markers on other floors are hidden too, so the
     // floor shown reads on its own (Bryan, Dec 15); a quest's click still switches to its floor.
-    let gone = off && ONE_PICKER.has(app.viewMap);
+    let gone = off && ONE_FLOOR_MARKERS.has(app.viewMap);
     if (ug) { const { b, f } = floorAt(meta, p); gone = !(b && b.key === ug.b.key && f === ug.sel); }
     m.setOpacity(gone ? 0 : off ? OFF_FLOOR : 1);
     m.getElement()?.classList.toggle('tf-gone', gone);
