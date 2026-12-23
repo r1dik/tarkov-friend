@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Streets floors tarkov.dev's drawing leaves out (Dec 23, Bryan: "streets every building").
+tarkov.dev's Streets drawing (StreetsOfTarkov.svg, trace.yml capture=svg) has upper floors for only some buildings,
+so loot on the others sits on nothing. Here each such floor is the building's own outline from that same drawing
+(its ground-level building shape), less any part the drawing already shows on that floor. Bryan's map is only
+looked at by eye, for which floors a building has. Output: streets-of-tarkov entries in public/traced-floors.js.
+Usage: python3 tools/streets-floors.py StreetsOfTarkov.svg"""
+import io, re, sys, json, numpy as np
+from svgelements import SVG, Shape, Path
+from shapely.geometry import Polygon, Point
+from shapely.ops import unary_union
+KX, KZ = 605.32 / 603, 831.58 / 827
+G = lambda u, v: (round(323 - u / KX, 2), round(v / KZ - 295, 2))     # svg (u, v) -> game (x, z)
+# (picker, floor, a point inside the building on that floor: a loot spot tarkov.dev puts there)
+FLOORS = [
+    ('center parking #4', '2nd Floor', (43.3, 122.3)), ('center parking #4', '2nd Floor', (38.5, 94.05)),
+    ('74,119', '2nd Floor', (116.9, 137.6)), ('74,119', '2nd Floor', (123.7, 155.1)),
+    ('cinema', '3rd Floor', (-179.3, 417.1)), ('cinema', '3rd Floor', (-179.9, 382.5)),
+    ('40,-156', '2nd Floor', (63.6, -131.3)), ('40,-156', '2nd Floor', (70.7, -136.1)),
+    ('-70,-153', '2nd Floor', (-56.1, -154.9)),
+]
+LAYER = {'2nd Floor': 'Floor-2', '3rd Floor': 'Floor-3', '4th Floor': 'Floor-4', '5th Floor': 'Floor-5'}
+
+def group(src, gid):
+    i = src.find(f'<g id="{gid}"'); depth = 0
+    for m in re.finditer(r'<g\b|</g>', src[i:]):
+        depth += 1 if m.group() == '<g' else -1
+        if depth == 0: return src[i:i + m.end()]
+
+def polys(src, gid):
+    head = src[:src.find('<g id="Ground_Level"')]
+    svg = SVG.parse(io.StringIO(head + group(src, gid) + '</svg>'))
+    out = []
+    for e in svg.elements():
+        if not isinstance(e, Shape): continue
+        for sub in Path(e).as_subpaths():
+            sp = Path(sub)
+            if sp.length() == 0: continue
+            pts = [G(float(a), float(b)) for a, b in sp.npoint(np.linspace(0, 1, max(8, int(sp.length() * 3))))]
+            if len(pts) >= 3:
+                p = Polygon(pts).buffer(0)
+                if p.area > 1: out.append(p)
+    return out
+
+PICKER = {'center parking #4': (32.4, 63.2, 53.8, 162.8), '74,119': (74.3, 119.4, 135.3, 157.6), 'cinema': (-195.6, 372.9, -122.8, 490.0),
+          '40,-156': (40.1, -155.5, 72.5, -115.6), '-70,-153': (-69.8, -156.0, -47.9, -141.9)}   # the app's picker boxes
+
+def main(path):
+    src = open(path).read()
+    buildings = polys(src, 'buildings')
+    ground = unary_union([p.buffer(0.6) for p in polys(src, 'Floor-1')]).buffer(-0.6)
+    comps = list(getattr(ground, 'geoms', [ground]))
+    out = []
+    for pick in dict.fromkeys(f[0] for f in FLOORS):
+        for floor in dict.fromkeys(f[1] for f in FLOORS if f[0] == pick):
+            pts = [Point(*f[2]) for f in FLOORS if f[0] == pick and f[1] == floor]
+            # the building: its ground-floor rooms in tarkov.dev's drawing, or else its block outline cut to the spots
+            x0, z0, x1, z1 = PICKER[pick]; pbox = Polygon([(x0, z0), (x1, z0), (x1, z1), (x0, z1)])
+            if floor != '2nd Floor':      # an upper floor follows the floor below it in tarkov.dev's drawing
+                below = unary_union([q for q in polys(src, 'Floor-2') if q.intersects(pbox)])
+                foot = unary_union([q for q in getattr(below, 'geoms', [below]) if any(q.distance(pt) < 6 for pt in pts)])
+            else:
+                foot = unary_union([q for q in comps if any(q.distance(pt) < 3 for pt in pts)])
+            for pt in pts:
+                if not foot.is_empty and foot.buffer(0.5).contains(pt): continue
+                blk = unary_union([b for b in buildings if b.buffer(1).contains(pt)])
+                foot = foot.union(blk.intersection(pt.buffer(9, cap_style=3)).intersection(pbox))
+            have = unary_union([q for q in polys(src, LAYER[floor]) if q.intersects(foot)])
+            g = (foot.difference(have.buffer(0.05)) if not have.is_empty else foot).simplify(0.15)
+            rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in h.coords] for h in q.interiors] for q in getattr(g, 'geoms', [g]) if q.area >= 4]
+            if not rings: print('nothing for', pick, floor); continue
+            xs = [c[0] for r in rings for c in r[0]]; zs = [c[1] for r in rings for c in r[0]]
+            out.append({'map': 'streets-of-tarkov', 'names': [pick], 'floor': floor, 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
+                        'shapes': rings, 'walls': [], 'note': 'building outline from tarkov.dev, floor not in its drawing'})
+            print(pick, floor, len(rings), 'parts', round(g.area), 'm2', [all(g.buffer(0.5).contains(pt) for pt in pts)])
+    return out
+
+if __name__ == '__main__':
+    new = main(sys.argv[1])
+    p = 'public/traced-floors.js'; s = open(p).read()
+    a = s.index('window.TRACED_FLOORS = ') + len('window.TRACED_FLOORS = '); b = s.rindex(';')
+    T = [t for t in json.loads(s[a:b]) if t['map'] != 'streets-of-tarkov'] + new
+    open(p, 'w').write(s[:a] + json.dumps(T, separators=(',', ':')) + s[b:])
