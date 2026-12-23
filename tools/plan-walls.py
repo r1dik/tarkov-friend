@@ -28,6 +28,20 @@ def cut(a, b, ring, step=0.05):
 
 # Floors whose shape changes, as corner points in the plan's own units (their floor's panel).
 SHAPES = {('White King', '4th Floor'): ((498.5, 492.5), [(688, 545), (803.5, 545), (803.5, 733), (739, 733), (739, 773), (693.5, 773), (693.5, 580), (688, 580)])}
+# The train depot's 2F: the north platform reaches the tracks (its edge was about a metre short, with loot beyond it) and
+# runs on under the closed north-west room, and the two southern stairs have their landings.
+def depot(e, put, back):
+    if e['floor'] != '2nd Floor': return
+    pt = lambda x, y: [round(v, 2) for v in put((x, y))]
+    r = e['shapes'][0][0]; out = []
+    for p in r:
+        x, y = back(p)
+        if abs(y - 107) > 0.3: out.append(p)
+        elif abs(x - 73.3) < 0.3: out += [pt(43.5, 111.5), pt(43.5, 94), pt(73.3, 94)] if back(r[r.index(p) - 1])[0] > 100 else [pt(73.3, 94), pt(43.5, 94), pt(43.5, 111.5)]
+        else: out.append(pt(310, 111.5))
+    e['shapes'][0][0] = out
+    for i, L in ((2, [(113, 235), (152, 235), (152, 259), (130, 259), (130, 248), (113, 248)]), (3, [(192, 235), (227, 235), (227, 248), (214, 248), (214, 259), (192, 259)])):
+        e['shapes'][i] = [[pt(*q) for q in L + L[:1]]]
 
 js = sys.argv[1]
 head, data = R.load(js)
@@ -44,5 +58,6 @@ for which in ('reserve', 'customs'):
             e['lines'] = [[[round(v, 2) for v in q] for q in seg] for a, b in p['lines'] for seg in cut(put(a), put(b), [tuple(q) for q in e['outline']] )]
             if which == 'reserve' and (name, f) in SHAPES:
                 (ox, oy), pts = SHAPES[(name, f)]; r = [[round(v, 2) for v in put((x - ox, y - oy))] for x, y in pts]; e['shapes'] = [[r + r[:1]]]
+            if name == 'train depot': depot(e, put, lambda p: (np.array(p) - M[2]) @ np.linalg.inv(M[:2]))
             print(name, f, before, '->', len(e['lines']), 'walls')
 open(js, 'w').write(head + 'window.TRACED_FLOORS = ' + json.dumps(data, separators=(',', ':')) + ';\n')
