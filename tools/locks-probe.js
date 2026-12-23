@@ -6,5 +6,5 @@ const { TarkovDev } = require('../lib/tarkovdev');
   const td = new TarkovDev({ cacheDir: require('os').tmpdir() + '/tf-probe', log: { warn() {} } });
   const want = (process.argv[2] || 'reserve').split(',');
   const { data: maps } = await td.getMaps('regular');
-  for (const m of maps) if (want.includes(m.normalizedName)) for (const l of m.locks || []) console.log(`LOCK ${m.normalizedName} ${l.key?.shortName || l.key?.name || '-'} ${JSON.stringify(l.position)}`);
+  for (const m of maps) if (want.includes(m.normalizedName)) for (const l of m.locks || []) console.log(`LOCK ${m.normalizedName} ${l.keyShort || l.keyName || '-'} ${JSON.stringify(l.position)}`);
 })().catch(e => { console.error(e); process.exit(1); });
