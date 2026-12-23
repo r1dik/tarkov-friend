@@ -325,7 +325,7 @@ for a, b in [((260.5 - 68, 627 - 492.5), (260.5 - 68, 653 - 492.5)), ((268 - 68,
 
 # ---- Underground: RB-OP's room under White King closed on its west side, a door beside the lock
 # (tarkov.dev's floor there leaves the room open to the room next to it).
-UG_ADD = [[[-68.43, 23.85], [-68.69, 22.88]], [[-69.0, 21.72], [-69.42, 20.18]]]
+UG_ADD = []   # the underground is drawn by tools/reserve-underground.py now
 
 # ---- The east bunker: tarkov.dev's floor picture there is blank, so the loot spots in it (six, at its floor's height)
 # get the room round each, square to the bunker beside them (turned as its walls are), so they sit on a floor.
