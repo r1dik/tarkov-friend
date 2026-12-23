@@ -1278,12 +1278,12 @@ const HAND_PLACES = {
     rooms: [[[-284.7, -420.3], [-290.6, -418.6], [-290.1, -416.7], [-284.1, -418.3]]],
   }],
 };
-// Store outlines traced from tarkov.dev's floor pictures (game metres, x and z); they sit on the 2nd floor.
+// Store outlines, as the mall's 1F is drawn (game metres, x and z); they sit on the 2nd floor.
 const STORES = {
   interchange: [
-    { name: 'IDEA', color: '#3d8bff', at: { x: -34, y: 27, z: -235 }, outline: [[97, -305], [-131, -305], [-131, -183], [97, -183]] },
-    { name: 'Goshan', color: '#ff4d4d', at: { x: -125, y: 27, z: -60 }, outline: [[-80, -181], [-183, -181], [-183, 67], [-80, 67]] },
-    { name: 'OLI', color: '#3ddc6b', at: { x: -28, y: 27, z: 140 }, outline: [[97, 70], [-131, 70], [-131, 191], [97, 191]] },
+    { name: 'IDEA', color: '#3d8bff', at: { x: -34, y: 27, z: -235 }, outline: [[29.4, -305.3], [-94, -305.3], [-94, -280.9], [-105, -280.9], [-105, -202.3], [-94, -202.3], [-94, -179.7], [9, -179.7], [9, -199.9], [23.4, -199.9], [29.4, -205.9]] },
+    { name: 'Goshan', color: '#ff4d4d', at: { x: -125, y: 27, z: -60 }, outline: [[-82, -179.7], [-132.1, -179.7], [-132.1, -138.7], [-164.9, -138.7], [-164.9, -76.1], [-148.4, -76.1], [-148.4, -34], [-164.9, -34], [-164.9, 28.6], [-132.1, 28.6], [-132.1, 68.6], [-82, 68.6]] },
+    { name: 'OLI', color: '#3ddc6b', at: { x: -28, y: 27, z: 140 }, outline: [[63.1, 108.9], [49.6, 95.5], [-72.3, 95.5], [-72.3, 136.8], [-104.3, 136.8], [-104.3, 175], [-72.3, 175], [-72.3, 190.6], [69.7, 190.6], [69.7, 149.9], [63.1, 149.9]] },
   ],
 };
 // How visible markers on another floor of their building stay (the user: fainter, Dec 15).
@@ -1305,7 +1305,9 @@ function applyFloorDim() {
   }
   for (const { shape, p } of mapView.storeShapes || []) {
     const off = offFloor(meta, p);
-    shape.setStyle({ opacity: off ? OFF_FLOOR : 1, fillOpacity: off ? 0.02 : 0.1 });
+    // On its own drawn floor a store is coloured already, and an outline there would run over its walls and doorways.
+    const drawn = !off && mapView.handLayer && !mapView.plain;
+    shape.setStyle({ opacity: drawn ? 0 : off ? OFF_FLOOR : 1, fillOpacity: drawn ? 0 : off ? 0.02 : 0.1 });
   }
 }
 
