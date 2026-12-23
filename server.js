@@ -403,6 +403,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     return { mode, tasks, prereqsMarked };
   }
 
+  const SHOT_WAIT_MS = 3000;
   // A new screenshot: his position, and one more point of this raid's path if it was taken in the raid.
   function onShot(pos) {
     const inPath = trail.add(pos, Date.parse(pos.at));
@@ -443,8 +444,10 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     shotWatcher.on('status', s => { state.screenshots = s; broadcast('state', publicState()); });
     shotWatcher.on('position', pos => {
       if (settings.get('deleteGameShots')) shotCleaner.add(shotWatcher.folder, pos.file);
-      // After any log events read before it, so a raid that just started has its path ready.
-      eventQueue = eventQueue.then(() => onShot(pos)).catch(err => log.warn?.(`screenshot: ${err.message}`));
+      // After any log events read before it, so a raid that just started has its path ready. If those are held up
+      // (a raid start waits for the maps list, and tarkov.dev can be slow), his position shows without waiting.
+      const late = setTimeout(() => { if (!state.raid?.ended) { state.position = { ...pos, map: state.currentMap }; broadcast('state', publicState()); } }, SHOT_WAIT_MS);
+      eventQueue = eventQueue.then(() => { clearTimeout(late); onShot(pos); }).catch(err => log.warn?.(`screenshot: ${err.message}`));
     });
     shotWatcher.start();
   }

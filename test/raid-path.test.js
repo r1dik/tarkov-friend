@@ -36,7 +36,7 @@ function world() {
     t.after(close);
     const see = async () => (await (await fetch(`http://127.0.0.1:${server.address().port}/api/bootstrap`)).json()).state;
     const xs = async () => ((await see()).trail?.points || []).map(p => p.x);
-    return { server, close, see, xs, errors, has: list => until(async () => JSON.stringify(await xs()) === JSON.stringify(list)) };
+    return { server, td, close, see, xs, errors, has: list => until(async () => JSON.stringify(await xs()) === JSON.stringify(list)) };
   };
   return { game, open, data };
 }
@@ -103,6 +103,25 @@ test('path: a raid from start to end, then the next raid starts a new one', asyn
   assert.ok(await until(async () => (await app.see()).raid.live));
   game.shot(Date.now(), [5, 1, 5]);
   assert.ok(await app.has([5]));
+  assert.deepStrictEqual(app.errors, []);
+});
+
+test('path: with tarkov.dev slow at the raid start, the position shows and the path catches up', async t => {
+  const { game, open } = world();
+  game.launch();
+  const app = await open(t);
+  let go;
+  const held = new Promise(r => { go = r; }), real = app.td.getMaps.bind(app.td);
+  await sleep(300);
+  app.td.getMaps = async (...a) => { await held; return real(...a); };
+  game.loading(Date.now(), 'bigmap', 'EEEEE1').started(Date.now());
+  await sleep(1200);
+  game.shot(Date.now(), [10, 1, 20]);
+  assert.ok(await until(async () => (await app.see()).position?.x === 10, 8000));
+  assert.deepStrictEqual(await app.xs(), []);
+  go();
+  assert.ok(await app.has([10]));
+  assert.deepStrictEqual([(await app.see()).position.map, (await app.see()).trail.map], ['customs', 'customs']);
   assert.deepStrictEqual(app.errors, []);
 });
 
