@@ -14,7 +14,9 @@ Usage: python3 tools/labyrinth-redraw.py the-labyrinth--ground.png   (trace.yml 
 import json, sys, importlib.util, numpy as np
 from PIL import Image
 from scipy import ndimage as nd
-from shapely.geometry import Polygon
+import math
+from shapely.geometry import Polygon, LineString
+from shapely.ops import unary_union
 from shapely import contains_xy
 def load(name):
     s = importlib.util.spec_from_file_location(name, f'{__file__.rsplit("/", 1)[0]}/{name}.py'); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
@@ -29,6 +31,47 @@ CUT = [
 ]
 DOORWAY = [(-49.5, -12.3), (-49.5, -11.5), (-48.5, -11.5), (-48.5, -12.3)]   # chamber 3: sealed door into the side room
 HAND = [[[-48.1, -16.7], [-44.5, -16.7]], [[-44.5, -16.7], [-44.5, -14.7]], [[-42.6, -16.7], [-31.0, -16.7]]]
+
+from skimage.morphology import skeletonize
+from skimage.draw import polygon as dpoly
+from shapely.geometry import LineString
+def centre_lines(ring, res=20, tol=0.15, minlen=0.4):
+    xs=[p[0] for p in ring]; zs=[p[1] for p in ring]
+    x0,z0=min(xs)-0.5,min(zs)-0.5
+    H=int((max(xs)-x0+0.5)*res)+2; W=int((max(zs)-z0+0.5)*res)+2
+    m=np.zeros((H,W),bool); rr,cc=dpoly([(x-x0)*res for x in xs],[(z-z0)*res for z in zs],m.shape); m[rr,cc]=True
+    sk=skeletonize(m); pts=set(zip(*np.nonzero(sk)))
+    nb=lambda p:[(p[0]+a,p[1]+b) for a in(-1,0,1) for b in(-1,0,1) if (a or b) and (p[0]+a,p[1]+b) in pts]
+    deg={p:len(nb(p)) for p in pts}
+    nodes={p for p in pts if deg[p]!=2}
+    seen=set(); paths=[]
+    for s in nodes or list(pts)[:1]:
+        for n in nb(s):
+            if (s,n) in seen: continue
+            path=[s,n]; seen.add((s,n)); seen.add((n,s)); prev,cur=s,n
+            while cur not in nodes:
+                nx=[q for q in nb(cur) if q!=prev and (cur,q) not in seen]
+                if not nx: break
+                seen.add((cur,nx[0])); seen.add((nx[0],cur)); prev,cur=cur,nx[0]; path.append(cur)
+            paths.append(path)
+    out=[]
+    for p in paths:
+        g=LineString([(x0+a/res,z0+b/res) for a,b in p]) if len(p)>1 else None
+        if g is None: continue
+        g=g.simplify(tol)
+        c=list(g.coords)
+        for a,b in zip(c,c[1:]):
+            if math.dist(a,b)>=minlen: out.append([[round(a[0],2),round(a[1],2)],[round(b[0],2),round(b[1],2)]])
+    return out
+
+
+def centre(poly):
+    c = list(poly.minimum_rotated_rectangle.exterior.coords)[:4]
+    e = [(c[i], c[(i + 1) % 4]) for i in range(4)]; L = [math.dist(a, b) for a, b in e]
+    i = 0 if L[0] >= L[1] else 1
+    (a, b), (c2, d) = e[i], e[i + 2]
+    m = lambda p, q: [round((p[0] + q[0]) / 2, 2), round((p[1] + q[1]) / 2, 2)]
+    return [m(a, d), m(b, c2)], max(L), min(L)
 
 def poly_mask(shape, pts):
     H, W = shape; vv, uu = np.mgrid[0:H, 0:W]
@@ -47,9 +90,24 @@ def main(png):
     sz = nd.sum(floor, lab, range(1, n + 1)); floor = np.isin(lab, np.nonzero(sz >= 400)[0] + 1)
     slabs = ir.orthogonal(ib.mask_to_shapes(floor, min_area=400, simp=3))
     lines, shapes = lw.walls_of('/tmp/labyrinth-cut.png')
-    # thick blocks: keep the pits (squares of 1.5 m or more), drop ragged pieces
-    keep = [s for s in shapes if Polygon(s[0]).area >= 2.0 and Polygon(s[0]).minimum_rotated_rectangle.area < 1.4 * Polygon(s[0]).area]
-    return slabs, lines + HAND, keep
+    # slanted and thick pieces: each becomes the centre line of its long side (thin, like the rest)
+    for sh in shapes:
+        lines += [l for l in centre_lines(sh[0]) if math.dist(*l) >= 0.6]
+    # walls the earlier drawing had (also from tarkov.dev's picture, Dec 15) that the thin pass missed:
+    # added back wherever no new line already runs along them
+    new = [LineString(l) for l in lines]
+    for l in json.load(open(__file__.replace('labyrinth-redraw.py', 'labyrinth-v0322-walls.json'))):
+        g = LineString(l)
+        if g.length < 0.5: continue
+        near = unary_union([n for n in new if n.distance(g) < 0.6]) if any(n.distance(g) < 0.6 for n in new) else None
+        covered = 0 if near is None else g.intersection(near.buffer(0.5)).length / g.length
+        if covered < 0.6: lines.append(l); new.append(g)
+    def snap(l):
+        (x1, z1), (x2, z2) = l; ang = abs(math.degrees(math.atan2(z2 - z1, x2 - x1))) % 180
+        if min(ang, 180 - ang) < 8: z1 = z2 = round((z1 + z2) / 2, 2)
+        elif abs(ang - 90) < 8: x1 = x2 = round((x1 + x2) / 2, 2)
+        return [[x1, z1], [x2, z2]]
+    return slabs, [snap(l) for l in lines] + HAND, []
 
 if __name__ == '__main__':
     slabs, lines, walls = main(sys.argv[1])
