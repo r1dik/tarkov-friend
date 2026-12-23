@@ -88,6 +88,9 @@ const STYLES = (process.env.PICKER_STYLES || 'svg,plain,tile').split(',');
             if (after.sel[p.key] !== fl) errors.push(`${tag} (${where.label}): click didn't pick it (picked ${after.sel[p.key]})`);
             else if (!on) errors.push(`${tag} (${where.label}): picked but the button isn't marked`);
             else if (after.print === before.print && before.sel[p.key] !== fl) errors.push(`${tag} (${where.label}): picked but the map didn't change (shows ${after.drawn.join(', ')})`);
+            // A map the app draws whole must show the drawing of the very floor that was picked.
+            const want = await page.evaluate(fl => (mapView.drawnOnly ? (fl < 0 ? 'ground' : floorsOf(metaFor(app.viewMap))[fl]?.name) : null), fl);
+            if (want && p.whole && !after.drawn.includes(want)) errors.push(`${tag} (${where.label}): picked ${want} but the map draws ${after.drawn.join(', ')}`);
             if (map === 'icebreaker') {
               const marks = await page.evaluate(() => { let full = 0, faded = 0; for (const { m } of mapView.placed) { const o = m.options.opacity ?? 1; if (o >= 1) full++; else if (o > 0) faded++; } return { full, faded, total: mapView.placed.length }; });
               if (marks.faded) errors.push(`${tag} (${where.label}): ${marks.faded} marks from other decks still show`);
