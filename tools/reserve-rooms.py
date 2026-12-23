@@ -79,8 +79,13 @@ def build(name, box, W, H, floors, turn=0, largest=False):
             if not ls.is_empty and ls.length > 0.2: lines += [[list(c) for c in s.coords] for s in getattr(ls, 'geoms', [ls]) if s.length > 0.2]
         flights = [[[list(m(a, b)), list(m(c, b)), list(m(c, d)), list(m(a, d))], k] for a, b, c, d, k in f.get('stairs', [])]
         xs = [c[0] for r in rings for c in r[0]]; zs = [c[1] for r in rings for c in r[0]]
+        dark = []
+        if False and f.get('dark'):                                     # dark rooms filled dark, so nothing under them shows through
+            dg = unary_union([Polygon([m(x, y) for x, y in sbox(*r).exterior.coords]) for r in f['dark']]).intersection(inside)
+            dark = [[[list(c) for c in q.exterior.coords]] for q in getattr(dg, 'geoms', [dg]) if q.geom_type == 'Polygon' and q.area >= 0.5]
         out.append({'map': 'reserve', 'names': [name], 'floor': fname, 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
-                    'shapes': rings, 'walls': [], 'lines': lines, 'flights': flights, 'bare': True,
+                    'shapes': rings, 'walls': [], 'lines': lines, 'flights': flights, 'dark': dark, 'bare': True,
+                    'outline': [[round(x, 2), round(z, 2)] for x, z in o.simplify(0.2).exterior.coords] if o.geom_type == 'Polygon' else [],
                     'note': "drawn by hand from Bryan's map (looked at, not traced), on tarkov.dev's outline"})
         print(name, fname, round(geo.area), 'm2,', len(lines), 'walls,', len(flights), 'stairs')
     return out

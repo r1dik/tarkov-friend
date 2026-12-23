@@ -438,6 +438,14 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
     return { key, name: g.names[0] || null, names: [...new Set(g.names)], box: g.box, floors, order: floorOrder(meta, floors), parts: g.parts, drawn, label: !!g.label, planned: g.label != null, under: !!g.under, ...(g.whole ? { whole: true } : {}), floorNames: g.floorNames };
   });
   if (wide.size) { const floors = [...wide]; blds.push({ key: '*', whole: true, floors, order: floorOrder(meta, floors), parts: [] }); }
+  // A building drawn by hand whose tarkov.dev picker box covers only part of it (Customs' big red): the box grows to
+  // the whole drawing, so the shade over the other floors covers all of it.
+  for (const b of blds) {
+    if (b.whole) continue;
+    for (const t of (window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.bare && !t.whole)) {
+      if (inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box)) b.box = joinBox(b.box, { x0: t.box[0], z0: t.box[1], x1: t.box[2], z1: t.box[3] });
+    }
+  }
   for (const b of blds) {
     if (!mapView.floorSel.has(b.key)) mapView.floorSel.set(b.key, b.floors.find(i => ls[i].show) ?? -1);
   }
@@ -879,6 +887,7 @@ const tracedFloorOf = (b, floor) => {
     wells: mine.flatMap(t => (t.wells || []).filter(sh => ins(t)([sh]))),
     shops: mine.flatMap(t => (t.shops || []).filter(ins(t))), stores: mine.flatMap(t => (t.stores || []).filter(([, p]) => ins(t)(p))), shopNames,
     walkway: mine.some(t => t.walkway), bare: mine.some(t => t.bare && t.shapes.some(ins(t))),
+    outlines: mine.filter(t => t.outline?.length && own(t)).map(t => t.outline),
   } : null;
 };
 function drawHandFloors() {
@@ -928,13 +937,13 @@ function drawHandFloors() {
   hideSvgStairsUnder(shown.filter(f => f?.bare));
 }
 // A floor drawn by hand from Bryan's plans has its own stairs, so tarkov.dev's stairs under it would show twice
-// (Customs, Dec 23): those under a hand-drawn floor are hidden while it shows.
+// (Customs, Dec 23): those inside a hand-drawn building, or under its floor, are hidden while it shows.
 const inRing = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, zi] = r[i], [xj, zj] = r[j]; if ((zi > p.z) !== (zj > p.z) && p.x < (xj - xi) * (p.z - zi) / (zj - zi) + xi) c = !c; } return c; };
 function hideSvgStairsUnder(floors) {
   const inner = mapView.svgInner, map = mapView.map;
   if (!inner || !map) return;
   for (const el of inner.querySelectorAll('[data-tf-under]')) { el.style.display = el.dataset.tfUnder; delete el.dataset.tfUnder; }
-  const rings = floors.flatMap(f => (f.slabs || []).map(sl => (Array.isArray(sl[0][0]) ? sl[0] : sl)));
+  const rings = floors.flatMap(f => [...(f.slabs || []).map(sl => (Array.isArray(sl[0][0]) ? sl[0] : sl)), ...(f.outlines || [])]);
   if (!rings.length) return;
   const rect = map.getContainer().getBoundingClientRect();
   for (const el of inner.querySelectorAll('g.tf-stairs [data-tf-flight]')) {

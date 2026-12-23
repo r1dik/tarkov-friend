@@ -48,10 +48,15 @@ def doorway(lines, x, z):
             for i in (0, 1):
                 for j in (0, 1):
                     p, q = la[i], lb[j]
-                    vert_a = abs(la[0][0] - la[1][0]) < 0.05; vert_b = abs(lb[0][0] - lb[1][0]) < 0.05
-                    hor_a = abs(la[0][1] - la[1][1]) < 0.05; hor_b = abs(lb[0][1] - lb[1][1]) < 0.05
-                    inline = (vert_a and vert_b and abs(p[0] - q[0]) < 0.1) or (hor_a and hor_b and abs(p[1] - q[1]) < 0.1)
-                    corner = (vert_a != vert_b) and (hor_a != hor_b)      # a door in a corner: one wall ends, the other turns
+                    # walls at any turn (Reserve's buildings and bunkers sit turned on the map)
+                    ua = np.subtract(la[1], la[0]); ub = np.subtract(lb[1], lb[0])
+                    na, nb = np.linalg.norm(ua), np.linalg.norm(ub)
+                    if not na or not nb: continue
+                    ua, ub = ua / na, ub / nb
+                    cross, dot = abs(ua[0] * ub[1] - ua[1] * ub[0]), abs(ua @ ub)
+                    off_line = abs(ua[0] * (q[1] - la[0][1]) - ua[1] * (q[0] - la[0][0]))
+                    inline = cross < 0.02 and off_line < 0.1
+                    corner = dot < 0.05                                   # a door in a corner: one wall ends, the other turns
                     if not (inline or corner): continue
                     g = ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5
                     if not 0.6 <= g <= 3.2: continue

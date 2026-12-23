@@ -18,7 +18,7 @@ l += wall(377, 88, 431, 88) + wall(377, 158, 428, 158) + wall(377, 185, 407.5, 1
 MECH = {'Ground': shifted({'lines': l, 'stairs': [(295.8, 65.8, 318.8, 83.3, 'up')], 'dark': [(278, 83.3, 335.4, 132.5), (377, 49, 433, 88)]}, 278, 49)}
 l = box_walls(46.5, 50.5, 198.5, 276.5)
 l += wall(62, 50.5, 62, 83) + wall(46.5, 83, 101, 83)
-l += wall(101, 135, 101, 238) + wall(101, 263, 101, 276.5)
+l += wall(101, 83, 101, 102) + wall(101, 135, 101, 238) + wall(101, 263, 101, 276.5)
 l += wall(143.75, 50.5, 143.75, 57) + wall(143.75, 79.6, 143.75, 190.8) + wall(143.75, 208.75, 143.75, 276.5)
 l += wall(143.75, 163.75, 198.5, 163.75) + wall(143.75, 226, 198.5, 226)
 MECH['2nd Floor'] = shifted({'lines': l, 'stairs': [(62, 50.5, 83, 68, 'down')], 'dark': [(143.75, 226, 200, 278)]}, 45, 49)
@@ -63,7 +63,9 @@ l += wall(330.8, 91.8, 330.8, 148.6) + wall(330.8, 191.8, 330.8, 255.6) + wall(3
 l += wall(358.8, 89.2, 412.7, 89.2) + wall(358.8, 89.2, 358.8, 153.1) + wall(358.8, 153.1, 382.7, 153.1)
 l += wall(291.2, 190.4, 330.8, 190.4) + wall(291.2, 190.4, 291.2, 233.8) + wall(291.2, 252, 291.2, 259.6) + wall(291.2, 259.6, 325.8, 259.6)
 l += box_walls(298.8, 31.5, 309.6, 77)                     # the narrow stair up to the strip at 2F's open end
-SK = {'Ground': shifted({'lines': l, 'stairs': [(382.7, 128.8, 402.7, 153.1, 'up'), (260.4, 296, 280.8, 320, 'up'), (298.8, 31.5, 309.6, 77, 'up')]}, 248.8, 17.3)}
+l += wall(361.5, 322, 400, 322)
+SK = {'Ground': shifted({'lines': l, 'stairs': [(382.7, 128.8, 402.7, 153.1, 'up'), (260.4, 296, 280.8, 320, 'up'), (298.8, 31.5, 309.6, 77, 'up')],
+                         'dark': [(259.6, 23, 270.4, 79), (284.6, 23, 296, 79), (313.5, 23, 323, 79)]}, 248.8, 17.3)}
 l = wall(25.3, 18.8, 25.3, 363.1) + wall(187.7, 18.8, 187.7, 363.1)
 l += wall(25.3, 77, 78.8, 77) + wall(87.7, 77, 187.7, 77) + wall(78.8, 31.5, 78.8, 77) + wall(87.7, 31.5, 87.7, 77) + wall(78.8, 31.5, 87.7, 31.5)
 l += wall(25.3, 363.1, 61.5, 363.1) + wall(148, 363.1, 187.7, 363.1)
@@ -74,13 +76,15 @@ SK['2nd Floor'] = shifted({'lines': l, 'stairs': [(159.6, 128.8, 177.7, 152, 'do
                           'dark': [(23.8, 128.8, 45.4, 152), (60.8, 128.8, 105.8, 152), (109.6, 228.8, 152, 250), (168.5, 228.8, 189.2, 250)]}, 23.8, 17.3)
 ENTRIES += build('skeleton', (185, -160, 221, -96), 165.4, 347.3, SK)
 
-# ---- Big red: the hall and its upstairs walkway, close-up 278 x 525.5 from (258.3, 34.5). The small building beside it
-# on his map isn't in tarkov.dev's outlines, so it isn't drawn.
+# ---- Big red: the hall, close-up 278 x 525.5 from (258.3, 34.5), and the office upstairs.
 l = box_walls(259.8, 36, 534.9, 558.5, top=[(418, 462)], bottom=[(397.5, 440)], left=[(297, 345)])
 l += wall(259.8, 356, 288.5, 356)
 BR = {'Ground': shifted({'lines': l, 'stairs': [(260, 356, 301, 387.5, 'up')]}, 258.3, 34.5)}
-BR['2nd Floor'] = shifted({'lines': wall(259.8, 356, 259.8, 539) + wall(259.8, 356, 288.5, 356),
-                           'stairs': [(260, 356, 301, 387.5, 'down')],
-                           'only': [(258.3, 356, 337.5, 539), (337.5, 539, 352.5, 551), (258.3, 539, 352.5, 551)],
-                           'dark': [(258.3, 396, 312.5, 511)]}, 258.3, 34.5)
+# 2F: the office upstairs. His picture draws it beside the hall at the same scale (11 x 23 m, as tarkov.dev's 2F): two
+# rooms and a corridor along their east side. Laid over the hall's north-west corner, its top at the stair's top.
+OX, OY = 258.3 - 60, 356 - 357.5
+l = box_walls(60 + 1.5 + OX, 357.5 + 1.5 + OY, 156 - 1.5 + OX, 556 - 1.5 + OY)
+l += wall(131 + OX, 357.5 + OY, 131 + OX, 425 + OY) + wall(131 + OX, 435 + OY, 131 + OX, 502 + OY) + wall(131 + OX, 512 + OY, 131 + OX, 556 + OY)
+l += wall(60 + OX, 456 + OY, 131 + OX, 456 + OY)
+BR['2nd Floor'] = shifted({'lines': l, 'stairs': [(260, 356, 301, 387.5, 'down')], 'only': [(60 + OX, 357.5 + OY, 156 + OX, 556 + OY)]}, 258.3, 34.5)
 ENTRIES += build('big red', (-226, -153, -193, -91), 278, 525.5, BR)
