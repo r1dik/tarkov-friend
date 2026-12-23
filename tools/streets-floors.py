@@ -49,6 +49,7 @@ def polys(src, gid):
 COPIED = [
     ('accountant building', '2nd Floor', 'Floor-3', (-96.0, 265.0, -82.0, 300.0)),   # Abandoned Factory's west block
     ('74,119', '4th Floor', 'Floor-5', (100.0, 128.0, 126.0, 150.0)),                  # Corner pub's south rooms
+    ('D3', '2nd Floor', 'Floor-1', (34.0, 384.0, 56.0, 407.5)),                          # D3, by Teppakot: 2F like its ground floor
 ]
 # Floors drawn by hand where tarkov.dev has none: the walkable (light) parts of Bryan's map, read by eye and placed
 # on tarkov.dev's building outline; rooms as boxes with walls and doorway gaps. Rects are (x0, x1, z0, z1).

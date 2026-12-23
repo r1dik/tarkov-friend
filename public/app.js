@@ -289,6 +289,7 @@ const BUILDING_PLAN = {
   // their floors are the app's own (tools/streets-floors.py), placed from his map by eye on tarkov.dev's outlines.
   'streets-of-tarkov': [
     { name: 'Cardinal B5', from: [], box: [40, -81, 71, -39], layers: ['2nd Floor', '3rd Floor'] },
+    { name: 'D3', from: [], box: [34, 384, 56, 408], layers: ['2nd Floor'] },
   ],
   customs: [
     { name: 'Boiler', from: ['boiler', 'boiler room'], box: [84, -102, 154, -33], label: false },
