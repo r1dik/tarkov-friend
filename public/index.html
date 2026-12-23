@@ -70,6 +70,7 @@
         <div id="map-quest-list" class="map-quest-list"></div>
         <p class="hint" id="position-hint">Press your screenshot key in raid to drop your position on the map.</p>
       </aside>
+      <button type="button" id="map-options" class="map-options">Map options</button>
       <div id="map" class="map"></div>
     </section>
 
@@ -146,7 +147,7 @@
         <datalist id="stash-names"></datalist>
       </div>
       <div id="flea-banner" class="banner" hidden></div>
-      <table class="flea-table">
+      <table class="flea-table flea-cards">
         <thead><tr>
           <th>Item</th><th>Flea (lowest)</th><th>Flea fee</th><th>You keep</th><th>Best trader</th><th>Sell to</th><th>₽ per slot</th><th>Buy cheapest</th>
         </tr></thead>
@@ -227,7 +228,7 @@
     </section>
 
     <section id="tab-ammo" class="tab">
-      <p class="muted">Every round of one caliber for your <b id="ammo-mode">PvP</b> character, with the cheapest place you can buy it now (trader levels are set on the Crafts &amp; barters tab; grey prices need a higher level). Click a heading to sort. The armor class boxes are a rough guide: green when penetration is at least 10 × the class, amber when it's close.</p>
+      <p class="muted">Every round of one caliber for your <b id="ammo-mode">PvP</b> character, with the cheapest place you can buy it now (trader levels are set on the Crafts &amp; barters tab; grey prices need a higher level or a quest). Click a heading to sort. The armor class boxes are a rough guide: green when penetration is at least 10 × the class, amber when it's close.</p>
       <div class="needed-filters">
         <label class="field inline">Caliber <select id="ammo-caliber"></select></label>
         <label class="check"><input type="checkbox" id="ammo-buyable"> Only rounds I can buy</label>
@@ -237,7 +238,7 @@
     </section>
 
     <section id="tab-trades" class="tab">
-      <p class="muted">Hideout crafts and trader barters for your <b id="trades-mode">PvP</b> character, by what they earn at today's prices. Inputs are priced where you can buy them cheapest now, results where they sell best after the flea fee. Tools aren't used up, so they don't count toward the cost. Station levels come from the Hideout tab; set your trader levels here.</p>
+      <p class="muted">Hideout crafts and trader barters for your <b id="trades-mode">PvP</b> character, by what they earn at today's prices. Inputs are priced where you can buy them cheapest now (one you can't buy yet shows who sells it), results where they sell best after the flea fee. Tools aren't used up, so they don't count toward the cost. Station levels come from the Hideout tab; set your trader levels here.</p>
       <div id="trades-traders" class="trades-traders"></div>
       <div class="needed-filters">
         <input type="search" id="trades-search" placeholder="Search items, stations or traders" autocomplete="off">

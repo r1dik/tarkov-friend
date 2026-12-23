@@ -53,8 +53,8 @@ function renderTrades() {
   rows.sort((a, b) => key(b) - key(a));
   const shown = rows.slice(0, 150);
   const html = shown.map(r => {
-    const ins = r.inputs.map(i => `<span class="trade-in${i.tool ? ' tool' : ''}" title="${esc(i.name)}${i.tool ? ' (tool, not used up)' : ''}${i.buy ? ` · ${tradeRub(i.buy)} at ${esc(i.buyAt)}` : ''}">${i.icon ? `<img src="${esc(i.icon)}" alt="" loading="lazy">` : ''}${i.count > 1 ? i.count + '× ' : ''}${esc(i.shortName || i.name)}${i.tool ? ' (tool)' : ''}</span>`).join('');
-    const extra = r.kind === 'craft' ? `${tradeRub(r.perHour)}/h · ${tradeDuration(r.seconds)}` : (r.saves != null ? `${r.saves >= 0 ? 'saves' : 'costs'} ${tradeRub(Math.abs(r.saves))} next to buying it` : '');
+    const ins = r.inputs.map(i => `<span class="trade-in${i.tool ? ' tool' : ''}" title="${esc(i.name)}${i.tool ? ' (tool, not used up)' : ''}${i.buy ? ` · ${tradeRub(i.buy)} at ${esc(i.buyLocked || i.buyAt)}` : ''}">${i.icon ? `<img src="${esc(i.icon)}" alt="" loading="lazy">` : ''}${i.count > 1 ? i.count + '× ' : ''}${esc(i.shortName || i.name)}${i.tool ? ' (tool)' : i.buyLocked ? ` <span class="muted small">(${esc(/^a quest/.test(i.buyLocked) ? `needs ${i.buyLocked}` : `sold at ${i.buyLocked}`)})</span>` : ''}</span>`).join('');
+    const extra = r.kind === 'craft' ? `${tradeRub(r.perHour)}/h · ${tradeDuration(r.seconds)}` : (r.saves != null ? `${tradeRub(Math.abs(r.saves))} ${r.saves >= 0 ? 'less' : 'more'} than buying it` : '');
     return `<div class="trade-row${r.available ? '' : ' locked'}">
       <div class="trade-out">${r.out.icon ? `<img src="${esc(r.out.icon)}" alt="" loading="lazy">` : ''}<div><b>${r.out.count > 1 ? r.out.count + '× ' : ''}${esc(r.out.name)}</b>
         <div class="muted small">${esc(r.where)} ${r.level}${r.kind === 'barter' && r.buyLimit ? ` · limit ${r.buyLimit}` : ''}${r.needs.length ? ` · needs ${esc(r.needs.join(', '))}` : ''}</div></div></div>
