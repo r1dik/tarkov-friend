@@ -7,8 +7,10 @@
 // PICKER_SHOTS=1 prints a small picture of the map after each Icebreaker click (PICKSHOT lines).
 const puppeteer = require('puppeteer-core');
 
-const MAPS = ['icebreaker', 'the-lab', 'reserve', 'streets-of-tarkov', 'interchange', 'customs'];
-const SIZES = [[1600, 1000], [1920, 1080], [1280, 720]];
+const MAPS = (process.env.PICKER_MAPS || 'icebreaker,the-lab,reserve,streets-of-tarkov,interchange,customs').split(',');
+// Window sizes: a laptop, a 1080p monitor, a small window, a portrait second monitor and half a screen at 150% scaling.
+const SIZES = (process.env.PICKER_SIZES || '1600x1000,1920x1080,1280x720,1080x1900,960x1000@1.5').split(',').map(t => { const [wh, s] = t.split('@'); const [w, h] = wh.split('x').map(Number); return [w, h, Number(s) || 1]; });
+const STYLES = (process.env.PICKER_STYLES || 'svg,plain,tile').split(',');
 
 (async () => {
   const [base, chrome] = process.argv.slice(2);
@@ -26,18 +28,20 @@ const SIZES = [[1600, 1000], [1920, 1080], [1280, 720]];
   };
   // What the map shows: the picked floors, and a fingerprint of what is drawn on screen.
   const shown = () => page.evaluate(() => {
-    const pane = mapView.map?.getPane('tf-drawn'), top = mapView.map?.getPane('tf-drawn-top');
+    const panes = ['tf-drawn', 'tf-drawn-top', 'tf-hand'].map(n => mapView.map?.getPane(n));
     const svgOn = mapView.svgInner ? [...mapView.svgInner.querySelectorAll('g[id]')].filter(g => !g.classList.contains('tf-hidden-layer')).map(g => g.id).join(',') : '';
     const tiles = (mapView.floorTiles || []).map(l => l._url).join(',');
-    const paths = [pane, top].map(p => p ? [...p.querySelectorAll('path')].map(e => e.getAttribute('d')).join('|') : '').join('#');
-    let h = 0; for (const ch of paths + svgOn + tiles + (mapView.handLayer ? 'h' : '')) h = (h * 31 + ch.charCodeAt(0)) | 0;
+    const paths = panes.map(p => p ? [...p.querySelectorAll('path')].map(e => e.getAttribute('d')).join('|') : '').join('#');
+    const svgShapes = (mapView.svgEls || []).filter(e => !e.el.classList.contains('tf-hidden-layer')).length;
+    const rooms = [...(mapView.map?.getPane('tf-rooms')?.querySelectorAll('*') || [])].map(e => e.textContent).join('|');
+    let h = 0; for (const ch of paths + svgOn + tiles + svgShapes + rooms + (mapView.veils || []).length) h = (h * 31 + ch.charCodeAt(0)) | 0;
     return { sel: Object.fromEntries(mapView.floorSel), drawn: (typeof drawnFloorsShown === 'function' ? drawnFloorsShown() : []).map(s => s.name), print: h };
   });
 
   let fresh = true;
-  for (const [w, h] of SIZES) {
-    await page.setViewport({ width: w, height: h });
-    for (const style of ['svg', 'plain']) {
+  for (const [w, h, scale] of SIZES) {
+    await page.setViewport({ width: w, height: h, deviceScaleFactor: scale });
+    for (const style of STYLES) {
       // A fresh profile first, then one with settings saved by an older version.
       await page.goto(base, { waitUntil: 'domcontentloaded' });
       if (fresh) { await page.evaluate(() => localStorage.clear()); fresh = false; }
