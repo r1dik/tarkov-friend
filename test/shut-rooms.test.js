@@ -9,6 +9,8 @@ const path = require('node:path');
 const KNOWN = [
   ['customs USEC building 2nd Floor', 566, -85],   // the north rooms: his map draws no door at the top of their stairs
   ['customs USEC building ground', 563, -55], ['customs USEC building ground', 565, -49], // behind their locked doors
+  ['customs boiler 3rd Floor', 117, -73],          // tarkov.dev draws a rim between the catwalks and their stair
+  ['reserve White Knight 2nd Floor', 88, -32],     // his map shuts the stair off; the way in is the green doorway on the north roof
   ['reserve Black Bishop ground', -130, -18],      // locked
   ['customs mechanic ground', 93, -165], ['customs mechanic 2nd Floor', 93, -165], // the corner behind the stairs
   ['customs mechanic 2nd Floor', 77, -148],

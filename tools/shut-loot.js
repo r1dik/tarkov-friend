@@ -47,8 +47,10 @@ for (const F of floors) {
   }
   const near = (x, z, r) => { const s = new Set(); for (let dz = -r; dz <= r; dz += G) for (let dx = -r; dx <= r; dx += G) if (Math.hypot(dx, dz) <= r) { const px = Math.floor((x + dx - x0) / G), pz = Math.floor((z + dz - z0) / G); if (px >= 0 && pz >= 0 && px < W && pz < H && comp[pz * W + px]) s.add(comp[pz * W + px]); } return s; };
   const main = C.reduce((m, c, i) => (i && (!m || c.n > C[m].n) ? i : m), 0);
-  for (const f of F.flights) { const cx = f.reduce((s, p) => s + p[0], 0) / f.length, cz = f.reduce((s, p) => s + p[1], 0) / f.length; for (const k of near(cx, cz, 0.8)) C[k].stairs = true; }
+  for (const f of F.flights) { const cx = f.reduce((s, p) => s + p[0], 0) / f.length, cz = f.reduce((s, p) => s + p[1], 0) / f.length; const at = near(cx, cz, 0.8); if (!at.size) for (const [x, z] of f) for (const k of near(x, z, 0.6)) at.add(k); /* the floor is cut out under the mall's escalators */ for (const k of at) C[k].stairs = true; }
   for (const l of locks[F.map] || []) if (l[5] === F.floor) for (const k of near(l[1], l[2], 1.8)) C[k].lock = true;
+  // The biggest room needs a way in too where the floor has stairs (White Knight's 4F was shut off from its own stair).
+  const ok = k => C[k].out || C[k].stairs || C[k].lock || (k === main && !F.flights.length);
   const mine = (spots[F.map] || []).filter(s => s[6] === F.floor && F.shapes.some(sh => inside(s[2], s[4], sh)));
   let dark = 0; const shut = {};
   for (const s of mine) {
@@ -56,11 +58,11 @@ for (const F of floors) {
     if (inDark) dark++;
     let k = comp[id(s[2], s[4])]; if (!k) k = [...near(s[2], s[4], 0.5)][0];
     if (!k) { console.log(`  INWALL ${F.map} ${F.name} ${F.floor}: ${s[0]} "${s[1]}" ${s[2]},${s[4]}`); continue; }
-    if (inDark) console.log(`  DARK ${F.map} ${F.name} ${F.floor}: ${s[0]} "${s[1]}" ${s[2]},${s[4]} y ${s[3]}${k !== main && !C[k].out && !C[k].stairs && !C[k].lock ? ' NO WAY IN' : ''}`);
-    if (k !== main && !C[k].out && !C[k].stairs && !C[k].lock) (shut[k] ||= []).push(s);
+    if (inDark) console.log(`  DARK ${F.map} ${F.name} ${F.floor}: ${s[0]} "${s[1]}" ${s[2]},${s[4]} y ${s[3]}${!ok(k) ? ' NO WAY IN' : ''}`);
+    if (!ok(+k)) (shut[k] ||= []).push(s);
   }
   for (const [k, ss] of Object.entries(shut)) { const c = C[k]; console.log(`  SHUT ${F.map} ${F.name} ${F.floor}: room ${(c.n * G * G).toFixed(1)} m2 round ${(x0 + c.sx / c.n * G).toFixed(1)},${(z0 + c.sz / c.n * G).toFixed(1)}: ${ss.map(s => `${s[0]} "${s[1]}" ${s[2]},${s[4]}`).join('; ')}`); }
   // Rooms with no way in and no loot either: a doorway may be missing there too.
-  C.forEach((c, k) => { if (k && k !== main && !c.out && !c.stairs && !c.lock && !shut[k] && c.n * G * G >= 3) { const x = x0 + c.sx / c.n * G, z = z0 + c.sz / c.n * G; console.log(`  EMPTY ${F.map} ${F.name} ${F.floor}: room ${(c.n * G * G).toFixed(1)} m2 round ${x.toFixed(1)},${z.toFixed(1)}${F.dark.some(d => inside(x, z, d)) ? ' dark' : ''}`); } });
+  C.forEach((c, k) => { if (k && !ok(k) && !shut[k] && c.n * G * G >= 3) { const x = x0 + c.sx / c.n * G, z = z0 + c.sz / c.n * G; console.log(`  EMPTY ${F.map} ${F.name} ${F.floor}: room ${(c.n * G * G).toFixed(1)} m2 round ${x.toFixed(1)},${z.toFixed(1)}${F.dark.some(d => inside(x, z, d)) ? ' dark' : ''}`); } });
   console.log(`SHUTLOOT ${F.map} | ${F.name} | ${F.floor} | spots ${mine.length} | in rooms with no way in ${Object.values(shut).flat().length} | in dark parts ${dark}`);
 }
