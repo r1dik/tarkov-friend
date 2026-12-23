@@ -68,10 +68,9 @@ def build(name, box, W, H, floors, turn=0):
         slab = full.difference(unary_union([sbox(*r) for r in f.get('dark', [])])) if f.get('dark') else full
         if f.get('cut'): slab = slab.difference(unary_union([sbox(*r) for r in f['cut']]))
         if f.get('only'): slab = slab.intersection(unary_union([sbox(*r) for r in f['only']]))
-        g = Polygon([m(x, y) for x, y in slab.exterior.coords] if slab.geom_type == 'Polygon' else []) if slab.geom_type == 'Polygon' else None
-        parts = getattr(slab, 'geoms', [slab])
+        parts = [q for q in getattr(slab, 'geoms', [slab]) if q.geom_type == 'Polygon' and q.area > 0.5]
         geo = unary_union([Polygon([m(x, y) for x, y in p.exterior.coords], [[m(x, y) for x, y in h.coords] for h in p.interiors]) for p in parts]).intersection(inside)
-        rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in h.coords] for h in q.interiors] for q in getattr(geo, 'geoms', [geo]) if q.area >= 1]
+        rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in h.coords] for h in q.interiors] for q in getattr(geo, 'geoms', [geo]) if q.geom_type == 'Polygon' and q.area >= 1]
         # outer wall along the frame's edge, with its doorways; inner walls as lines
         lines = []
         for seg in f.get('lines', []):

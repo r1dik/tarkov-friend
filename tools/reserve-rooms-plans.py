@@ -175,3 +175,99 @@ l += wall(204.7, 1.5, 204.7, 35) + wall(204.7, 35, 209.5, 35) + wall(223.5, 1.5,
 l += wall(93, 52.8, 147.5, 52.8) + wall(93.8, 52.8, 93.8, 86.5) + wall(147, 68, 147, 86.5)
 WPN['5th Floor'] = {'lines': l, 'stairs': [(40.6, 11.6, 47, 29.4, 'down'), (214, 11.6, 221, 29.4, 'down')]}
 ENTRIES += build('White Pawn', (-132, 73, -78, 104), 266, 89, WPN)
+
+def shifted(f, ox, oy):
+    """A floor written in his whole picture's units, moved to the floor's own frame (its top-left at ox, oy)."""
+    g = dict(f)
+    g['lines'] = [((a[0] - ox, a[1] - oy), (b[0] - ox, b[1] - oy)) for a, b in f.get('lines', [])]
+    g['stairs'] = [(a - ox, b - oy, c - ox, d - oy, k) for a, b, c, d, k in f.get('stairs', [])]
+    for k in ('dark', 'cut', 'only'):
+        if k in f: g[k] = [(a - ox, b - oy, c - ox, d - oy) for a, b, c, d in f[k]]
+    return g
+
+def path(*pts, gaps=()):
+    """Walls along a run of corner points; gaps as (x0, y0, x1, y1) boxes the walls skip."""
+    L = []
+    for p, q in zip(pts, pts[1:]):
+        L += wall(p[0], p[1], q[0], q[1]) if p[0] == q[0] or p[1] == q[1] else [(p, q)]
+    if not gaps: return L
+    out = []
+    for a, b in L:
+        segs = [(a, b)]
+        for gx0, gy0, gx1, gy1 in gaps:
+            nxt = []
+            for s, e in segs:
+                if s[1] == e[1] and gy0 <= s[1] <= gy1:                       # horizontal
+                    lo, hi = sorted((s[0], e[0])); y = s[1]
+                    nxt += [((x0, y), (x1, y)) for x0, x1 in ((lo, max(lo, min(hi, gx0))), (min(hi, max(lo, gx1)), hi)) if x1 - x0 > 0.3]
+                elif s[0] == e[0] and gx0 <= s[0] <= gx1:                     # vertical
+                    lo, hi = sorted((s[1], e[1])); x = s[0]
+                    nxt += [((x, y0), (x, y1)) for y0, y1 in ((lo, max(lo, min(hi, gy0))), (min(hi, max(lo, gy1)), hi)) if y1 - y0 > 0.3]
+                else: nxt.append((s, e))
+            segs = nxt
+        out += segs
+    return out
+
+# ---- White King: 4 floors, written in his picture's units; 1F's frame from (67.5, 91), 307.5 x 283.5.
+WK_OUT = [(136.25, 91), (283.75, 91), (283.75, 144), (375, 144), (375, 332.5), (308.75, 332.5), (308.75, 372), (210, 372), (210, 374.5),
+          (67.5, 374.5), (67.5, 225), (107.5, 225), (107.5, 166), (136.25, 166), (136.25, 91)]
+def inset_path(pts, gaps=(), d=1.5):
+    """Walls along an outline, moved in by half a wall so they sit inside the building's edge."""
+    from shapely.geometry import Polygon as _P
+    q = _P(pts).buffer(-d, join_style=2)
+    return path(*[(round(x, 2), round(y, 2)) for x, y in q.exterior.coords], gaps=gaps)
+# the parts of the frame outside the building (his outline), left out of every floor
+WK_CUT = [(67.5, 91, 136.25, 166), (67.5, 166, 107.5, 225), (283.75, 91, 375, 144), (308.75, 332.5, 375, 374.5), (210, 372, 308.75, 374.5)]
+l = inset_path(WK_OUT, gaps=[(261, 85, 282.5, 97), (102, 206, 113, 221), (370, 222.5, 380, 240), (311, 327, 321, 338), (152.5, 369, 178.75, 380)])
+l += wall(137.5, 167, 142.5, 167) + wall(151, 167, 221, 167) + wall(229, 167, 240, 167)
+l += wall(159.5, 167.5, 159.5, 188) + wall(159.5, 187.5, 180.5, 187.5) + wall(188, 187.5, 195, 187.5) + wall(195, 167.5, 195, 188) + wall(214.5, 167.5, 214.5, 187.5)
+l += wall(136.5, 167, 136.5, 204) + wall(136.5, 216, 136.5, 225)
+l += wall(159, 205.75, 182.5, 205.75) + wall(191, 205.75, 202.5, 205.75) + wall(209.5, 205.75, 237.5, 205.75)
+l += wall(159.5, 205.75, 159.5, 225) + wall(194.5, 205.75, 194.5, 225) + wall(237.5, 187.5, 237.5, 192.5) + wall(237.5, 200, 237.5, 230)
+l += wall(260, 105, 260, 142.5) + wall(260, 145, 260, 330)
+l += wall(230, 167.5, 260, 167.5) + wall(236, 167.5, 236, 194) + wall(236, 187, 280, 187) + wall(291, 187, 309, 187) + wall(320, 187, 372.5, 187)
+l += wall(302, 187, 302, 196) + wall(330.5, 187, 330.5, 197.5)
+l += wall(236, 200, 236, 230) + wall(225, 206, 236, 206) + wall(107.5, 225, 208.75, 225) + wall(222.5, 225, 260, 225)
+l += wall(302, 207.5, 302, 260) + wall(330.5, 209, 330.5, 221) + wall(330.5, 221, 375, 221)
+l += wall(236.5, 241, 236.5, 301) + wall(236.5, 301, 304, 301)
+l += wall(261, 281, 302.5, 281) + wall(302, 271, 302, 282.5) + wall(302, 309, 302, 330) + wall(302, 311, 330, 311)
+l += wall(330, 244.5, 375, 244.5) + wall(330.5, 244.5, 330.5, 252) + wall(330.5, 262.5, 330.5, 290) + wall(330.5, 301, 330.5, 317.5) + wall(330.5, 323.5, 330.5, 330)
+l += wall(250, 332, 307.5, 332)
+WKG = {'Ground': shifted({'lines': l, 'cut': WK_CUT, 'dark': [(237.5, 169, 260, 186)],
+                          'stairs': [(119, 169, 133, 177.5, 'up'), (108, 177.5, 117, 192.5, 'up'), (192, 172.5, 210, 187.5, 'up'),
+                                     (186, 246, 207.5, 267.5, 'up'), (241, 266, 250, 286, 'up'), (270, 281, 292.5, 300, 'up')]}, 67.5, 91)}
+def wk_outline(ox, oy, gaps=()):
+    """1F's outline moved to another floor's panel (that floor's top-left at ox, oy)."""
+    dx, dy = ox - 67.5, oy - 91
+    return inset_path([(x + dx, y + dy) for x, y in WK_OUT], gaps=gaps), [(a + dx, b + dy, c + dx, d + dy) for a, b, c, d in WK_CUT]
+# 2F (panel's top-left at 498.5, 92.75): the top wing and the hall below the middle are dark (open to 1F)
+o, cut = wk_outline(498.5, 92.75)
+l = o + wall(567, 168, 690.5, 168)
+l += wall(565.5, 188.6, 586, 188.6) + wall(590, 188.6, 615.5, 188.6) + wall(624.5, 188.6, 649.5, 188.6) + wall(656, 188.6, 688, 188.6)
+l += wall(565.5, 188.6, 565.5, 223.6) + wall(589, 188.6, 589, 223.6) + wall(540, 223.6, 665.5, 223.6)
+l += wall(690.5, 145.5, 690.5, 186) + wall(690.5, 224, 690.5, 301) + wall(665.5, 223.6, 665.5, 301) + wall(665.5, 301, 731, 301)
+l += wall(690.5, 186, 711, 186) + wall(718, 186, 743, 186) + wall(749.5, 186, 802, 186)
+l += wall(731, 205, 731, 276) + wall(731, 303, 731, 333) + wall(758.6, 187, 758.6, 298.6)
+l += wall(761, 223.6, 804, 223.6) + wall(761, 244, 804, 244) + wall(731, 311, 761, 311)
+WKG['2nd Floor'] = shifted({'lines': l, 'cut': cut, 'only': [(540, 167, 690.5, 223.6), (690.5, 145.5, 804, 333), (665.5, 223.6, 690.5, 301)],
+                            'dark': [(761, 186, 804, 223.6)],
+                            'stairs': [(624.5, 169, 645, 187, 'up'), (539.5, 176, 548.6, 192, 'up'), (549.5, 169, 565.5, 178, 'up'),
+                                       (699.5, 280, 722, 301, 'up'), (670, 260, 679, 280, 'up')]}, 498.5, 92.75)
+# 3F (panel's top-left at 68, 492.5): the top wing is one open room; the hall in the lower left is dark
+o, cut = wk_outline(68, 492.5)
+l = o + wall(260.5, 548.6, 260.5, 612) + wall(260.5, 655, 260.5, 703)
+l += wall(260.5, 587, 278.6, 587) + wall(292, 587, 308, 587) + wall(319.5, 587, 372, 587) + wall(302, 587, 302, 596) + wall(329.5, 587, 329.5, 596)
+l += wall(302, 607.7, 302, 657.7) + wall(329.5, 607.7, 329.5, 617) + wall(329.5, 635, 329.5, 689.5)
+l += wall(260.5, 627, 301, 627) + wall(331, 627, 372, 627) + wall(331, 654, 372, 654)
+l += wall(260.5, 682, 303.6, 682) + wall(302, 672, 302, 682) + wall(260.5, 702, 303.6, 702)
+l += wall(208, 623.6, 260.5, 623.6) + wall(208, 640, 208, 776) + wall(208, 652, 244.5, 652) + wall(243.6, 653, 243.6, 662) + wall(243.6, 671, 243.6, 696)
+l += wall(208, 692, 241, 692) + wall(243.6, 715, 243.6, 776) + wall(208, 736, 241, 736) + wall(260, 736, 310.5, 736)
+l += wall(262.7, 736, 262.7, 746) + wall(262.7, 757, 262.7, 776)
+WKG['3rd Floor'] = shifted({'lines': l, 'cut': cut, 'dark': [(68, 623.6, 185.5, 776), (185.5, 668, 208, 776), (260.5, 628, 301, 653)],
+                            'stairs': [(251, 546, 260.5, 578, 'up'), (272, 683, 292, 701, 'down'), (185.5, 644, 206, 667, 'down')]}, 68, 492.5)
+# 4F (panel's top-left at 498.5, 492.5): only the east part is a floor
+o, cut = wk_outline(498.5, 492.5)
+l = o + wall(695, 548.6, 695, 773.6) + wall(697, 680.5, 731, 680.5) + wall(731, 690, 731, 702) + wall(697, 702, 731, 702)
+WKG['4th Floor'] = shifted({'lines': l, 'cut': cut, 'only': [(688, 548.6, 804, 773.6)],
+                            'stairs': [(688, 555.5, 697, 578, 'down'), (697, 681, 731, 702, 'down')]}, 498.5, 492.5)
+ENTRIES += build('White King', (-81, -16, -22, 39), 307.5, 283.5, WKG)
