@@ -78,13 +78,13 @@ ENTRIES += build('skeleton', (185, -160, 221, -96), 165.4, 347.3, SK)
 
 # ---- Big red: the hall, close-up 278 x 525.5 from (258.3, 34.5), and the office upstairs.
 l = box_walls(259.8, 36, 534.9, 558.5, top=[(418, 462)], bottom=[(397.5, 440)], left=[(297, 345)])
-l += wall(259.8, 356, 288.5, 356)
-BR = {'Ground': shifted({'lines': l, 'stairs': [(260, 356, 301, 387.5, 'up')]}, 258.3, 34.5)}
+BR = {'Ground': shifted({'lines': l, 'stairs': [(313, 370, 354, 401.5, 'up')]}, 258.3, 34.5)}
 # 2F: the office upstairs. His picture draws it beside the hall at the same scale (11 x 23 m, as tarkov.dev's 2F): two
-# rooms and a corridor along their east side. Laid over the hall's north-west corner, its top at the stair's top.
-OX, OY = 258.3 - 60, 356 - 357.5
+# rooms and a corridor along their east side. His 1F puts it against the west wall; tarkov.dev's 2F and the Director's
+# office lock put it 6 m further in, so it goes where the lock is, with the stair at its north-west corner as he draws it.
+OX, OY = 311 - 60, 368 - 357.5
 l = box_walls(60 + 1.5 + OX, 357.5 + 1.5 + OY, 156 - 1.5 + OX, 556 - 1.5 + OY)
 l += wall(131 + OX, 357.5 + OY, 131 + OX, 425 + OY) + wall(131 + OX, 435 + OY, 131 + OX, 502 + OY) + wall(131 + OX, 512 + OY, 131 + OX, 556 + OY)
 l += wall(60 + OX, 456 + OY, 131 + OX, 456 + OY)
-BR['2nd Floor'] = shifted({'lines': l, 'stairs': [(260, 356, 301, 387.5, 'down')], 'only': [(60 + OX, 357.5 + OY, 156 + OX, 556 + OY)]}, 258.3, 34.5)
+BR['2nd Floor'] = shifted({'lines': l, 'stairs': [(313, 370, 354, 401.5, 'down')], 'only': [(60 + OX, 357.5 + OY, 156 + OX, 556 + OY)]}, 258.3, 34.5)
 ENTRIES += build('big red', (-226, -153, -193, -91), 278, 525.5, BR)
