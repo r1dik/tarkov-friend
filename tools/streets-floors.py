@@ -83,7 +83,7 @@ def main(path):
             # only the room around each loot spot, not the whole outline: on Bryan's map most of these floors are
             # closed off (dark shade); the Cinema's 3rd floor is its open hall
             if pick != 'cinema':
-                foot = foot.intersection(unary_union([pt.buffer(2.5, cap_style=3) for pt in pts]))
+                foot = foot.intersection(unary_union([pt.buffer(3.5, cap_style=3) for pt in pts]))
             have = unary_union([q for q in polys(src, LAYER[floor]) if q.intersects(foot)])
             g = (foot.difference(have.buffer(0.05)) if not have.is_empty else foot).simplify(0.15)
             rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in h.coords] for h in q.interiors] for q in getattr(g, 'geoms', [g]) if q.area >= 4]
