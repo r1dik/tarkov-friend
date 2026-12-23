@@ -49,8 +49,25 @@ def polys(src, gid):
                 if p.area > 1: out.append(p)
     return out
 
+# Named buildings (tarkov.dev's map labels) and the floors above ground Bryan's map shows for them, looked at by eye
+NAMED = [
+    ('center parking #4', 'Post Office', (42, 97), ['2nd Floor', '3rd Floor', '4th Floor']),
+    ('center parking #4', 'Pharmacy 1', (42, 160), ['3rd Floor', '4th Floor']),
+    ('33,201', 'Prestigio Cafe', (39, 230), ['2nd Floor', '3rd Floor', '4th Floor']),
+    ('accountant building', 'Office', (-173, 226), ['2nd Floor']),
+    ('accountant building', 'Marked Hotel', (-200, 248), ['2nd Floor']),
+    ('accountant building', 'South Hotel', (-175, 297), ['2nd Floor']),
+    ('accountant building', 'Family Market', (-223, 279), ['2nd Floor', '4th Floor']),
+    ('accountant building', 'Abandon Factory', (-119, 287), ['2nd Floor', '3rd Floor', '4th Floor']),
+    ('center parking #3', 'Pinewood Hotel', (-35, 64), ['2nd Floor', '3rd Floor']),
+    ('48,270', 'Lexos', (66, 305), ['2nd Floor']),
+    ('100,-70', 'Cardinal Apartments', (99, -71), ['2nd Floor', '3rd Floor']),
+    ('center parking', 'Kilmov Shopping Mall', (-128, -35), ['2nd Floor']),
+]
 PICKER = {'center parking #4': (32.4, 63.2, 53.8, 162.8), '74,119': (74.3, 119.4, 135.3, 157.6), 'cinema': (-195.6, 372.9, -122.8, 490.0),
-          '40,-156': (40.1, -155.5, 72.5, -115.6), '-70,-153': (-69.8, -156.0, -47.9, -141.9), 'concordia': (131.9, 340.8, 278.3, 418.0)}   # the app's picker boxes
+          '40,-156': (40.1, -155.5, 72.5, -115.6), '-70,-153': (-69.8, -156.0, -47.9, -141.9), 'concordia': (131.9, 340.8, 278.3, 418.0),
+          'center parking': (-170.5, -82.9, -15.5, 4.4), 'center parking #3': (-128.5, 41.7, -37.7, 165.8), '33,201': (33.0, 200.6, 76.1, 238.4),
+          'accountant building': (-232.9, 220.5, -82.9, 305.4), '48,270': (48.2, 269.7, 70.1, 349.4), '100,-70': (100.3, -70.4, 146.0, -13.1)}   # the app's picker boxes
 
 def main(path):
     src = open(path).read()
@@ -96,6 +113,28 @@ def main(path):
             out.append({'map': 'streets-of-tarkov', 'names': [pick], 'floor': floor, 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
                         'shapes': rings, 'walls': [], 'flights': fl, 'note': 'building outline from tarkov.dev, floor not in its drawing'})
             print(pick, floor, len(rings), 'parts', round(g.area), 'm2', [all(g.buffer(0.5).contains(pt) for pt in pts)])
+    # named buildings: each floor Bryan's map shows that tarkov.dev draws less than four fifths of
+    for pick, label, (lx, lz), floors in NAMED:
+        x0, z0, x1, z1 = PICKER[pick]; pbox = Polygon([(x0, z0), (x1, z0), (x1, z1), (x0, z1)]); lp = Point(lx, lz)
+        foot = unary_union([q for q in comps if q.distance(lp) < 6]).intersection(pbox)
+        if foot.area < 30: print('no outline for', label); continue
+        for floor in floors:
+            have = unary_union([q for q in polys(src, LAYER[floor]) if q.intersects(foot)])
+            if not have.is_empty and have.intersection(foot).area >= 0.8 * foot.area: print(label, floor, 'drawn by tarkov.dev'); continue
+            g = (foot.difference(have.buffer(0.05)) if not have.is_empty else foot)
+            done = unary_union([Polygon(r[0], r[1:]).buffer(0) for t in out if t['floor'] == floor for r in t['shapes']])
+            if not done.is_empty: g = g.difference(done.buffer(0.05))
+            g = g.simplify(0.15)
+            rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in h.coords] for h in q.interiors] for q in getattr(g, 'geoms', [g]) if q.area >= 6]
+            if not rings: continue
+            xs = [c[0] for r in rings for c in r[0]]; zs = [c[1] for r in rings for c in r[0]]
+            fl = []
+            for q in polys(src, STAIRS[floor]):
+                if q.intersects(g.buffer(2)):
+                    r = q.minimum_rotated_rectangle; fl.append([[[round(a, 2), round(b, 2)] for a, b in list(r.exterior.coords)[:4]], 'up'])
+            out.append({'map': 'streets-of-tarkov', 'names': [pick, label], 'floor': floor, 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
+                        'shapes': rings, 'walls': [], 'flights': fl, 'note': 'building outline from tarkov.dev, floor not in its drawing'})
+            print(label, floor, 'added', round(g.area), 'of', round(foot.area), 'm2')
     return out
 
 if __name__ == '__main__':
