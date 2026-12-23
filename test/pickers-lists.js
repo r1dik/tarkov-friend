@@ -62,5 +62,6 @@ async function run(name, { save, send }) {
 (async () => {
   const names = (process.env.LISTS || Object.keys(CASES).join(',')).split(',');
   const codes = await Promise.all(names.map(n => run(n, CASES[n])));
-  process.exit(codes.some(Boolean) ? 1 : 0);
+  // Leave only once everything printed is out (the pictures are long).
+  process.stdout.write('', () => process.exit(codes.some(Boolean) ? 1 : 0));
 })().catch(e => { console.error(e); process.exit(1); });
