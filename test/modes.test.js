@@ -53,6 +53,7 @@ test('switching characters: picked by hand, auto-switch from the log, quests go 
   const settings = new Settings(path.join(root, 'data'));
   settings.update({ logsPath: logsDir, screenshotsPath: path.join(root, 'Screenshots'), profiles: { pve: { playerLevel: 30 } } });
   const progress = new Progress(settings.dir);
+  progress.clearFromLogs('pvp-season', '2000-01-01T00:00:00Z'); // the old-season clear is done, so these test logs count
   const td = new TarkovDev({ cacheDir: path.join(settings.dir, 'cache'), fetchImpl: fx.makeFetch({ calls: [] }), log: { warn() {} } });
   const server = createApp({ settings, progress, td, log: { warn() {} } });
   await new Promise(r => server.listen(0, '127.0.0.1', r));

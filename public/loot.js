@@ -485,7 +485,7 @@ async function nameItem(a, f, { worker, allowText }) {
   const margin = next ? next.d - best.d : 1;
   const clear = f.filled && f.framed >= 0.6 && best.d < 0.05 && margin > 0.006;
   if (clear || !allowText || !worker) {
-    return { id: best.it.id, sure: clear, d: best.d, why: clear ? '' : 'The picture matched more than one item.', alternatives: byIcon.slice(0, 5).map(s => s.it.id) };
+    return { id: pickVersion(byIcon.filter(s => s.it.name === best.it.name), best.it).id, sure: clear, d: best.d, why: clear ? '' : 'The picture matched more than one item.', alternatives: byIcon.slice(0, 5).map(s => s.it.id) };
   }
   // Close call: read the short name (the stash reader's full check, name and picture together).
   const r = await identify(a, f, worker, -1);
@@ -541,13 +541,37 @@ function matchFullName(text) {
   const t = normName(text);
   if (t.length < 4) return null;
   let item = null, sim = 0;
+  const near = new Map(); // name -> { it, wrong letters }
   for (const it of stashUi.catalog) {
     const n = normName(it.name);
     if (Math.abs(n.length - t.length) > Math.max(4, t.length * 0.4)) continue;
     const v = textSim(n, t);
     if (v > sim) { sim = v; item = it; }
+    if (v >= 0.75 && !near.has(it.name)) near.set(it.name, { it, off: Math.round((1 - v) * Math.max(n.length, t.length)) });
   }
-  return item ? { text, item, sim, same: stashUi.catalog.filter(it => it.name === item.name) } : null;
+  if (!item) return null;
+  // About one name in ten is a letter or digit away from another (Dorm room 108 and 118, M855 and M856). When the
+  // text wasn't read letter for letter and another name fits about as well, the text alone can't settle it.
+  const off = near.get(item.name)?.off ?? 99;
+  const rivals = off ? [...near.values()].filter(r => r.it.name !== item.name && r.off <= off + 1).map(r => r.it) : [];
+  return { text, item, sim, rivals, same: stashUi.catalog.filter(it => it.name === item.name) };
+}
+
+// The item a name box means, and whether that's sure. icons: iconCandidates for the outline, closest first.
+function settleTooltip(tip, icons, fitsSize = () => true) {
+  const version = name => {
+    const all = stashUi.catalog.filter(it => it.name === name);
+    const seen = icons.filter(c => c.it.name === name);
+    const fit = all.filter(fitsSize);
+    return pickVersion(seen.length ? seen : (fit.length ? fit : all).map(it => ({ it, d: 0 })), all[0]);
+  };
+  if (!tip.rivals.length) return { pick: version(tip.item.name), sure: tip.sim >= 0.85, close: [] };
+  // Between names this close, the picture decides, if it clearly can.
+  const names = new Set([tip.item.name, ...tip.rivals.map(it => it.name)]);
+  const seen = icons.filter(c => names.has(c.it.name));
+  const next = seen.find(c => c.it.name !== seen[0].it.name);
+  const clear = seen.length && seen[0].d < 0.05 && (!next || next.d - seen[0].d > 0.006);
+  return { pick: version(clear ? seen[0].it.name : tip.item.name), sure: !!clear, close: [...names].map(version) };
 }
 
 async function readTooltip(a, cur, L, worker) {
@@ -633,18 +657,18 @@ async function lootCheck(img, info) {
   lap('tooltip');
   const fitsSize = it => !f || (it.w === f.w && it.h === f.h) || (it.w === f.h && it.h === f.w);
   let named = null;
-  let pick = null;
+  let pick = null, told = null;
   if (tip?.item && tip.sim >= 0.8) {
-    // Items that share the name (versions of one thing): the one that fits the outline, then the closest picture.
-    pick = tip.item;
-    if (tip.same.length > 1) {
-      const ids = new Set(tip.same.map(it => it.id));
-      const byIcon = f ? iconCandidates(a, f).filter(c => ids.has(c.it.id)) : [];
-      pick = byIcon[0]?.it || tip.same.find(fitsSize) || tip.item;
-    }
+    // Names close to this one, or items that share it (versions of one thing), are told apart by the picture.
+    told = settleTooltip(tip, f && (tip.rivals.length || tip.same.length > 1) ? iconCandidates(a, f) : [], fitsSize);
+    pick = told.pick;
   }
-  if (pick && tip.sim >= 0.85) {
-    named = { id: pick.id, sure: true, alternatives: [pick.id], why: fitsSize(pick) ? 'Named from the tooltip.' : "Named from the tooltip; the item's outline didn't match its size." };
+  if (told?.sure) {
+    const worths = new Set(tip.same.map(it => Math.round(it.worth || 0)));
+    const versions = tip.same.length > 1 && worths.size > 1 && pick.name === tip.item.name ? ` ${tip.same.length} items share this name at different prices; this is the one the picture fits best.` : '';
+    named = { id: pick.id, sure: true, alternatives: [pick.id], why: (fitsSize(pick) ? 'Named from the tooltip.' : "Named from the tooltip; the item's outline didn't match its size.") + versions };
+  } else if (told?.close.length) {
+    named = { id: pick.id, sure: false, alternatives: told.close.slice(0, 5).map(it => it.id), why: `The tooltip read "${tip.text}", and more than one item is named almost like that.` };
   } else {
     named = f ? await nameItem(a, f, { worker, allowText: true }) : null;
     lap('match');

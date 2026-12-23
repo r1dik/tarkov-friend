@@ -35,10 +35,10 @@ function chainNeedText(r, byId) {
   const p = byId.get(r.task?.id);
   if (!p) return null;
   const want = (r.status || []).map(s => String(s).toLowerCase());
-  const st = taskStatus(p.id);
-  const how = want.includes('complete') || !want.length ? 'done' : want.includes('active') ? 'started' : want.includes('failed') ? 'failed' : want.join('/');
-  const met = how === 'done' ? st === 'done' : how === 'started' ? st === 'active' || st === 'done' : how === 'failed' ? st === 'failed' : false;
-  return { p, how, met };
+  const failed = want.includes('failed');
+  const how = want.includes('active') ? (failed ? 'started or failed' : 'started')
+    : want.includes('complete') || !want.length ? (failed ? 'done or failed' : 'done') : failed ? 'failed' : want.join('/');
+  return { p, how, met: needMet(r) };
 }
 
 function chainRewards(t) {
@@ -56,7 +56,7 @@ function chainRewards(t) {
 
 function chainCard(t, ix, trader, seen) {
   const st = taskStatus(t.id);
-  const state = st || (isAvailable(t, seen) ? 'available' : 'locked');
+  const state = st || (isAvailable(t, seen) ? 'available' : t.hiddenUnlock && couldTake(t, seen) ? 'hidden' : 'locked');
   const link = q => `<a href="#" data-chain-go="${esc(q.id)}">${esc(q.name)}</a>${q.trader?.id !== trader ? ` <span class="muted">(${esc(q.trader?.name)})</span>` : ''}`;
   const needs = [];
   if ((t.minPlayerLevel || 0) > 1) needs.push(`<li class="${(profile().playerLevel || 1) >= t.minPlayerLevel ? 'met' : ''}">level ${t.minPlayerLevel}</li>`);
@@ -65,11 +65,12 @@ function chainCard(t, ix, trader, seen) {
     if (n) needs.push(`<li class="${n.met ? 'met' : ''}">${link(n.p)}${n.how === 'done' ? '' : ` ${esc(n.how)}`}</li>`);
   }
   for (const r of t.traderRequirements || []) needs.push(`<li>${esc(r.trader)} ${r.type === 'level' ? `level ${esc(r.value)}` : `${esc(r.type)} ${esc(r.compare)} ${esc(r.value)}`}</li>`);
+  if (t.hiddenUnlock) needs.push(`<li${st ? ' class="met"' : ''}>an unlock tarkov.dev doesn't name</li>`);
   const rewards = chainRewards(t);
   const next = (ix.leadsTo.get(t.id) || []).slice().sort((a, b) => a.name.localeCompare(b.name));
   return `<div class="quest chain-card ${esc(state)}" data-id="${esc(t.id)}">
     <h4><a href="${esc(t.wikiLink || '#')}" target="_blank" rel="noopener">${esc(t.name)}</a>${t.kappaRequired ? '<span class="tag kappa">Kappa</span>' : ''}${t.lightkeeperRequired ? '<span class="tag">LK</span>' : ''}</h4>
-    <div class="meta"><b class="chain-state">${esc({ done: 'Done', active: 'Active', failed: 'Failed', available: 'Available', locked: 'Not yet' }[state])}</b>${questMap(t.map)?.name ? ` · ${esc(questMap(t.map).name)}` : ''}</div>
+    <div class="meta"><b class="chain-state">${esc({ done: 'Done', active: 'Active', failed: 'Failed', available: 'Available', locked: 'Not yet', hidden: 'Maybe' }[state])}</b>${questMap(t.map)?.name ? ` · ${esc(questMap(t.map).name)}` : ''}</div>
     ${needs.length ? `<div class="chain-sec">Needs<ul>${needs.join('')}</ul></div>` : '<div class="chain-sec muted">Needs nothing before it</div>'}
     ${rewards.length ? `<div class="chain-sec">Rewards<ul>${rewards.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
     ${next.length ? `<div class="chain-sec">Leads to<ul>${next.map(q => `<li>${link(q)}</li>`).join('')}</ul></div>` : ''}
@@ -81,10 +82,13 @@ function chainCard(t, ix, trader, seen) {
   </div>`;
 }
 
+let chainPicked = false;
+$('#quest-trader').addEventListener('change', () => { chainPicked = false; });
 function renderQuestChain() {
   const sel = $('#quest-trader');
   let trader = sel.value;
   if (!trader) {
+    chainPicked = true; // the view picked a trader, not him: put back when he leaves it
     const first = [...sel.options].find(o => o.value && /prapor/i.test(o.textContent)) || [...sel.options].find(o => o.value);
     if (first) { trader = first.value; sel.value = trader; }
   }
@@ -121,5 +125,7 @@ $('#quest-list').addEventListener('click', e => {
 $('#quest-view').addEventListener('change', () => {
   const chain = $('#quest-view').value === 'chain';
   $('#tab-quests').classList.toggle('chain-view', chain);
+  if (!chain && chainPicked) $('#quest-trader').value = '';
+  chainPicked = false;
   renderQuests();
 });

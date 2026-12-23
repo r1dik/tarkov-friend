@@ -70,7 +70,7 @@ jobs:
             tabs)
               # Run every check even when one fails, then fail at the end.
               bad=0
-              for t in ocr stash loot hideout ammo trades chain; do node test/browser-$t.js $url "$chrome" || { echo "::error::browser-$t failed"; bad=1; }; done
+              for t in tabs ocr stash loot hideout ammo trades chain; do node test/browser-$t.js $url "$chrome" || { echo "::error::browser-$t failed"; bad=1; }; done
               exit $bad ;;
           esac
 

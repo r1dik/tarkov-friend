@@ -52,11 +52,11 @@ function renderAmmo() {
     const classes = r.classes.map((c, i) => `<span class="ac ${c}" title="Class ${i + 1}: ${c === 'good' ? 'gets through' : c === 'some' ? 'sometimes' : 'rarely'}">${i + 1}</span>`).join('');
     let buy = '<span class="muted">No trader sells it</span>';
     if (r.buy) buy = `₽${Math.round(r.buy.price).toLocaleString('en-US')} <span class="muted">${esc(r.buy.where)}${r.buy.level ? ' ' + r.buy.level : ''}</span>`;
-    else if (r.later) buy = `<span class="muted">₽${Math.round(r.later.price).toLocaleString('en-US')} at ${esc(r.later.where)} ${r.later.level || ''}</span>`;
+    else if (r.later) buy = `<span class="muted">₽${Math.round(r.later.price).toLocaleString('en-US')} at ${esc(r.later.where)} ${r.later.level || ''}${r.later.quest ? ' after a quest' : ''}</span>`;
     if (r.fleaLocked && r.fleaPrice && !r.noFlea) buy += ` <span class="muted small">(flea ₽${Math.round(r.fleaPrice).toLocaleString('en-US')} at level ${d.fleaLevel})</span>`;
-    return `<tr><td class="ammo-name">${r.icon ? `<img src="${esc(r.icon)}" alt="" loading="lazy">` : ''}<span>${esc(r.shortName || r.name)}${r.tracer ? ' <span class="muted small">tracer</span>' : ''}</span></td>
+    return `<tr><td><div class="ammo-name">${r.icon ? `<img src="${esc(r.icon)}" alt="" loading="lazy">` : ''}<span>${esc(r.shortName || r.name)}${r.tracer ? ' <span class="muted small">tracer</span>' : ''}</span></div></td>
       <td>${dmg}</td><td><b>${r.pen}</b></td><td>${r.armorDamage}</td><td>${Math.round(r.frag * 100)}%</td><td>${r.speed ? r.speed + ' m/s' : '–'}</td>
-      <td class="ac-cell">${classes}</td><td>${buy}</td></tr>`;
+      <td><div class="ac-cell">${classes}</div></td><td>${buy}</td></tr>`;
   }).join('');
   $('#ammo-table').innerHTML = rows.length ? `<table class="ammo"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
     : '<p class="muted">No rounds to show for this caliber.</p>';

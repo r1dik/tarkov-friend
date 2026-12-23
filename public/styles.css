@@ -5,7 +5,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
 a { color: var(--accent); }
-.topbar { display: flex; align-items: center; gap: 16px; height: 46px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.topbar { flex: none; display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { font-weight: 700; letter-spacing: .5px; color: var(--accent); }
 .tabs { display: flex; gap: 4px; }
 .tabs button { background: none; border: 0; color: var(--muted); padding: 8px 12px; border-radius: 6px; cursor: pointer; font: inherit; }
@@ -17,7 +17,8 @@ a { color: var(--accent); }
 .muted { color: var(--muted); }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); display: inline-block; }
 .dot.on { background: var(--good); }
-main { height: calc(100% - 46px); }
+body { display: flex; flex-direction: column; }
+main { flex: 1; min-height: 0; }
 .tab { display: none; height: 100%; }
 .tab.active { display: flex; }
 #tab-quests.active, #tab-flea.active, #tab-loot.active, #tab-settings.active { flex-direction: column; overflow: auto; padding: 12px; }
@@ -40,7 +41,7 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .map-quest-list .mq small { display: block; color: var(--muted); }
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .toolbar input[type=search] { width: 320px; }
-.quest-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 8px; }
+.quest-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 8px; }
 .quest { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 .quest.active { border-color: var(--accent); }
 .quest.done { opacity: .6; }
@@ -115,7 +116,7 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 #bpdocs-type-row { display: block; margin: 0 0 4px 24px; font-size: 12px; color: var(--muted, #9aa); }
 #bpdocs-type { max-width: 190px; }
 #valuables-min-row { display: block; margin: 0 0 4px 24px; font-size: 12px; color: var(--muted, #9aa); }
-#valuables-min { font-size: 12px; padding: 1px 2px; margin-left: 4px; }
+#valuables-min { display: inline-block; width: auto; font-size: 12px; padding: 1px 2px; margin-left: 4px; }
 .spawn { width: 9px; height: 9px; transform: translate(-50%, -50%); border-radius: 50%; background: #6ac2e6; border: 1px solid #111; }
 .popup-floor { margin-top: 4px; }
 .tf-ghost { opacity: 0; pointer-events: none; }
@@ -130,11 +131,32 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .leaflet-popup-content { margin: 10px 12px; }
 .leaflet-popup-content h4 { margin: 0 0 4px; }
 .leaflet-control-attribution { background: rgba(0,0,0,.5) !important; color: var(--muted) !important; }
+#tab-map { position: relative; }
+.map-options { display: none; }
+/* Two rows in the header when the tabs don't fit beside the badges. */
+@media (max-width: 1150px) {
+  .topbar { flex-wrap: wrap; gap: 0 12px; padding: 4px 8px 2px; }
+  .tabs { order: 3; width: 100%; flex-wrap: wrap; gap: 0 2px; }
+  .tabs button { padding: 6px 9px; white-space: nowrap; }
+  .badge { white-space: nowrap; }
+}
 @media (max-width: 700px) {
-  .sidebar { display: none; }
-  .tabs button { padding: 8px 6px; }
+  .tabs button { padding: 6px 7px; font-size: 13px; }
   .brand { display: none; }
-  .toolbar input[type=search] { width: 100%; }
+  .status { min-width: 0; }
+  #raid-badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .toolbar input[type=search], .needed-filters input[type=search] { width: 100%; min-width: 0; }
+  /* The map's sidebar opens over the map (Map options). */
+  .map-options { display: block; position: absolute; left: 10px; bottom: 14px; z-index: 1200; background: var(--accent); color: #1a1a1a; border-color: #111; font-weight: 600; box-shadow: 0 0 6px #000; }
+  .sidebar { display: none; }
+  .options-open .sidebar { display: block; position: absolute; inset: 0; width: auto; z-index: 1100; padding-bottom: 60px; }
+  /* Flea results: one card per item instead of eight columns. */
+  .flea-table.flea-cards thead { display: none; }
+  .flea-table.flea-cards, .flea-table.flea-cards tbody { display: block; }
+  .flea-table.flea-cards tr { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .flea-table.flea-cards td { display: block; border: 0; padding: 3px 0; min-width: 0; }
+  .flea-table.flea-cards td:first-child, .flea-table.flea-cards td[data-label="Sell to"] { grid-column: 1 / -1; }
+  .flea-table.flea-cards td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); }
 }
 
 /* Bringing in quests you already have */
@@ -342,3 +364,15 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 .sector-legend { background: rgba(16, 19, 22, .88); color: #e6e9ec; font: 12px/1.35 system-ui, sans-serif; padding: 6px 9px; border-radius: 6px; border: 1px solid #333a42; }
 .sector-legend b { display: block; margin-bottom: 3px; }
 .sector-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+@media (max-width: 700px) {
+  .needed-row { flex-wrap: wrap; gap: 4px 12px; }
+  .nd-item { flex-basis: 100%; }
+  .nd-count { flex-direction: row; gap: 8px; align-items: baseline; margin-right: auto; }
+  .loot-panel, .import-panel.stash-panel { overflow-x: auto; flex: none; }
+  .import-panel, .import-panel.stash-panel { margin: 0 0 12px; }
+  .toolbar #stash-toggle { margin-left: 0; }
+  .trade-row { grid-template-columns: 1fr; gap: 6px; }
+  .hideout-stations, .hideout-built-list { grid-template-columns: 1fr; }
+  .hideout-stations { flex-basis: 100%; }
+  .hideout-keep { flex-basis: 100%; max-height: none; }
+}

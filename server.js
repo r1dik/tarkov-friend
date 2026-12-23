@@ -41,7 +41,8 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   capturer = capturer || makeCapturer(settings, log);
   updater = updater || new Updater({ current: VERSION, log });
   const state = {
-    detectedMode: null, // what the game's log says this session is
+    detectedMode: null, // what the game's log last said its mode is
+    sessionMode: null, // the same, for the game session running now; null until that session says it
     modeOverride: null, // a mode picked by hand in the header, until the game reports a different one
     currentMap: null, // tarkov.dev normalizedName
     mapNameId: null,
@@ -66,7 +67,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   // its mode while a PvP season is running and the screen shows another character. Those are held.
   const logMode = () => {
     if (state.heldModeRaw) return null;
-    if (state.detectedMode) return state.detectedMode;
+    if (state.sessionMode) return state.sessionMode;
     const shown = effectiveMode();
     return state.seasonRunning && shown !== 'pvp-season' ? null : shown;
   };
@@ -100,6 +101,12 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
       return new Map(hideoutLib.itemsToKeep(st.data, progress.hideout(mode)).map(k => [k.id, { count: k.count, uses: k.uses }]));
     } catch { return new Map(); }
   }
+  // Loyalty levels by trader name (offers name the trader), and the quests this character has finished.
+  function levelsByName(mode, traders) {
+    const lv = progress.traders(mode);
+    return Object.fromEntries((traders || []).filter(x => lv[x.id]).map(x => [x.name, lv[x.id]]));
+  }
+  const doneQuests = mode => new Set(Object.entries(progress.get(mode)).filter(([, s]) => s === 'done').map(([id]) => id));
   function publicState() { return { ...state, mode: effectiveMode() }; }
   function note(text, kind = 'info') {
     const item = { text, kind, at: new Date().toISOString() };
@@ -124,6 +131,12 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   async function onGameEvent(ev) {
     try {
       switch (ev.type) {
+        case 'newSession':
+          // The game was started again: a raid the last session never ended (a crash) is over, and this
+          // session hasn't said its mode yet.
+          state.raid = null; state.position = null; state.currentMap = null; state.mapNameId = null;
+          state.sessionMode = null; state.heldModeRaw = null;
+          break;
         case 'chat':
           state.logActivity.chats++;
           if (!ev.readable) state.logActivity.unreadable++;
@@ -136,6 +149,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
             if (state.heldModeRaw !== ev.raw && !ev.replay) note(`The game says it's in "${ev.raw}" mode, which I don't know yet, so I'm holding its quest updates instead of putting them on a character.`, 'warn');
             state.heldModeRaw = ev.raw;
           } else state.heldModeRaw = null;
+          state.sessionMode = ev.mode || null;
           if (ev.mode && ev.mode !== state.detectedMode) {
             const before = effectiveMode();
             state.detectedMode = ev.mode;
@@ -172,6 +186,8 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           state.logActivity.quests++;
           if (!mode) { state.logActivity.held = (state.logActivity.held || 0) + 1; break; }
           if (mode === 'pvp-season') await startNewSeasonIfDue().catch(() => null);
+          // Reading back a session from before this character was started fresh must not bring its quests back.
+          if (ev.replay && (logTimeMs(ev.at) ?? Infinity) < Math.max(toMs(progress.resetAt(mode)), toMs(progress.logsFrom(mode)))) break;
           if (!task) {
             state.logActivity.unknown++;
             const ids = state.logActivity.unknownIds || (state.logActivity.unknownIds = []);
@@ -386,6 +402,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     logWatcher.on('status', s => { state.logs = s; broadcast('state', publicState()); });
     // One event at a time, in order: a raid start must finish before the raid goes live.
     logWatcher.on('event', ev => { eventQueue = eventQueue.then(() => onGameEvent(ev)); });
+    logWatcher.on('session', () => { eventQueue = eventQueue.then(() => onGameEvent({ type: 'newSession', replay: true })); });
     logWatcher.on('error', err => log.warn?.(`log watcher: ${err.message}`));
     logWatcher.start();
 
@@ -422,7 +439,14 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   if (settings.get('captureHotkey') || settings.get('lootCheckHotkey') || settings.get('lootScanHotkey') || settings.get('lootHover')) configureCapture().catch(err => log.warn?.(`hotkey: ${err.message}`));
 
   // --- updates ------------------------------------------------------------
-  const inRaid = () => !!(state.raid && !state.raid.ended);
+  // A raid can't run past its own clock, so one the log never ended (the game crashed or was closed) stops
+  // counting a while after it.
+  const inRaid = () => {
+    const r = state.raid;
+    if (!r || r.ended) return false;
+    const from = r.liveAt || logTimeMs(r.startedAt);
+    return !from || Date.now() < from + ((r.minutes || 60) + 15) * 60e3;
+  };
   updater.on('state', u => broadcast('update', u));
   function installUpdate() {
     return updater.install({
@@ -724,9 +748,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     if (p === '/api/ammo') {
       const mode = VALID_MODES.includes(url.searchParams.get('mode')) ? url.searchParams.get('mode') : effectiveMode();
       const [items, tr] = await Promise.all([td.getItems(mode), td.getTrades(mode).catch(() => null)]);
-      const lv = progress.traders(mode);
-      const byName = Object.fromEntries((tr?.data?.traders || []).filter(x => lv[x.id]).map(x => [x.name, lv[x.id]]));
-      const t = ammoTable(items.data.items, items.data.flea, settings.profile(mode), byName);
+      const t = ammoTable(items.data.items, items.data.flea, settings.profile(mode), levelsByName(mode, tr?.data?.traders), doneQuests(mode));
       return json(res, { mode, ...t, fleaLevel: items.data.flea?.minPlayerLevel ?? null, profile: settings.profile(mode), note: items.error || null, error: items.error || null, stale: items.stale, fetchedAt: items.fetchedAt });
     }
     // ---- hideout crafts and trader barters, with profit for this character
@@ -742,9 +764,9 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
         return json(res, { mode: m, traderLevels: levels });
       }
       const [tr, items] = await Promise.all([td.getTrades(mode), td.getItems(mode)]);
-      const done = new Set(Object.entries(progress.get(mode)).filter(([, s]) => s === 'done').map(([id]) => id));
+      const done = doneQuests(mode);
       const rows = tradeTable({ crafts: tr.data.crafts, barters: tr.data.barters, items: items.data.items, flea: items.data.flea,
-        profile: settings.profile(mode), built: progress.hideout(mode), traderLevels: progress.traders(mode), done });
+        profile: settings.profile(mode), built: progress.hideout(mode), traderLevels: progress.traders(mode), buyLevels: levelsByName(mode, tr.data.traders), done });
       return json(res, { mode, rows, traders: tr.data.traders, traderLevels: progress.traders(mode), hideoutSet: Object.keys(progress.hideout(mode)).length > 0,
         fleaLocked: (settings.profile(mode).playerLevel ?? 1) < (items.data.flea?.minPlayerLevel ?? 15), fleaLevel: items.data.flea?.minPlayerLevel ?? null,
         error: tr.error || items.error || null, stale: tr.stale || items.stale, fetchedAt: tr.fetchedAt });
@@ -790,7 +812,10 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     if (p === '/api/refresh' && req.method === 'POST') {
       const m = effectiveMode();
       const parts = [['quests', td.getTasks(m, { force: true })], ['maps and markers', td.getMaps(m, { force: true })],
-        ['item prices', td.getItems(m, { force: true })], ['map floors', td.getMapsMeta({ force: true })]];
+        ['item prices', td.getItems(m, { force: true })], ['map floors', td.getMapsMeta({ force: true })],
+        ['hideout stations', td.getHideoutStations(m, { force: true })], ['crafts and barters', td.getTrades(m, { force: true })],];
+      // Between seasons tarkov.dev may have no season dates, so those not answering isn't reported.
+      td.getSeason({ force: true }).catch(() => null);
       const done = await Promise.allSettled(parts.map(x => x[1]));
       // What tarkov.dev didn't send: a saved copy with an error, or nothing at all.
       const failed = parts.map(([what], i) => ({ what, error: done[i].status === 'rejected' ? done[i].reason?.message : done[i].value?.error })).filter(x => x.error);

@@ -45,6 +45,7 @@ function showTab(name) {
 async function loadModeData() {
   const m = app.mode;
   const [maps, tasks] = await Promise.all([api(`/api/maps?mode=${m}`), api(`/api/tasks?mode=${m}`)]);
+  if (app.mode !== m) return; // switched character while this was loading: the newer load fills the page
   const before = app.viewMap && JSON.stringify(metaFor(app.viewMap));
   app.maps = maps.maps;
   app.meta = maps.meta;
@@ -169,6 +170,13 @@ function makeCRS(meta) {
 }
 const toBounds = b => b && L.latLngBounds([b[0][1], b[0][0]], [b[1][1], b[1][0]]);
 const pos = p => L.latLng(p.z, p.x);
+
+// On a phone the sidebar (map picker, layers, raid clock, quests) opens over the map with this button.
+function showMapOptions(on) {
+  $('#tab-map').classList.toggle('options-open', on);
+  $('#map-options').textContent = on ? 'Close' : 'Map options';
+}
+$('#map-options').addEventListener('click', () => showMapOptions(!$('#tab-map').classList.contains('options-open')));
 
 // ---------------------------------------------------------------- floors
 // tarkov.dev's map drawings come with floors (layers). Each floor covers a height range, sometimes only
@@ -1288,6 +1296,8 @@ const STORES = {
     { name: 'OLI', color: '#3ddc6b', at: { x: -28, y: 27, z: 140 }, outline: [[63.1, 108.9], [49.6, 95.5], [-72.3, 95.5], [-72.3, 136.8], [-104.3, 136.8], [-104.3, 175], [-72.3, 175], [-72.3, 190.6], [69.7, 190.6], [69.7, 149.9], [63.1, 149.9]] },
   ],
 };
+// Prices and spots the map asked for: dropped when the character, its level or tarkov.dev's data changes.
+function dropMapCaches() { valuablesCache.clear(); bpDocsCache.clear(); puzzleCache.clear(); }
 // How visible markers on another floor of their building stay (the user: fainter, Dec 15).
 const OFF_FLOOR = 0.12;
 function applyFloorDim() {
@@ -1479,19 +1489,25 @@ function loyaltySeen() {
 }
 // "Could take" is a guess from what the app knows of this character: earlier quests marked done, his level
 // and the loyalty levels it has seen. A quest needing a loyalty level it hasn't seen doesn't count.
-function isAvailable(t, seen) {
+// tarkov.dev has a hidden unlock for some quests that it can't name (hiddenUnlock). Those never count, or the
+// list fills with quests he doesn't have; the log or a tap still marks them active (the user, Dec 18 and 23).
+function isAvailable(t, seen) { return !t.hiddenUnlock && couldTake(t, seen); }
+function couldTake(t, seen) {
   if (taskStatus(t.id)) return false;
   if ((t.minPlayerLevel || 0) > (profile().playerLevel || 1)) return false;
   const loyal = seen || loyaltySeen();
   if ((t.traderRequirements || []).some(r => r.type === 'level' && r.value > (loyal[r.trader] || 1))) return false;
-  return (t.taskRequirements || []).every(r => {
-    const st = taskStatus(r.task?.id);
-    const want = r.status || [];
-    if (want.includes('complete')) return st === 'done';
-    if (want.includes('active')) return st === 'active' || st === 'done';
-    if (want.includes('failed')) return st === 'failed';
-    return true;
-  });
+  return (t.taskRequirements || []).every(r => needMet(r));
+}
+// Is one earlier-quest requirement met? It lists every state it takes: "active or complete" means started,
+// "complete or failed" means over either way. Done counts as started.
+function needMet(r) {
+  const st = taskStatus(r.task?.id);
+  const want = (r.status || []).map(s => String(s).toLowerCase());
+  if (!want.length) return st === 'done';
+  return (st === 'done' && (want.includes('complete') || want.includes('active')))
+    || (st === 'active' && want.includes('active')) || (st === 'failed' && want.includes('failed'))
+    || !want.some(w => ['complete', 'active', 'failed'].includes(w));
 }
 
 const PALETTE = ['#e6b35a', '#6ac2e6', '#e67a6a', '#8ee67a', '#c28ee6', '#e6e06a', '#6ae6c2', '#e68ec8', '#a3b8e6', '#e6a36a'];
@@ -1659,6 +1675,14 @@ function areasOf(items, dist, join) {
   return areas.map(list => ({ p: mid(list), items: list }));
 }
 const isCultist = b => /sectant|cultist/i.test(`${b.key} ${b.name}`);
+// A spawn zone's name in words. tarkov.dev has the game's own code for some ("GateTowerLeft").
+function zoneLabel(n) {
+  const s = String(n || '');
+  if (!s || /\s/.test(s)) return s || 'This area';
+  const words = s.replace(/^(Bot)?Zone_?/i, '').replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/([A-Z0-9])([A-Z][a-z])/g, '$1 $2')
+    .split(' ').filter(w => w && !/\d/.test(w)).join(' ').trim();
+  return words ? words[0].toUpperCase() + words.slice(1).toLowerCase() : 'This area';
+}
 // Bosses (or cultists): one marker per area, with every boss that can spawn there.
 function drawBosses(map, entries, layerKey) {
   if (!entries.length) return;
@@ -1677,7 +1701,7 @@ function drawBosses(map, entries, layerKey) {
     for (const e of list) for (const loc of e.locations) for (const p of loc.positions) items.push({ p, zone: loc.name, chance: loc.chance });
     for (const a of areasOf(items, 120, 60)) {
       const zones = new Map();
-      for (const it of a.items) zones.set(it.zone, Math.max(zones.get(it.zone) || 0, it.chance));
+      for (const it of a.items) { const n = zoneLabel(it.zone); zones.set(n, Math.max(zones.get(n) || 0, it.chance)); }
       spots.push({ p: a.p, boss: b, chance, day, night, escorts, zones });
     }
   }
@@ -1860,7 +1884,7 @@ function drawBpDocs(map) {
 // Prices come from the server (flea after the fee, or the best trader); fetched once per map and amount.
 const valuablesCache = new Map();
 function drawValuables(map) {
-  const key = `${app.mode}:${app.viewMap}:${$('#valuables-min').value}`;
+  const key = `${app.mode}:${app.viewMap}:${$('#valuables-min').value}:${Math.floor(Date.now() / 18e5)}`; // prices move: asked again after half an hour
   const got = valuablesCache.get(key);
   if (!got) {
     valuablesCache.set(key, 'loading');
@@ -1884,8 +1908,8 @@ function drawValuables(map) {
 }
 
 function renderMapQuestList(tasks, pts) {
-  const byTask = new Map();
-  for (const pt of pts) byTask.set(pt.task.id, pt.task);
+  const byTask = new Map(), spots = new Map();
+  for (const pt of pts) { byTask.set(pt.task.id, pt.task); spots.set(pt.task.id, (spots.get(pt.task.id) || 0) + 1); }
   // Also list active quests that name this map but have no fixed spot (kill X on Customs, etc.).
   const ids = new Set(mapsOf(app.viewMap).map(m => m.id));
   for (const t of tasks) {
@@ -1905,12 +1929,13 @@ function renderMapQuestList(tasks, pts) {
   list.innerHTML = rows.map((t, i) => {
     const head = i === firstGuess ? `<p class="hint mq-guess">Quests you could pick up next (a guess from what the app knows of this character)</p>` : '';
     const objs = (t.objectives || []).filter(o => !o.optional).slice(0, 3).map(o => esc(objectiveText(o))).join('<br>');
-    const n = (mapView.markersByTask[t.id] || []).length;
+    const n = spots.get(t.id) || 0; // counted from the data, so hiding the markers doesn't make it "no fixed spot"
     return `${head}<div class="mq" data-task="${esc(t.id)}" style="border-left-color:${colorFor(t.id)}"><b>${esc(t.name)}</b>${taskStatus(t.id) ? '' : ' <span class="tag">could take</span>'}<small>${esc(t.trader?.name)} · ${n ? `${n} spot${n > 1 ? 's' : ''}` : 'no fixed spot'}</small><small>${objs}</small></div>`;
   }).join('');
   list.querySelectorAll('.mq').forEach(el => el.addEventListener('click', () => {
     const ms = mapView.markersByTask[el.dataset.task] || [];
     if (!ms.length) return;
+    showMapOptions(false);
     mapView.map.fitBounds(L.latLngBounds(ms.map(m => m.getLatLng())).pad(0.5), { maxZoom: 4 });
     showFloorsOf(ms);
     ms.forEach(m => { const d = m.getElement()?.firstChild; if (d) { d.classList.remove('flash'); void d.offsetWidth; d.classList.add('flash'); } });
@@ -1974,9 +1999,12 @@ function followMyFloor() {
 
 // ---------------------------------------------------------------- quests tab
 function fillQuestFilters() {
+  const keep = ['#quest-trader', '#quest-map'].map(s => [s, $(s).value]);
   const traders = [...new Map(app.tasks.map(t => [t.trader?.id, t.trader])).values()].filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
   $('#quest-trader').innerHTML = '<option value="">All traders</option>' + traders.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
   $('#quest-map').innerHTML = '<option value="">All maps</option>' + app.maps.filter(m => questMapKey(m.normalizedName) === m.normalizedName).sort((a, b) => a.name.localeCompare(b.name)).map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+  // What he had picked stays picked when the lists are filled again (a character switch, Refresh data).
+  for (const [s, v] of keep) if ([...$(s).options].some(o => o.value === v)) $(s).value = v;
 }
 ['#quest-search', '#quest-trader', '#quest-map', '#quest-status', '#quest-kappa'].forEach(s => $(s).addEventListener('input', renderQuests));
 
@@ -1993,6 +2021,7 @@ function renderQuests() {
     if (status === 'active' && st !== 'active') return false;
     if (status === 'done' && st !== 'done') return false;
     if (status === 'available' && !isAvailable(t, seen)) return false;
+    if (status === 'maybe' && !(t.hiddenUnlock && couldTake(t, seen))) return false;
     if (status === 'open' && !(st === 'active' || isAvailable(t, seen))) return false;
     if (trader && t.trader?.id !== trader) return false;
     if (mapId && !questMaps(t).some(m => m.id === mapId)) return false;
@@ -2004,7 +2033,9 @@ function renderQuests() {
     return true;
   }).sort((a, b) => (taskStatus(b.id) === 'active') - (taskStatus(a.id) === 'active') || (a.minPlayerLevel || 0) - (b.minPlayerLevel || 0) || a.name.localeCompare(b.name));
 
-  $('#quest-count').textContent = `${list.length} quest${list.length === 1 ? '' : 's'}`;
+  // Quests that would be on offer but for an unlock tarkov.dev can't name.
+  const hidden = status === 'available' || status === 'open' ? app.tasks.filter(t => t.hiddenUnlock && (!trader || t.trader?.id === trader) && couldTake(t, seen)).length : 0;
+  $('#quest-count').textContent = `${list.length} quest${list.length === 1 ? '' : 's'}${hidden ? ` · ${hidden} more under "Maybe available" (tarkov.dev doesn't say what unlocks them)` : ''}`;
   const shown = list.slice(0, 300);
   $('#quest-list').innerHTML = shown.map(t => {
     const st = taskStatus(t.id);
@@ -2012,7 +2043,7 @@ function renderQuests() {
     const maps = [...new Set(qm.map(m => apiMapFor(m.normalizedName)?.name || m.name).filter(Boolean))];
     return `<div class="quest ${st || ''}" data-id="${esc(t.id)}">
       <h4><a href="${esc(t.wikiLink || '#')}" target="_blank" rel="noopener">${esc(t.name)}</a>${t.kappaRequired ? '<span class="tag kappa">Kappa</span>' : ''}${t.lightkeeperRequired ? '<span class="tag">LK</span>' : ''}</h4>
-      <div class="meta">${esc(t.trader?.name)} · level ${t.minPlayerLevel || 1}${maps.length ? ' · ' + esc(maps.join(', ')) : ''}${st ? ` · <b>${esc(st)}</b>` : (isAvailable(t, seen) ? ' · available' : '')}</div>
+      <div class="meta">${esc(t.trader?.name)} · level ${t.minPlayerLevel || 1}${maps.length ? ' · ' + esc(maps.join(', ')) : ''}${st ? ` · <b>${esc(st)}</b>` : (isAvailable(t, seen) ? ' · available' : t.hiddenUnlock && couldTake(t, seen) ? " · needs an unlock tarkov.dev doesn't name" : '')}</div>
       <ul>${(t.objectives || []).map(o => `<li class="${o.optional ? 'optional' : ''}">${esc(objectiveText(o))}</li>`).join('')}</ul>
       <div class="actions">
         <button data-set="active" class="${st === 'active' ? 'on' : ''}">Active</button>
@@ -2050,6 +2081,7 @@ $('#quest-list').addEventListener('click', async e => {
 
 // After a switch to another character: prices follow the mode.
 function onModeChanged() {
+  dropMapCaches();
   if ($('#flea-search').value.trim().length >= 2) runFleaSearch();
   if (typeof renderOcrResults === 'function') renderOcrResults();
   if (typeof onStashModeChanged === 'function') onStashModeChanged();
@@ -2088,13 +2120,13 @@ async function runFleaSearch() {
     const buy = a.cheapestBuy ? `${rub(a.cheapestBuy.priceRUB)}<br><small class="muted">${esc(a.cheapestBuy.trader)}${a.cheapestBuy.level ? ` LL${a.cheapestBuy.level}` : ''}</small>` : '<span class="muted">–</span>';
     return `<tr>
       <td><div class="item-cell">${item.icon ? `<img src="${esc(item.icon)}" alt="" loading="lazy">` : ''}<div><a href="${esc(item.wiki || '#')}" target="_blank" rel="noopener">${esc(item.name)}</a><br><small class="muted">${esc(item.shortName)} · ${item.slots} slot${item.slots > 1 ? 's' : ''}${item.offers != null ? ` · ${item.offers} offers` : ''}</small>${keepTag}</div></div></td>
-      <td class="num">${item.noFlea ? '<span class="muted">Not on flea</span>' : rub(a.fleaPrice)}${ch != null && !item.noFlea ? `<br><small class="${ch >= 0 ? 'up' : 'down'}">${ch >= 0 ? '+' : ''}${ch.toFixed(1)}% 48h</small>` : ''}${item.avg24h ? `<br><small class="muted">avg ${rub(item.avg24h)}</small>` : ''}</td>
-      <td class="num">${a.fee != null ? rub(a.fee) : '–'}</td>
-      <td class="num">${a.fleaNet != null ? rub(a.fleaNet) : '–'}</td>
-      <td class="num">${a.bestTrader ? `${rub(a.bestTrader.priceRUB)}<br><small class="muted">${esc(a.bestTrader.trader)}</small>` : '<span class="muted">none</span>'}</td>
-      <td>${sell}</td>
-      <td class="num">${rub(a.perSlot)}</td>
-      <td class="num">${buy}</td>
+      <td class="num" data-label="Flea (lowest)">${item.noFlea ? '<span class="muted">Not on flea</span>' : rub(a.fleaPrice)}${ch != null && !item.noFlea ? `<br><small class="${ch >= 0 ? 'up' : 'down'}">${ch >= 0 ? '+' : ''}${ch.toFixed(1)}% 48h</small>` : ''}${item.avg24h ? `<br><small class="muted">avg ${rub(item.avg24h)}</small>` : ''}${a.oddLow ? '<br><small class="warn">Asks far over the average, so the rest uses the average.</small>' : ''}</td>
+      <td class="num" data-label="Flea fee">${a.fee != null ? rub(a.fee) : '–'}</td>
+      <td class="num" data-label="You keep">${a.fleaNet != null ? rub(a.fleaNet) : '–'}</td>
+      <td class="num" data-label="Best trader">${a.bestTrader ? `${rub(a.bestTrader.priceRUB)}<br><small class="muted">${esc(a.bestTrader.trader)}</small>` : '<span class="muted">none</span>'}</td>
+      <td data-label="Sell to">${sell}</td>
+      <td class="num" data-label="₽ per slot">${rub(a.perSlot)}</td>
+      <td class="num" data-label="Buy cheapest">${buy}</td>
     </tr>`;
   }).join('');
 }
@@ -2191,9 +2223,9 @@ async function saveSetting(patch) {
   const oldMode = app.mode;
   app.settings = res.settings;
   if (res.mode) app.mode = res.mode;
-  if (oldMode !== app.mode) await loadModeData();
   renderHeader();
   fillProfile();
+  if (oldMode !== app.mode) { onModeChanged(); await loadModeData(); }
   return res;
 }
 // Each mode is its own character. Picking one here switches everything to it.
@@ -2224,6 +2256,8 @@ $('#settings-form').addEventListener('submit', async e => {
   $('#settings-saved').textContent = res.restartNeeded ? 'Saved. Restart the app for phone access to change.' : 'Saved.';
   if (res.hotkey && typeof renderCaptureHint === 'function') { app.state.capture = { ...(app.state.capture || {}), hotkey: res.hotkey }; renderCaptureHint(); }
   setTimeout(() => ($('#settings-saved').textContent = ''), 4000);
+  // A new level or skill moves flea fees, what's for sale and which quests count.
+  onModeChanged();
   renderQuests(); drawOverlays();
 });
 // "Couldn't get quests and item prices from tarkov.dev. ..."
@@ -2236,6 +2270,7 @@ $('#refresh-data').addEventListener('click', async () => {
   let failed;
   try {
     failed = (await api('/api/refresh', { method: 'POST', body: '{}' })).failed || [];
+    onModeChanged();
     await loadModeData();
   } catch (err) { toast(`Couldn't refresh: ${err.message}`, 'warn'); return; }
   if (failed.length) toast(refreshFailText(failed), 'warn');
@@ -2264,7 +2299,8 @@ function connectEvents() {
     if (app.state.mode && app.state.mode !== app.mode) {
       app.mode = app.state.mode;
       fillProfile();
-      loadModeData().then(() => { if (typeof onModeChanged === 'function') onModeChanged(); });
+      onModeChanged();
+      loadModeData().catch(err => toast(`Couldn't load your ${MODE_LABEL[app.mode]} character: ${err.message}`, 'warn'));
     }
     renderHeader();
     renderTrackerStatus();
@@ -2310,7 +2346,10 @@ function connectEvents() {
     const updatedFrom = sessionStorage.getItem('tf-updated-from');
     if (updatedFrom !== null) { sessionStorage.removeItem('tf-updated-from'); if (updatedFrom !== boot.version) toast(`Updated to Tarkov Friend ${boot.version}.`); }
     connectEvents();
-    showTab(localStorage.getItem('tf-tab') || 'map');
+    // Open on the last tab the way a click does, so the tab loads its list too.
+    if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));
+    const last = [...document.querySelectorAll('.tabs button')].find(b => b.dataset.tab === localStorage.getItem('tf-tab'));
+    if (last) last.click(); else showTab('map');
     await loadModeData();
     if (app.settings.followRaidMap && app.state.currentMap) showMap(app.state.currentMap);
   } catch (err) {
@@ -2377,7 +2416,9 @@ function extractConditions(e) {
   const out = [];
   const cash = { '5449016a4bdc2d6f028b456f': '₽', '5696686a4bdc2da3298b456a': '$', '569668774bdc2da2298b4568': '€' }[e.pay?.id];
   if (e.pay) out.push(cash ? `Pay ${cash}${Number(e.pay.count).toLocaleString('en-US')}` : `Hand over ${e.pay.count > 1 ? e.pay.count + ' × ' : ''}${e.pay.name || e.pay.shortName || 'an item'}`);
-  const sws = [...new Set([...(EXTRACT_FIXES[app.viewMap]?.switches?.[(e.name || '').toLowerCase()] || []), ...(e.switches || [])])];
+  // In the order you pull them: power first, the extract's own button last. tarkov.dev lists them in any order.
+  const turn = s => (/power/i.test(s) ? 0 : /extract|exfil/i.test(s) ? 2 : 1);
+  const sws = [...new Set([...(EXTRACT_FIXES[app.viewMap]?.switches?.[(e.name || '').toLowerCase()] || []), ...(e.switches || [])])].sort((a, b) => turn(a) - turn(b));
   for (const sw of sws) out.push(`Pull first: ${sw}`);
   const note = EXTRACT_FIXES[app.viewMap]?.note?.[(e.name || '').toLowerCase()];
   if (note) out.push(note);
