@@ -49,6 +49,20 @@ def polys(src, gid):
 COPIED = [
     ('accountant building', '2nd Floor', 'Floor-3', (-96.0, 265.0, -82.0, 300.0)),   # Abandoned Factory's west block
 ]
+# Floors drawn by hand where tarkov.dev has none: the walkable (light) parts of Bryan's map, read by eye and placed
+# on tarkov.dev's building outline; rooms as boxes with walls and doorway gaps. Rects are (x0, x1, z0, z1).
+HAND = [
+    {'names': ['Cardinal B5'], 'floor': '2nd Floor',
+     'rects': [(52.5, 55.1, -78.1, -40.1), (40.0, 52.5, -66.4, -48.7), (40.0, 55.1, -46.1, -45.2), (40.0, 44.3, -46.1, -40.1)],
+     'lines': [[[40.0, -59.6], [49.4, -59.6]], [[40.0, -52.8], [48.6, -52.8]], [[49.4, -59.6], [49.4, -48.7]], [[47.6, -66.4], [47.6, -62.0]],
+               [[52.5, -66.4], [52.5, -63.5]], [[52.5, -62.2], [52.5, -51.0]], [[52.5, -49.6], [52.5, -48.7]]],
+     'flights': [(40.7, 43.3, -44.6, -42.0, 'up')]},
+    {'names': ['Cardinal B5'], 'floor': '3rd Floor',
+     'rects': [(52.6, 55.1, -78.1, -40.1), (55.1, 71.0, -59.2, -48.7), (55.1, 58.5, -64.8, -55.5), (58.6, 61.6, -66.6, -62.5),
+               (55.1, 71.0, -48.7, -46.1), (40.0, 55.1, -46.1, -45.2), (40.0, 44.6, -46.1, -40.1)],
+     'lines': [[[61.6, -59.2], [61.6, -48.7]], [[55.1, -59.2], [55.1, -56.5]], [[55.1, -55.0], [55.1, -48.7]], [[58.6, -64.8], [58.6, -62.5]]],
+     'flights': [(40.7, 43.3, -44.6, -42.0, 'down')]},
+]
 NAMED = [   # (picker, label, label point, floors): none yet; whole-outline slabs covered closed parts (Bryan's map, dark shade)
 ]
 PICKER = {'center parking #4': (32.4, 63.2, 53.8, 162.8), '74,119': (74.3, 119.4, 135.3, 157.6), 'cinema': (-195.6, 372.9, -122.8, 490.0),
@@ -117,6 +131,14 @@ def main(path):
         out.append({'map': 'streets-of-tarkov', 'names': [pick], 'floor': floor, 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
                     'shapes': rings, 'walls': [], 'flights': fl, 'note': f'walls as tarkov.dev draws them on {layer}'})
         print(pick, floor, 'copied from', layer, round(g.area), 'm2,', sum(len(r) - 1 for r in rings), 'rooms/holes')
+    for h in HAND:
+        g = unary_union([Polygon([(a, c), (b, c), (b, d), (a, d)]) for a, b, c, d in h['rects']])
+        rings = [[[[round(x, 2), round(z, 2)] for x, z in q.exterior.coords]] + [[[round(x, 2), round(z, 2)] for x, z in i.coords] for i in q.interiors] for q in getattr(g, 'geoms', [g])]
+        xs = [c[0] for r in rings for c in r[0]]; zs = [c[1] for r in rings for c in r[0]]
+        out.append({'map': 'streets-of-tarkov', 'names': h['names'], 'floor': h['floor'], 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
+                    'shapes': rings, 'walls': [], 'lines': h['lines'],
+                    'flights': [[[[a, c], [b, c], [b, d], [a, d]], k] for a, b, c, d, k in h['flights']], 'note': "drawn by hand from Bryan's map, on tarkov.dev's outline"})
+        print(h['names'][0], h['floor'], 'by hand', round(g.area), 'm2')
     # named buildings: each floor Bryan's map shows that tarkov.dev draws less than four fifths of
     for pick, label, (lx, lz), floors in NAMED:
         x0, z0, x1, z1 = PICKER[pick]; pbox = Polygon([(x0, z0), (x1, z0), (x1, z1), (x0, z1)]); lp = Point(lx, lz)

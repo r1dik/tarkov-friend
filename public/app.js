@@ -285,6 +285,11 @@ const BUILDING_PLAN = {
   ],
   // Customs (Bryan, Dec 15): the boiler and warehouse 17 drawn from his community plan of both; warehouse 17's
   // picker covers only that building, so the small building south of it has no upstairs.
+  // Streets (Bryan, Dec 23: "streets every building"): buildings whose upper floors tarkov.dev doesn't draw;
+  // their floors are the app's own (tools/streets-floors.py), placed from his map by eye on tarkov.dev's outlines.
+  'streets-of-tarkov': [
+    { name: 'Cardinal B5', from: [], box: [40, -81, 71, -39], layers: ['2nd Floor', '3rd Floor'] },
+  ],
   customs: [
     { name: 'Boiler', from: ['boiler', 'boiler room'], box: [84, -102, 154, -33], label: false },
     { name: 'Warehouse 17', from: ['warehouse 17'], box: [19, -95, 76, -35], label: false },
@@ -303,9 +308,11 @@ function plannedBuildings(meta, svgParts = []) {
   for (const p of BUILDING_PLAN[app.viewMap] || []) {
     const bounds = [];
     ls.forEach((l, i) => { for (const e of l.extents || []) for (const b of e.bounds || []) if (p.from.includes(b[2])) bounds.push({ i, r: rectOf(b) }); });
-    if (!bounds.length) continue;
+    // A building tarkov.dev draws no upper floor for (Streets, Dec 23) names its floors itself (layers).
+    if (!bounds.length && !p.layers) continue;
     const box = p.box ? { x0: p.box[0], z0: p.box[1], x1: p.box[2], z1: p.box[3] } : bounds.map(b => b.r).reduce(joinBox);
-    const floors = new Set(bounds.filter(b => overlapArea(b.r, box) > 0 && (p.check === false || tracedShows(ls[b.i].name, box))).map(b => b.i));
+    const floors = p.layers ? new Set(ls.map((l, i) => (p.layers.includes(l.name) ? i : -1)).filter(i => i >= 0))
+      : new Set(bounds.filter(b => overlapArea(b.r, box) > 0 && (p.check === false || tracedShows(ls[b.i].name, box))).map(b => b.i));
     const parts = svgParts.map((sp, i) => [sp, i]).filter(([sp]) => floors.has(sp.floor) && inBox({ x: (sp.box.x0 + sp.box.x1) / 2, z: (sp.box.z0 + sp.box.z1) / 2 }, box, 2)).map(([, i]) => i);
     if (floors.size) out.push({ box, floors, names: [p.name], parts, outline: true, label: p.label !== false, under: !!p.under, whole: !!p.whole, floorNames: p.floorNames });
   }
