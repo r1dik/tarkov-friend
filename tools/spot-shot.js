@@ -30,7 +30,7 @@ const puppeteer = require('puppeteer-core');
       for (const id of layers) { const el = document.getElementById(id); if (el && !el.checked) { el.checked = true; el.dispatchEvent(new Event('change')); } }
       const min = document.getElementById('valuables-min'); if (min) { min.value = [...min.options].map(o => o.value).sort((a, b) => a - b)[0] || min.value; min.dispatchEvent(new Event('change')); }
       const meta = metaFor(app.viewMap), ls = floorsOf(meta);
-      const f = floor === 'ground' ? -1 : ls.findIndex(l => l.name === floor);
+      const f = floor === 'ground' ? -1 : floor[0] === '#' ? Number(floor.slice(1)) : ls.findIndex(l => l.name === floor);   // #n: by index (a name with a ' breaks the workflow's quoting)
       const b = (bname && mapView.buildings.find(x => x.names?.includes(bname))) || mapView.buildings.find(x => !x.whole && inBox({ x: cx, z: cz }, x.box)) || mapView.buildings.find(x => x.whole);
       if (b) setBuildingFloor(b.key, f);
       // half 0: the whole map, as it opens.
