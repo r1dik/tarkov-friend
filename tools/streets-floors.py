@@ -63,7 +63,7 @@ HAND = [
      'flights': [(41.0, 42.9, -44.0, -41.6, 'up')]},
     {'names': ['Cardinal B5'], 'floor': '3rd Floor',
      'rects': [(51.67, 54.1, -75.97, -39.9), (54.1, 57.3, -63.2, -60.1), (54.1, 69.2, -58.4, -47.9), (60.7, 69.2, -47.9, -45.0),
-               (39.8, 45.7, -47.9, -38.2), (45.7, 51.67, -47.9, -45.5), (50.0, 51.67, -45.5, -39.9), (54.1, 57.3, -45.0, -39.7)],
+               (39.8, 45.7, -47.9, -38.2), (45.7, 51.67, -47.9, -45.5), (50.0, 51.67, -45.5, -39.9)],
      'lines': [[[54.1, -54.25], [58.3, -54.25]], [[58.0, -54.25], [58.0, -51.5]], [[58.0, -50.5], [58.0, -47.9]],
                [[63.36, -58.4], [63.36, -53.5]], [[63.36, -52.5], [63.36, -47.9]],
                [[60.7, -47.9], [64.5, -47.9]], [[65.5, -47.9], [69.2, -47.9]],
@@ -72,9 +72,28 @@ HAND = [
      'flights': [(40.8, 42.7, -44.0, -41.6, 'down')]},
     # Housing department 2F: the walkable corridor and stair room tarkov.dev leaves out (his inset, light parts)
     {'names': ['Housing department'], 'floor': '2nd Floor',
-     'rects': [(79.9, 81.6, 124.5, 134.0), (82.5, 88.0, 133.0, 138.0)],
+     'rects': [(82.5, 88.0, 133.0, 138.0)],
      'lines': [[[82.5, 133.0], [82.5, 135.0]], [[82.5, 136.0], [82.5, 138.0]]],
-     'flights': [(84.0, 86.0, 134.0, 136.5, 'up')]},
+     'flights': []},
+]
+def inset_map(P, G):
+    """Affine map from three points of an inset (px, py) to the same three corners of tarkov.dev's outline (x, z)."""
+    A = np.array([[px, py, 1] for px, py in P], float); X = np.linalg.solve(A, np.array([g[0] for g in G])); Z = np.linalg.solve(A, np.array([g[1] for g in G]))
+    return lambda q: (round(float(X @ [q[0], q[1], 1]), 2), round(float(Z @ [q[0], q[1], 1]), 2))
+# Corner pub 4F (his inset, light parts at the south end): inset corners (52,835) (300,835) (52,135) -> the block's corners
+CP = inset_map([(52, 835), (300, 835), (52, 135)], [(136.5, 154.4), (120.8, 160.6), (136.5 - 0.367 * 47.6, 154.4 - 0.931 * 47.6)])
+# D3 2F (his inset, light L round a closed middle): inset corners left, top, right -> tarkov.dev's ground-floor corners
+D3 = inset_map([(140, 268), (460, 85), (580, 300)], [(55.5, 388.0), (47.2, 382.6), (33.5, 403.5)])
+ANGLED = [
+    {'names': ['Corner pub'], 'floor': '4th Floor',
+     'polys': [[(52, 635), (195, 635), (195, 690), (52, 690)], [(175, 690), (255, 690), (255, 740), (175, 740)], [(200, 740), (255, 740), (255, 835), (200, 835)],
+               [(255, 695), (300, 695), (300, 745), (255, 745)], [(255, 795), (300, 795), (300, 835), (255, 835)]],
+     'lines': [[(125, 640), (125, 668)], [(255, 700), (255, 712)], [(255, 730), (255, 745)], [(255, 800), (255, 812)], [(200, 750), (200, 835)]],
+     'flights': [[(78, 642), (120, 642), (120, 684), (78, 684)]], 'map': CP},
+    {'names': ['D3'], 'floor': '2nd Floor',
+     'polys': [[(140, 268), (460, 85), (580, 300), (258, 478)]], 'minus': [[(262, 245), (432, 140), (432, 105), (455, 90), (575, 295), (525, 305), (515, 282), (320, 355)]],
+     'lines': [[(210, 385), (240, 370)], [(270, 355), (320, 440)]],
+     'flights': [[(350, 330), (405, 305), (415, 325), (360, 350)]], 'map': D3},
 ]
 NAMED = [   # (picker, label, label point, floors): none yet; whole-outline slabs covered closed parts (Bryan's map, dark shade)
 ]
@@ -143,8 +162,20 @@ def main(path):
         out.append({'map': 'streets-of-tarkov', 'names': [pick], 'floor': floor, 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
                     'shapes': rings, 'walls': [], 'flights': fl, 'note': f'walls as tarkov.dev draws them on {layer}'})
         print(pick, floor, 'copied from', layer, round(g.area), 'm2,', sum(len(r) - 1 for r in rings), 'rooms/holes')
+    walls = unary_union(buildings)
+    for h in ANGLED:
+        m = h['map']
+        g = unary_union([Polygon([m(q) for q in p]) for p in h['polys']])
+        if h.get('minus'): g = g.difference(unary_union([Polygon([m(q) for q in p]) for p in h['minus']]))
+        g = g.intersection(walls)                       # nothing crosses an outer wall
+        rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in i.coords] for i in q.interiors] for q in getattr(g, 'geoms', [g]) if q.area >= 2]
+        xs = [c[0] for r in rings for c in r[0]]; zs = [c[1] for r in rings for c in r[0]]
+        out.append({'map': 'streets-of-tarkov', 'names': h['names'], 'floor': h['floor'], 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
+                    'shapes': rings, 'walls': [], 'lines': [[list(m(a)), list(m(b))] for a, b in h['lines']],
+                    'flights': [[[list(m(q)) for q in f], 'up'] for f in h['flights']], 'note': "drawn by hand from Bryan's map, on tarkov.dev's outline"})
+        print(h['names'][0], h['floor'], 'by hand (angled)', round(g.area), 'm2')
     for h in HAND:
-        g = unary_union([Polygon([(a, c), (b, c), (b, d), (a, d)]) for a, b, c, d in h['rects']])
+        g = unary_union([Polygon([(a, c), (b, c), (b, d), (a, d)]) for a, b, c, d in h['rects']]).intersection(walls)
         rings = [[[[round(x, 2), round(z, 2)] for x, z in q.exterior.coords]] + [[[round(x, 2), round(z, 2)] for x, z in i.coords] for i in q.interiors] for q in getattr(g, 'geoms', [g])]
         xs = [c[0] for r in rings for c in r[0]]; zs = [c[1] for r in rings for c in r[0]]
         out.append({'map': 'streets-of-tarkov', 'names': h['names'], 'floor': h['floor'], 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
