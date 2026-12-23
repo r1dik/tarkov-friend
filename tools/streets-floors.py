@@ -48,6 +48,7 @@ def polys(src, gid):
 # above or below, with the same walls: (picker, floor, copied from layer, (x0, z0, x1, z1) of the part)
 COPIED = [
     ('accountant building', '2nd Floor', 'Floor-3', (-96.0, 265.0, -82.0, 300.0)),   # Abandoned Factory's west block
+    ('74,119', '4th Floor', 'Floor-5', (100.0, 128.0, 126.0, 150.0)),                  # Corner pub's south rooms
 ]
 # Floors drawn by hand where tarkov.dev has none: the walkable (light) parts of Bryan's map, read by eye and placed
 # on tarkov.dev's building outline; rooms as boxes with walls and doorway gaps. Rects are (x0, x1, z0, z1).
@@ -100,9 +101,8 @@ def main(path):
                 blk = unary_union([b for b in buildings if b.buffer(1).contains(pt)])
                 foot = foot.union(blk.intersection(pt.buffer(9, cap_style=3)).intersection(pbox))
             # only the room around each loot spot, not the whole outline: on Bryan's map most of these floors are
-            # closed off (dark shade); the Cinema's 3rd floor is its open hall
-            if pick != 'cinema':
-                foot = foot.intersection(unary_union([pt.buffer(3.5, cap_style=3) for pt in pts]))
+            # closed off (dark shade), the Cinema's 3rd floor too outside the hall tarkov.dev draws
+            foot = foot.intersection(unary_union([pt.buffer(3.5, cap_style=3) for pt in pts]))
             have = unary_union([q for q in polys(src, LAYER[floor]) if q.intersects(foot)])
             g = (foot.difference(have.buffer(0.05)) if not have.is_empty else foot).simplify(0.15)
             rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in h.coords] for h in q.interiors] for q in getattr(g, 'geoms', [g]) if q.area >= 4]
