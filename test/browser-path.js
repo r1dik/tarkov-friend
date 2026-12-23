@@ -23,11 +23,11 @@ const WAYS = {
   const point = (n, g) => post('/api/settings', { logsPath: g.logs, screenshotsPath: g.shots }).then(() => n);
   const { maps } = await fetch(`${base}/api/maps?mode=regular`).then(r => r.json());
   const way = name => {
-    const m = maps.find(x => x.normalizedName === name), spots = [...m.pmcSpawns, ...m.loot].map(s => s.position), used = new Set();
+    const m = maps.find(x => x.normalizedName === name), spots = [...m.pmcSpawns, ...m.loot].map(s => s.position), used = [];
     return WAYS[name].at.map(([x, z, lo = -50, hi = 50], i) => {
       const from = i ? spots.slice(m.pmcSpawns.length) : m.pmcSpawns.map(s => s.position).filter(p => p.y >= lo && p.y < hi);
-      const p = from.filter(p => p.y >= lo && p.y < hi && !used.has(p)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0] || spots[0];
-      used.add(p);
+      const p = from.filter(p => p.y >= lo && p.y < hi && !used.some(u => Math.hypot(u.x - p.x, u.z - p.z) < 6)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0] || spots[0];
+      used.push(p);
       return [p.x, p.y, p.z];
     });
   };
@@ -137,6 +137,9 @@ const WAYS = {
     // Every stop is drawn where the map puts its place, turned maps too.
     const off = await page.evaluate(() => Math.max(...mapView.path.dots.map(({ m, p }) => { const e = m.getElement().getBoundingClientRect(), r = mapView.map.getContainer().getBoundingClientRect(), q = mapView.map.latLngToContainerPoint(pos(p)); return Math.hypot(e.x + e.width / 2 - r.x - q.x, e.y + e.height / 2 - r.y - q.y); })));
     check(off < 2, `${name}: stops sit on their places (off by ${off.toFixed(1)} px)`);
+    // The arrow looks the way he walked last (each made-up shot looks along its own leg).
+    const turn = await page.evaluate(() => { const [a, b] = mapView.path.dots.slice(-2).map(d => mapView.map.latLngToContainerPoint(pos(d.p))); const deg = Number(/rotate\(([-\d.]+)deg/.exec(document.querySelector('#map .me svg').style.transform)[1]); return Math.abs(((deg - Math.atan2(b.x - a.x, a.y - b.y) * 180 / Math.PI) % 360 + 540) % 360 - 180); });
+    check(turn < 3, `${name}: his arrow points along the last leg (off by ${turn.toFixed(1)} degrees)`);
     const fit = p => p.evaluate(() => { mapView.map.closePopup(); mapView.map.fitBounds(L.latLngBounds(mapView.path.dots.map(d => pos(d.p))).pad(0.15), { animate: false }); });
     await wait(2500); await fit(page); await wait(1500); await shot(page, `${name}-way`);
     if (name === 'customs') { await page.evaluate(() => mapView.map.fitBounds(L.latLngBounds([[120, 160], [195, 250]]), { animate: false })); await wait(1200); await shot(page, 'customs-dorms'); }
