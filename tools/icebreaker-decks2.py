@@ -108,7 +108,8 @@ def build(cap, shots):
             ring = nd.binary_dilation(mm, iterations=5) & ~mm
             if (deck[big] & ring).sum() < 0.5 * ring.sum(): box_[sl] &= ~m
         icon = nd.binary_dilation(icon, structure=disk(9))           # an icon and its outline sit on the deck
-        floor = deck | white | (black & nd.binary_dilation(deck, iterations=4)) | box_ | (icon & nd.binary_dilation(deck, iterations=6))
+        floor = deck | white | (black & nd.binary_dilation(deck, iterations=4)) | box_
+        floor |= icon & nd.binary_fill_holes(nd.binary_closing(floor, structure=disk(3)))   # icons on the deck, not writing beside it
         whole = nd.binary_fill_holes(floor)
         void = nd.binary_opening(whole & ~floor, structure=np.ones((13, 13), bool))      # open areas over 1.3 m across
         floor = whole & ~void
