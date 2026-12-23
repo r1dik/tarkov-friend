@@ -115,4 +115,8 @@ data = json.loads(arr.rstrip().rstrip(';'))
 mine = {(e['names'][0], e['floor']) for e in ENTRIES}
 names = {e['names'][0] for e in ENTRIES}
 data = [e for e in data if not (e['map'] == 'reserve' and e['names'][0] in names)] + ENTRIES
+for e in data:
+    if e['map'] == 'reserve' and e['names'][0] == 'Underground':
+        for seg in UG_ADD:
+            if seg not in e['lines']: e['lines'].append(seg)
 open(OUT, 'w').write(head + 'window.TRACED_FLOORS = ' + json.dumps(data, separators=(',', ':')) + ';\n')

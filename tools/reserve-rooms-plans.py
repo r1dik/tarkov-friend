@@ -314,3 +314,26 @@ TDN['3rd Floor'] = {'lines': l, 'cut': TD_CUT, 'only': [(33.3, 52, 73.3, 92), (5
                                                      (246.7, 152, 290, 192), (70, 235, 150, 262), (190, 235, 270, 262), (310, 63, 333, 92)],
                     'stairs': [(76.7, 72, 86.7, 98.7, 'down'), (256.7, 72, 266.7, 98.7, 'down'), (93.3, 152, 116.7, 168.7, 'down'), (223, 152, 246.7, 168.7, 'down')]}
 ENTRIES += build('train depot', (133, -179, 195, -116), 356, 293, TDN)
+
+# ---- White King 3F: the locked RB-RH room (dark on his map) walled in, its door at the lock's corner.
+WKG3 = [e for e in ENTRIES if e['names'][0] == 'White King' and e['floor'] == '3rd Floor'][0]
+_m = frame(outline((-81, -16, -22, 39)), 307.5, 283.5)
+for a, b in [((260.5 - 68, 627 - 492.5), (260.5 - 68, 653 - 492.5)), ((268 - 68, 653 - 492.5), (301 - 68, 653 - 492.5)), ((301 - 68, 627 - 492.5), (301 - 68, 653 - 492.5))]:
+    WKG3['lines'].append([list(_m(*a)), list(_m(*b))])
+
+# ---- Underground: RB-OP's room under White King closed on its west side, a door beside the lock
+# (tarkov.dev's floor there leaves the room open to the room next to it).
+UG_ADD = [[[-68.43, 23.85], [-68.69, 22.88]], [[-69.0, 21.72], [-69.42, 20.18]]]
+
+# ---- The east bunker: tarkov.dev's floor picture there is blank, so the loot spots in it (six, at its floor's height)
+# get the room round each, square to the bunker beside them (turned as its walls are), so they sit on a floor.
+import math as _math
+def _room(x, z, half=3.5, turn=-15.0):
+    c, s = _math.cos(_math.radians(turn)), _math.sin(_math.radians(turn))
+    return [[round(x + c * dx - s * dz, 2), round(z + s * dx + c * dz, 2)] for dx, dz in ((-half, -half), (half, -half), (half, half), (-half, half), (-half, -half))]
+_spots = [(179.39, 20.34), (180.29, 22.06), (169.70, 11.45), (174.83, 7.73), (133.13, -12.22), (182.34, 24.15)]
+from shapely.geometry import Polygon as _Poly
+_g = unary_union([_Poly(_room(x, z)) for x, z in _spots])
+_rings = [[[list(c) for c in q.exterior.coords]] for q in getattr(_g, 'geoms', [_g])]
+ENTRIES.append({'map': 'reserve', 'names': ['east bunker'], 'floor': 'Bunkers', 'whole': True, 'box': [126, -26, 238, 45], 'shapes': _rings, 'walls': [], 'lines': [], 'flights': [],
+                'note': 'drawn by hand: the rooms round the loot spots tarkov.dev shows no floor for'})
