@@ -18,12 +18,6 @@ FLOORS = [
     ('cinema', '3rd Floor', (-179.3, 417.1)), ('cinema', '3rd Floor', (-179.9, 382.5)),
     ('40,-156', '2nd Floor', (63.6, -131.3)), ('40,-156', '2nd Floor', (70.7, -136.1)),
     ('-70,-153', '2nd Floor', (-56.1, -154.9)),
-    # Concordia's L-shaped block (north wing and east tower) has a 2nd and 3rd floor along both arms (Bryan's map,
-    # looked at by eye); tarkov.dev draws only some rooms of the north wing and, on 2F, the east tower: the rest is
-    # the block's outline from its drawing
-    ('concordia', '2nd Floor', (200.0, 408.0), (150.0, 396.0, 273.0, 419.0)),
-    ('concordia', '3rd Floor', (200.0, 408.0), (150.0, 396.0, 273.0, 419.0)),
-    ('concordia', '3rd Floor', (267.0, 370.0), (257.0, 342.0, 279.0, 397.0)),
 ]
 STAIRS = {'2nd Floor': 'Stairs-2', '3rd Floor': 'Stairs-3', '4th Floor': 'Stairs-4', '5th Floor': 'Stairs-5'}
 LAYER = {'2nd Floor': 'Floor-2', '3rd Floor': 'Floor-3', '4th Floor': 'Floor-4', '5th Floor': 'Floor-5'}
@@ -50,19 +44,7 @@ def polys(src, gid):
     return out
 
 # Named buildings (tarkov.dev's map labels) and the floors above ground Bryan's map shows for them, looked at by eye
-NAMED = [
-    ('center parking #4', 'Post Office', (42, 97), ['2nd Floor', '3rd Floor', '4th Floor']),
-    ('center parking #4', 'Pharmacy 1', (42, 160), ['3rd Floor', '4th Floor']),
-    ('33,201', 'Prestigio Cafe', (39, 230), ['2nd Floor', '3rd Floor', '4th Floor']),
-    ('accountant building', 'Office', (-173, 226), ['2nd Floor']),
-    ('accountant building', 'Marked Hotel', (-200, 248), ['2nd Floor']),
-    ('accountant building', 'South Hotel', (-175, 297), ['2nd Floor']),
-    ('accountant building', 'Family Market', (-223, 279), ['2nd Floor', '4th Floor']),
-    ('accountant building', 'Abandon Factory', (-119, 287), ['2nd Floor', '3rd Floor', '4th Floor']),
-    ('center parking #3', 'Pinewood Hotel', (-35, 64), ['2nd Floor', '3rd Floor']),
-    ('48,270', 'Lexos', (66, 305), ['2nd Floor']),
-    ('100,-70', 'Cardinal Apartments', (99, -71), ['2nd Floor', '3rd Floor']),
-    ('center parking', 'Kilmov Shopping Mall', (-128, -35), ['2nd Floor']),
+NAMED = [   # (picker, label, label point, floors): none yet; whole-outline slabs covered closed parts (Bryan's map, dark shade)
 ]
 PICKER = {'center parking #4': (32.4, 63.2, 53.8, 162.8), '74,119': (74.3, 119.4, 135.3, 157.6), 'cinema': (-195.6, 372.9, -122.8, 490.0),
           '40,-156': (40.1, -155.5, 72.5, -115.6), '-70,-153': (-69.8, -156.0, -47.9, -141.9), 'concordia': (131.9, 340.8, 278.3, 418.0),
@@ -98,6 +80,10 @@ def main(path):
                 if not foot.is_empty and foot.buffer(0.5).contains(pt): continue
                 blk = unary_union([b for b in buildings if b.buffer(1).contains(pt)])
                 foot = foot.union(blk.intersection(pt.buffer(9, cap_style=3)).intersection(pbox))
+            # only the room around each loot spot, not the whole outline: on Bryan's map most of these floors are
+            # closed off (dark shade); the Cinema's 3rd floor is its open hall
+            if pick != 'cinema':
+                foot = foot.intersection(unary_union([pt.buffer(2.5, cap_style=3) for pt in pts]))
             have = unary_union([q for q in polys(src, LAYER[floor]) if q.intersects(foot)])
             g = (foot.difference(have.buffer(0.05)) if not have.is_empty else foot).simplify(0.15)
             rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in h.coords] for h in q.interiors] for q in getattr(g, 'geoms', [g]) if q.area >= 4]
