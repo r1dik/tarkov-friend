@@ -316,7 +316,7 @@ TDN['3rd Floor'] = {'lines': l, 'cut': TD_CUT, 'only': [(33.3, 52, 73.3, 92), (5
 ENTRIES += build('train depot', (133, -179, 195, -116), 356, 293, TDN)
 
 # ---- White King 3F: the locked RB-RH room (dark on his map) walled in, its door at the lock's corner.
-WKG3 = [e for e in ENTRIES if e['names'][0] == 'White King' and e['floor'] == '3rd Floor'][0]
+WKG3 = ([e for e in ENTRIES if e['names'][0] == 'White King' and e['floor'] == '3rd Floor'] or [{'lines': []}])[0]
 _m = frame(outline((-81, -16, -22, 39)), 307.5, 283.5)
 for a, b in [((260.5 - 68, 627 - 492.5), (260.5 - 68, 653 - 492.5)), ((268 - 68, 653 - 492.5), (301 - 68, 653 - 492.5)), ((301 - 68, 627 - 492.5), (301 - 68, 653 - 492.5))]:
     WKG3['lines'].append([list(_m(*a)), list(_m(*b))])
