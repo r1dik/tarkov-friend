@@ -33,30 +33,46 @@ jobs:
 
   live-data:
     # Checks the app's queries against the real tarkov.dev. A tarkov.dev outage shouldn't block a release.
+    # The checks run side by side, one job each, so the slowest one sets the time.
     runs-on: ubuntu-latest
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [data, markers, pickers-wide, pickers-tall, pickers-plain, map, tabs]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node test/live-check.js
-      - run: node tools/probe-shapes.js || true
+      - if: matrix.check == 'data'
+        run: |
+          node test/live-check.js
+          node tools/probe-shapes.js || true
       - name: Quest pictures, map layers and stash value in Chrome
+        if: matrix.check != 'data'
         run: |
           npm install --no-save puppeteer-core@23
           export TF_DATA_DIR="$RUNNER_TEMP/tf" PORT=7399
           node server.js --no-open &
           sleep 5
-          # Run every check even when one fails, then fail at the end.
-          bad=0
-          node tools/align-shots.js http://localhost:7399 "$(which google-chrome || which chromium)" || true
-          # Every loot marker against its drawn floor (counts only; pictures with the trace workflow's markers run).
-          MARKER_SHOTS=0 MARKER_GROUP_SHOTS=0 node tools/marker-check.js http://localhost:7399 "$(which google-chrome || which chromium)" | grep '^MARKERS' || true
+          chrome="$(which google-chrome || which chromium)"; url=http://localhost:7399
           # Every floor button clicked with the mouse (Icebreaker's 13 decks in full); two window sizes and two styles here, all of them by hand in the trace workflow.
-          PICKER_SIZES=1600x1000,1080x1900 PICKER_STYLES=svg,plain node test/browser-pickers.js http://localhost:7399 "$(which google-chrome || which chromium)" || { echo "::error::browser-pickers failed"; bad=1; }
-          for t in ocr map stash loot hideout ammo trades chain; do node test/browser-$t.js http://localhost:7399 "$(which google-chrome || which chromium)" || { echo "::error::browser-$t failed"; bad=1; }; done
-          exit $bad
+          case "${{ matrix.check }}" in
+            markers)
+              node tools/align-shots.js $url "$chrome" || true
+              # Every loot marker against its drawn floor (counts only; pictures with the trace workflow's markers run).
+              MARKER_SHOTS=0 MARKER_GROUP_SHOTS=0 node tools/marker-check.js $url "$chrome" | grep '^MARKERS' || true ;;
+            pickers-wide) PICKER_SIZES=1600x1000 PICKER_STYLES=svg node test/browser-pickers.js $url "$chrome" ;;
+            pickers-tall) PICKER_SIZES=1080x1900 PICKER_STYLES=svg node test/browser-pickers.js $url "$chrome" ;;
+            pickers-plain) PICKER_SIZES=1600x1000,1080x1900 PICKER_STYLES=plain node test/browser-pickers.js $url "$chrome" ;;
+            map) node test/browser-map.js $url "$chrome" ;;
+            tabs)
+              # Run every check even when one fails, then fail at the end.
+              bad=0
+              for t in ocr stash loot hideout ammo trades chain; do node test/browser-$t.js $url "$chrome" || { echo "::error::browser-$t failed"; bad=1; }; done
+              exit $bad ;;
+          esac
 
   windows:
     needs: [test, floor-pickers]
