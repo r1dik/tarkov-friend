@@ -516,6 +516,14 @@ function textSim(a, b) {
   return 1 - dp[m][n] / Math.max(m, n);
 }
 
+// Items that share one full name (Weapon case, Folding car key...): the closest picture, and where the pictures
+// are as good as the same, the one that can be sold and is worth most. cands: [{ it, d }].
+function pickVersion(cands, fallback) {
+  if (cands.length < 2) return cands[0]?.it || fallback;
+  const low = Math.min(...cands.map(c => c.d));
+  return cands.filter(c => c.d <= low + 0.006).sort((p, q) => !!p.it.noFlea - !!q.it.noFlea || (q.it.worth || 0) - (p.it.worth || 0))[0].it;
+}
+
 // ------------------------------------------------------------ the whole reading
 async function readStashPictures(imgs) {
   if (stashUi.busy) { stashUi.pending.push(...imgs); return; }
@@ -588,7 +596,7 @@ async function identify(a, f, worker, picture) {
     s.score = -s.d * 10 + (s.sim >= 0.75 ? s.sim : 0);
   }
   scored.sort((p, q) => q.score - p.score);
-  const best = scored[0];
+  let best = scored[0];
   const byIcon = [...scored].sort((p, q) => p.d - q.d);
   const iconRank = best ? byIcon.indexOf(best) : -1;
   const margin = scored[1] ? best.score - scored[1].score : 1;
@@ -596,7 +604,9 @@ async function identify(a, f, worker, picture) {
   let sure = !!best && f.filled && f.framed >= 0.6 && ((best.sim >= 0.85 && iconRank <= 4) || (iconRank === 0 && iconMargin > 0.006 && best.d < 0.05));
   let why = !best ? 'No item of this size matched.' : !f.filled || f.framed < 0.6 ? "The item's outline wasn't clear." : sure ? '' : 'Picture and name only partly match.';
   // Some items look the same and carry the same name (different versions of one thing).
-  const twin = best && scored.find(s => s !== best && Math.abs(s.d - best.d) < 0.003 && Math.abs(s.sim - best.sim) < 0.1);
+  // Two versions of one item by the same name: the one you can sell, unless the picture says otherwise.
+  if (best) best = { ...best, it: pickVersion(scored.filter(s => s.it.name === best.it.name), best.it) };
+  const twin = best && scored.find(s => s.it !== best.it && Math.abs(s.d - best.d) < 0.003 && Math.abs(s.sim - best.sim) < 0.1);
   if (twin) { sure = false; why = `Looks just like ${twin.it.name}.`; }
   // How many, for stacks of ammo and money: the number in the bottom right corner.
   let count = 1;
