@@ -26,6 +26,7 @@ DECKS = [('Engine Room (-3)', 'Engine_Room_3_'), ('Fuel Pumps (-2)', 'Fuel_Pumps
          ('Stairs (blocked) (7)', 'Stairs_blocked_7_'), ('Bridge (8)', 'Bridge_8_'), ('Bridge Roof (9)', 'Bridge_Roof_9_')]
 # The hull at main-deck level, symmetric about x = 0, read off the Infirmary picture (stern at low z, bow at high z).
 HALF = [(3, -86), (6.8, -82.7), (10.5, -77.2), (13.1, -68.7), (14.9, -58.7), (16.0, -48.7), (16.6, -33.7), (16.6, 58.7), (13.1, 69.7), (7.1, 78.7), (0, 85)]
+NAMES = {"Storage/Security (-1)":[["Safety gear storage",-12.6,-42.5,""],["Gas control room A",13.1,-3.9,""],["Gas control room B",-14.2,-4.2,""],["Control room A",11.0,7.0,""],["Control room B",-12.5,7.0,""],["Supply closet",11.0,12.0,""],["Changing room",6.1,20.2,""],["Central control station",-1.3,36.2,""],["Galley",1.5,52.1,""],["Storage A",8.5,57.5,""],["Meat storage",4.0,58.9,""]],"ground":[["Compressor room",9.8,16.4,""],["Compressor room",-9.8,15.7,""],["Exam room",3.6,36.2,""],["Med office",-0.3,36.6,""],["Ward 04",11.5,33.8,""],["Ward 03",11.5,39.0,""],["Ward 02",-11.5,33.3,""],["Ward 01",-11.5,38.7,""],["Laboratory",4.9,52.0,""]],"Gym/Canteen (2)":[["Gym",0.2,34.9,""],["Kitchen",0.5,44.1,""],["Canteen",-4.4,46.6,""],["Room 16",11.6,24.6,""],["Room 15",11.6,31.0,""],["Room 12",-11.3,34.9,""]],"Archives (3)":[["Archives",-0.8,43.1,""],["Room 22",11.5,23.9,""],["Room 18",-10.7,30.2,""],["Room 19",-10.7,44.8,""]],"Conference Room (4)":[["Conference room",0.0,33.1,""],["Room 23",-11.3,25.2,""],["Room 27",11.3,38.4,""]],"Cabins (5)":[["Room 38",9.5,24.3,""],["Room 31",-11.6,24.3,""],["Room 32",-11.6,28.7,""],["Room 35",9.5,37.4,""],["Room 34",-11.6,41.5,""]],"Officers' Deck (6)":[["Room 42",9.8,24.1,""],["Office",10.3,45.4,""],["Lounge",2.1,45.4,""]],"Bridge (8)":[["Bridge",0.0,42.1,""]]}
 HULL = Polygon([(x, z) for x, z in HALF] + [(-x, z) for x, z in reversed(HALF)])
 
 def disk(r):
@@ -108,7 +109,9 @@ if __name__ == '__main__':
     floors = decks(sys.argv[1])
     p = 'public/drawn-maps.js'; L = open(p).read().split('\n')
     tag = "window.DRAWN_MAPS['icebreaker'] = "
-    line = tag + json.dumps({'floors': floors}, separators=(',', ':')) + ';'
+    # Room names read off re3mr's deck map (Bryan, Dec 23), placed by its scale and the keycard doors both share;
+    # a name that would land off its deck by more than 3 m is left out (the far stern storage rooms).
+    line = tag + json.dumps({'floors': floors, 'names': NAMES}, separators=(',', ':')) + ';'
     i = next((i for i, l in enumerate(L) if l.startswith(tag)), None)
     if i is None: L.append(line)
     else: L[i] = line
