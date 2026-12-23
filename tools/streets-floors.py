@@ -44,6 +44,11 @@ def polys(src, gid):
     return out
 
 # Named buildings (tarkov.dev's map labels) and the floors above ground Bryan's map shows for them, looked at by eye
+# Walkable parts Bryan's map shows (light shade) that tarkov.dev leaves out on one floor but draws on the floor
+# above or below, with the same walls: (picker, floor, copied from layer, (x0, z0, x1, z1) of the part)
+COPIED = [
+    ('accountant building', '2nd Floor', 'Floor-3', (-96.0, 265.0, -82.0, 300.0)),   # Abandoned Factory's west block
+]
 NAMED = [   # (picker, label, label point, floors): none yet; whole-outline slabs covered closed parts (Bryan's map, dark shade)
 ]
 PICKER = {'center parking #4': (32.4, 63.2, 53.8, 162.8), '74,119': (74.3, 119.4, 135.3, 157.6), 'cinema': (-195.6, 372.9, -122.8, 490.0),
@@ -99,6 +104,19 @@ def main(path):
             out.append({'map': 'streets-of-tarkov', 'names': [pick], 'floor': floor, 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
                         'shapes': rings, 'walls': [], 'flights': fl, 'note': 'building outline from tarkov.dev, floor not in its drawing'})
             print(pick, floor, len(rings), 'parts', round(g.area), 'm2', [all(g.buffer(0.5).contains(pt) for pt in pts)])
+    for pick, floor, layer, (cx0, cz0, cx1, cz1) in COPIED:
+        clip = Polygon([(cx0, cz0), (cx1, cz0), (cx1, cz1), (cx0, cz1)])
+        part = unary_union([q.intersection(clip) for q in polys(src, layer) if q.intersects(clip)])
+        have = unary_union([q for q in polys(src, LAYER[floor]) if q.intersects(clip)])
+        g = (part.difference(have.buffer(0.05)) if not have.is_empty else part).simplify(0.1)
+        rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in h.coords] for h in q.interiors] for q in getattr(g, 'geoms', [g]) if q.area >= 4]
+        if not rings: print('nothing copied for', pick, floor); continue
+        xs = [c[0] for r in rings for c in r[0]]; zs = [c[1] for r in rings for c in r[0]]
+        fl = [[[[round(a, 2), round(b, 2)] for a, b in list(q.minimum_rotated_rectangle.exterior.coords)[:4]], 'up']
+              for q in polys(src, STAIRS[floor]) + polys(src, STAIRS[{'2nd Floor': '3rd Floor', '3rd Floor': '4th Floor', '4th Floor': '5th Floor'}.get(floor, floor)]) if q.intersects(clip)]
+        out.append({'map': 'streets-of-tarkov', 'names': [pick], 'floor': floor, 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
+                    'shapes': rings, 'walls': [], 'flights': fl, 'note': f'walls as tarkov.dev draws them on {layer}'})
+        print(pick, floor, 'copied from', layer, round(g.area), 'm2,', sum(len(r) - 1 for r in rings), 'rooms/holes')
     # named buildings: each floor Bryan's map shows that tarkov.dev draws less than four fifths of
     for pick, label, (lx, lz), floors in NAMED:
         x0, z0, x1, z1 = PICKER[pick]; pbox = Polygon([(x0, z0), (x1, z0), (x1, z1), (x0, z1)]); lp = Point(lx, lz)
