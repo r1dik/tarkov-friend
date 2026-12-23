@@ -33,6 +33,8 @@ jobs:
             SHOT_FLOORS="${{ inputs.capture == 'floorshots' && '1' || '' }}" SHOT_MAPS="${{ inputs.maps }}" node tools/building-shots.js http://localhost:7399 "$(which google-chrome || which chromium)"
           elif [ "${{ inputs.capture }}" = overview ]; then
             SHOT_OVERVIEW=all SHOT_MAPS="${{ inputs.maps }}" node tools/building-shots.js http://localhost:7399 "$(which google-chrome || which chromium)"
+          elif [ "${{ inputs.capture }}" = test ]; then
+            PICKER_SHOTS=1 node test/browser-${{ inputs.maps }}.js http://localhost:7399 "$(which google-chrome || which chromium)" || true
           elif [ "${{ inputs.capture }}" = probe ]; then
             node tools/data-probe.js "${{ inputs.maps }}"
           elif [ "${{ inputs.capture }}" = spot ]; then
