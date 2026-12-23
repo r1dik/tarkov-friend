@@ -5,9 +5,10 @@ so loot on the others sits on nothing. Here each such floor is the building's ow
 (its ground-level building shape), less any part the drawing already shows on that floor. Bryan's map is only
 looked at by eye, for which floors a building has. Output: streets-of-tarkov entries in public/traced-floors.js.
 Usage: python3 tools/streets-floors.py StreetsOfTarkov.svg"""
-import io, re, sys, json, numpy as np
+import io, re, sys, json, math, numpy as np
 from svgelements import SVG, Shape, Path
-from shapely.geometry import Polygon, Point
+from shapely.geometry import Polygon, Point, LineString
+from shapely.affinity import rotate
 from shapely.ops import unary_union
 KX, KZ = 605.32 / 603, 831.58 / 827
 G = lambda u, v: (round(323 - u / KX, 2), round(v / KZ - 295, 2))     # svg (u, v) -> game (x, z)
@@ -84,16 +85,42 @@ def inset_map(P, G):
 CP = inset_map([(52, 835), (300, 835), (52, 135)], [(136.5, 154.4), (120.8, 160.6), (136.5 - 0.367 * 47.6, 154.4 - 0.931 * 47.6)])
 # D3 2F (his inset, light L round a closed middle): inset corners left, top, right -> tarkov.dev's ground-floor corners
 D3 = inset_map([(140, 268), (460, 85), (580, 300)], [(55.5, 388.0), (47.2, 382.6), (33.5, 403.5)])
+def wall_turn(pt, buildings):
+    """The turn of the building wall nearest a point (degrees, 0-90): the room cut round a loot spot is laid
+    square to the building it is in, not to the map (Streets' angled blocks, Dec 23)."""
+    best = None
+    for bl in buildings:
+        if bl.distance(pt) > 12: continue
+        cs = list(bl.simplify(0.3).exterior.coords)
+        for i in range(len(cs) - 1):
+            (ax, az), (bx, bz) = cs[i], cs[i + 1]
+            if math.hypot(bx - ax, bz - az) < 3: continue
+            d = LineString([cs[i], cs[i + 1]]).distance(pt)
+            if best is None or d < best[0]: best = (d, math.degrees(math.atan2(bz - az, bx - ax)) % 90)
+    return best[1] if best else 0.0
+def squared(m, axis_from, axis_to):
+    """Inset shapes squared to the building: the affine inset map can shear, so a flight or wall line is laid out
+    along the building's own wall direction in game metres (axis_from -> axis_to, inset points), never slanted to it."""
+    a, b = np.array(m(axis_from)), np.array(m(axis_to)); u = (b - a) / np.linalg.norm(b - a); v = np.array([-u[1], u[0]])
+    def rect(quad):
+        P = np.array([m(q) for q in quad]); pu, pv = P @ u, P @ v
+        return [[round(float(x), 2), round(float(z), 2)] for x, z in (u * pu.min() + v * pv.min(), u * pu.max() + v * pv.min(), u * pu.max() + v * pv.max(), u * pu.min() + v * pv.max())]
+    def line(seg):
+        P = np.array([m(q) for q in seg]); pu, pv = P @ u, P @ v
+        if np.ptp(pu) >= np.ptp(pv): ends = [u * x + v * pv.mean() for x in pu]
+        else: ends = [u * pu.mean() + v * y for y in pv]
+        return [[round(float(x), 2), round(float(z), 2)] for x, z in ends]
+    return rect, line
 ANGLED = [
     {'names': ['Corner pub'], 'floor': '4th Floor',
      'polys': [[(52, 635), (195, 635), (195, 690), (52, 690)], [(175, 690), (255, 690), (255, 740), (175, 740)], [(200, 740), (255, 740), (255, 835), (200, 835)],
                [(255, 695), (300, 695), (300, 745), (255, 745)], [(255, 795), (300, 795), (300, 835), (255, 835)]],
      'lines': [[(125, 640), (125, 668)], [(255, 700), (255, 712)], [(255, 730), (255, 745)], [(255, 800), (255, 812)], [(200, 750), (200, 835)]],
-     'flights': [[(78, 642), (120, 642), (120, 684), (78, 684)]], 'map': CP},
+     'flights': [[(78, 642), (120, 642), (120, 684), (78, 684)]], 'map': CP, 'axis': [(52, 835), (300, 835)]},
     {'names': ['D3'], 'floor': '2nd Floor',
      'polys': [[(140, 268), (460, 85), (580, 300), (258, 478)]], 'minus': [[(262, 245), (432, 140), (432, 105), (455, 90), (575, 295), (525, 305), (515, 282), (320, 355)]],
      'lines': [[(210, 385), (240, 370)], [(270, 355), (320, 440)]],
-     'flights': [[(350, 330), (405, 305), (415, 325), (360, 350)]], 'map': D3},
+     'flights': [[(350, 330), (405, 305), (415, 325), (360, 350)]], 'map': D3, 'axis': [(140, 268), (460, 85)]},
 ]
 NAMED = [   # (picker, label, label point, floors): none yet; whole-outline slabs covered closed parts (Bryan's map, dark shade)
 ]
@@ -133,7 +160,7 @@ def main(path):
                 foot = foot.union(blk.intersection(pt.buffer(9, cap_style=3)).intersection(pbox))
             # only the room around each loot spot, not the whole outline: on Bryan's map most of these floors are
             # closed off (dark shade), the Cinema's 3rd floor too outside the hall tarkov.dev draws
-            foot = foot.intersection(unary_union([pt.buffer(3.5, cap_style=3) for pt in pts]))
+            foot = foot.intersection(unary_union([rotate(pt.buffer(3.5, cap_style=3), wall_turn(pt, buildings), origin=pt) for pt in pts]))
             have = unary_union([q for q in polys(src, LAYER[floor]) if q.intersects(foot)])
             g = (foot.difference(have.buffer(0.05)) if not have.is_empty else foot).simplify(0.15)
             rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in h.coords] for h in q.interiors] for q in getattr(g, 'geoms', [g]) if q.area >= 4]
@@ -164,15 +191,15 @@ def main(path):
         print(pick, floor, 'copied from', layer, round(g.area), 'm2,', sum(len(r) - 1 for r in rings), 'rooms/holes')
     walls = unary_union(buildings)
     for h in ANGLED:
-        m = h['map']
+        m = h['map']; rect, line = squared(m, *h['axis'])
         g = unary_union([Polygon([m(q) for q in p]) for p in h['polys']])
         if h.get('minus'): g = g.difference(unary_union([Polygon([m(q) for q in p]) for p in h['minus']]))
         g = g.intersection(walls)                       # nothing crosses an outer wall
         rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in i.coords] for i in q.interiors] for q in getattr(g, 'geoms', [g]) if q.area >= 2]
         xs = [c[0] for r in rings for c in r[0]]; zs = [c[1] for r in rings for c in r[0]]
         out.append({'map': 'streets-of-tarkov', 'names': h['names'], 'floor': h['floor'], 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
-                    'shapes': rings, 'walls': [], 'lines': [[list(m(a)), list(m(b))] for a, b in h['lines']],
-                    'flights': [[[list(m(q)) for q in f], 'up'] for f in h['flights']], 'note': "drawn by hand from Bryan's map, on tarkov.dev's outline"})
+                    'shapes': rings, 'walls': [], 'lines': [line(l) for l in h['lines']],
+                    'flights': [[rect(f), 'up'] for f in h['flights']], 'note': "drawn by hand from Bryan's map, on tarkov.dev's outline"})
         print(h['names'][0], h['floor'], 'by hand (angled)', round(g.area), 'm2')
     for h in HAND:
         g = unary_union([Polygon([(a, c), (b, c), (b, d), (a, d)]) for a, b, c, d in h['rects']]).intersection(walls)
