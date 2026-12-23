@@ -23,7 +23,7 @@ FIT = {'Bridge Roof (9)': ('5484def3', 6.0, 600, 131), 'Bridge (8)': ('5484def3'
        'Engine Room (-3)': ('85e02dca', 6.25, 597, 117)}
 
 # Room names as re3mr's deck map labels them, placed with the same fit (a name more than 3.5 m off its deck is left out).
-NAMES = {"Storage/Security (-1)":[["Safety gear storage",-10.1,-49.0,""],["Gas cylinder room A",11.0,-12.7,""],["Gas cylinder room B",-15.7,-15.1,""],["Control room A",10.8,-0.5,""],["Control room B",-12.2,-0.5,""],["Supply closet",10.8,4.3,""],["Changing room",5.0,14.1,""],["Central control station",-1.3,28.4,""],["Galley",1.4,43.7,""],["Storage A",8.3,48.6,""],["Meat storage",2.7,51.0,""],["Cold storage",-4.5,54.3,""],["Storage B",8.3,54.6,""],["Storage C",6.3,58.9,""],["Storage D",-7.7,58.9,""]],"ground":[["Compressor room",10.3,11.2,""],["Compressor room",-9.0,8.0,""],["Exam room",4.2,28.1,""],["Med office",0.3,28.4,""],["Ward 04",11.9,25.7,""],["Ward 03",11.9,30.8,""],["Ward 02",-10.6,25.2,""],["Ward 01",-10.6,30.5,""],["Laboratory",5.5,43.5,""]],"Gym/Canteen (2)":[["Gym",0.7,35.1,""],["Kitchen",1.0,44.3,""],["Canteen",-3.9,46.7,""],["Room 16",12.1,24.8,""],["Room 15",12.1,31.1,""],["Room 12",-10.8,35.1,""]],"Archives (3)":[["Archives",-0.3,43.3,""],["Room 22",12.0,24.1,""],["Room 18",-10.2,30.3,""],["Room 19",-10.2,44.9,""]],"Conference Room (4)":[["Conference room",0.7,33.5,""],["Room 23",-10.8,25.6,""],["Room 27",12.1,38.8,""]],"Cabins (5)":[["Room 38",10.3,24.6,""],["Room 31",-11.1,24.6,""],["Room 32",-11.1,29.0,""],["Room 35",10.3,37.8,""],["Room 34",-11.1,42.0,""]],"Officers' Deck (6)":[["Room 42",10.6,24.4,""],["Office",11.1,46.0,""],["Lounge",2.8,46.0,""]],"Bridge (8)":[["Bridge",0.5,42.5,""]]}
+NAMES = {"Storage/Security (-1)":[["Safety gear storage",-10.1,-49.0,""],["Gas cylinder room A",10.9,-12.7,""],["Gas cylinder room B",-15.6,-15.1,""],["Control room A",10.8,-0.5,""],["Control room B",-12.2,-0.5,""],["Supply closet",10.8,4.3,""],["Changing room",5.0,14.1,""],["Central control station",-1.3,28.4,""],["Galley",1.4,43.7,""],["Storage A",8.3,48.6,""],["Meat storage",2.7,51.0,""],["Cold storage",-4.5,54.3,""],["Storage B",8.3,54.6,""],["Storage C",6.3,58.9,""],["Storage D",-7.7,58.9,""]],"ground":[["Compressor room",10.3,11.2,""],["Compressor room",-9.0,8.0,""],["Exam room",4.2,28.1,""],["Med office",0.3,28.4,""],["Ward 04",11.9,25.7,""],["Ward 03",11.9,30.8,""],["Ward 02",-10.6,25.2,""],["Ward 01",-10.6,30.5,""],["Laboratory",5.5,43.5,""]],"Gym/Canteen (2)":[["Gym",0.7,35.1,""],["Kitchen",1.0,44.3,""],["Canteen",-3.9,46.7,""],["Room 16",12.1,24.8,""],["Room 15",12.1,31.1,""],["Room 12",-10.8,35.1,""]],"Archives (3)":[["Archives",-0.3,43.3,""],["Room 22",12.0,24.1,""],["Room 18",-10.2,30.3,""],["Room 19",-10.2,44.9,""]],"Conference Room (4)":[["Conference room",0.7,33.5,""],["Room 23",-10.8,25.6,""],["Room 27",12.1,38.8,""]],"Cabins (5)":[["Room 38",10.3,24.6,""],["Room 31",-11.1,24.6,""],["Room 32",-11.1,29.0,""],["Room 35",10.3,37.8,""],["Room 34",-11.1,42.0,""]],"Officers' Deck (6)":[["Room 42",10.6,24.4,""],["Office",11.1,46.0,""],["Lounge",2.8,46.0,""]],"Bridge (8)":[["Bridge",0.5,42.5,""]]}
 
 def disk(r):
     y, x = np.ogrid[-r:r + 1, -r:r + 1]; return x * x + y * y <= r * r
@@ -31,7 +31,7 @@ def disk(r):
 def deck_map(path, s, r0, c0, shape):
     """The deck map's classes warped into the capture's frame (0.1 m pixels): deck, outline (black), stairs (white)."""
     a = np.asarray(Image.open(path).convert('RGB')).astype(int)
-    a[1040:] = 0                                   # the deck's title and number under it
+    a[1075 if '7090f241' in path else 1040:] = 0   # the deck's title and number under it (the Infirmary's bow reaches lower)
     lum = a.mean(2); sat = a.max(2) - a.min(2)
     black = a.max(2) < 26                          # outlines; the page around the ship is 30-31 grey, left out
     white = (lum > 195) & (sat < 45)
@@ -42,7 +42,7 @@ def deck_map(path, s, r0, c0, shape):
     vv, uu = np.mgrid[0:H, 0:W]
     z = Z0 + uu / K; x = X0 + vv / K
     r = np.round(r0 + z * s).astype(int); c = np.round(c0 - x * s).astype(int)
-    ok = (r >= 0) & (r < a.shape[0]) & (c >= 0) & (c < a.shape[1])
+    ok = (r >= 0) & (r < a.shape[0]) & (c >= 0) & (c < a.shape[1]) & (abs(c - c0) < 104)   # this deck's column only
     take = lambda m: np.where(ok, m[np.clip(r, 0, a.shape[0] - 1), np.clip(c, 0, a.shape[1] - 1)], False)
     return take(deck), take(black), take(white), take(navy), take(icon)
 
