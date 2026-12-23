@@ -921,6 +921,27 @@ function drawHandFloors() {
   }
   g.addTo(map);
   mapView.handLayer = g;
+  hideSvgStairsUnder(shown.filter(f => f?.bare));
+}
+// A floor drawn by hand from Bryan's plans has its own stairs, so tarkov.dev's stairs under it would show twice
+// (Customs, Dec 23): those under a hand-drawn floor are hidden while it shows.
+const inRing = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, zi] = r[i], [xj, zj] = r[j]; if ((zi > p.z) !== (zj > p.z) && p.x < (xj - xi) * (p.z - zi) / (zj - zi) + xi) c = !c; } return c; };
+function hideSvgStairsUnder(floors) {
+  const inner = mapView.svgInner, map = mapView.map;
+  if (!inner || !map) return;
+  for (const el of inner.querySelectorAll('[data-tf-under]')) { el.style.display = el.dataset.tfUnder; delete el.dataset.tfUnder; }
+  const rings = floors.flatMap(f => (f.slabs || []).map(sl => (Array.isArray(sl[0][0]) ? sl[0] : sl)));
+  if (!rings.length) return;
+  const rect = map.getContainer().getBoundingClientRect();
+  for (const el of inner.querySelectorAll('g.tf-stairs [data-tf-flight]')) {
+    const ctm = el.getScreenCTM(), bb = ctm && el.getBBox();
+    if (!bb?.width) continue;                                   // on a floor that isn't shown
+    const c = new DOMPoint(bb.x + bb.width / 2, bb.y + bb.height / 2).matrixTransform(ctm);
+    const ll = map.containerPointToLatLng([c.x - rect.left, c.y - rect.top]);
+    if (!rings.some(r => inRing({ x: ll.lng, z: ll.lat }, r))) continue;
+    // the flight, then its steps and arrow, up to the next flight
+    for (let e = el; e && (e === el || !e.hasAttribute('data-tf-flight')); e = e.nextElementSibling) { e.dataset.tfUnder = e.style.display || ''; e.style.display = 'none'; }
+  }
 }
 // Room numbers for buildings, placed by hand on tarkov.dev's drawing, with a community floor plan
 // as the guide to which room is which (Bryan, Dec 15). Game metres: [name, x, z]. Each set belongs to
