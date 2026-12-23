@@ -39,8 +39,9 @@ BLOCK = {
         STAIRS_ROOM[:5] + ([('N', 39.0, 3.0), ('S', 39.0, 3.0), ('E', 0.6, 1.2)], ''),
         room(41.7, 50.3, *MID, [('W', 0.6, 1.2), ('N', 44.5, 1.0), ('S', 44.5, 1.0)], 'Archives'),
         hall(43.7, 51.0, -8.7, -4.9), hall(43.7, 51.0, 6.1, 9.0),
-        top(29.4, 37.0, 'Room 18', 33.0), top(39.4, 46.5, 'Room 19', 42.0), room(46.5, 51.0, -12.0, -8.7, [('S', 48.7, 1.0)]),
-        bot(22.6, 26.7, 'Room 22', 24.0), room(44.0, 51.0, 9.0, 12.0, [('N', 47.5, 1.0)])],
+        top(29.4, 37.0, 'Room 18', 33.0), top(39.4, 46.5, 'Room 19', 42.0),
+        room(46.7, 50.3, -4.9, 2.0, [('W', 0.0, 1.6)]),                                  # inner room in the archives' corner
+        bot(22.6, 26.7, 'Room 22', 24.0)],
     'Conference Room (4)': CORR + [
         room(30.5, 36.3, *MID, [('N', 33.4, 1.2), ('S', 33.4, 1.2), ('E', 0.6, 1.2)], 'Conference room'),
         STAIRS_ROOM[:5] + ([('N', 39.0, 3.0), ('S', 39.0, 3.0), ('W', 0.6, 1.2)], ''),
@@ -64,6 +65,9 @@ ROOMS = {
         room(22.75, 27.0, 2.5, 6.0, [('S', 24.9, 1.0)]), room(27.0, 32.0, 2.5, 6.0, [('S', 29.5, 1.0)], 'Exam room'),
         room(32.0, 36.25, 2.5, 6.0, [('S', 34.1, 1.0)]),
         room(39.0, 42.5, 8.5, 12.25, [('N', 40.7, 1.0), ('E', 11.0, 1.0)]),
+        room(3.6, 12.2, -11.1, -6.5, [('E', -7.5, 1.0)], 'Compressor room'),
+        room(3.6, 7.6, 9.0, 11.5, [('N', 5.6, 1.0)]), room(7.6, 10.6, 9.0, 11.5, [('N', 9.1, 1.0)]),
+        room(10.6, 16.75, 9.0, 11.5, [('N', 13.7, 1.0)], 'Compressor room'),
         room(42.5, 51.0, 0.75, 9.6, [('W', 7.3, 1.2)], 'Laboratory'), room(46.0, 51.0, 9.6, 12.5, [('N', 48.5, 1.0)])],
     'Storage/Security (-1)': [
         room(-48.25, -44.5, -12.1, -7.3, [('S', -46.4, 1.0)], 'Safety gear storage'),
@@ -77,7 +81,7 @@ ROOMS = {
         room(53.4, 57.4, -9.6, 6.0, [('W', -7.0, 1.0)], 'Cold storage'), room(53.6, 57.2, 6.2, 9.75, [('N', 55.4, 1.0)], 'Storage B'),
         room(57.4, 59.25, 3.5, 8.7, [('W', 6.1, 1.0)], 'Storage C'), room(57.8, 59.25, -8.8, -2.3, [('W', -5.5, 1.0)], 'Storage D')],
 }
-EXTRA_NAMES = {'ground': [['Compressor room', -9.4, 11.5, ''], ['Compressor room', 10.5, 11.5, '']], 'Bridge (8)': [['Bridge', 0.5, 42.0, '']]}
+EXTRA_NAMES = {'Bridge (8)': [['Bridge', 0.5, 42.0, '']]}
 # ---- the helipad: an even octagon on the pad's painted edge (tarkov.dev's Helipad picture) ----
 HELI_C, HELI_A = (0.15, -60.5), 13.5
 def octagon(cx, cz, a):
@@ -90,15 +94,30 @@ FLIGHTS = {}
 for d, k in [('Storage/Security (-1)', 'up'), ('ground', 'up'), ('Helipad (1)', 'up'), ('Gym/Canteen (2)', 'up'),
              ('Archives (3)', 'up'), ('Conference Room (4)', 'up'), ('Cabins (5)', 'up'), ("Officers' Deck (6)", 'down')]:
     FLIGHTS[d] = [('curved stair', *CURVED, k)]
-for d, k in [('Gym/Canteen (2)', 'up'), ('Archives (3)', 'up'), ('Conference Room (4)', 'up'), ('Cabins (5)', 'down')]:
-    FLIGHTS[d] += [('landing stair west', *LANDING[0], k), ('landing stair east', *LANDING[1], k)]
+# narrow stairs along the ship: the dark stairwell openings in tarkov.dev's pictures (x0, x1, z0, z1)
+OPENINGS = {
+    'Storage/Security (-1)': [(-6.1, -5.2, -17.4, -14.7), (-6.1, -5.2, -4.9, -2.2), (6.7, 7.6, -17.4, -14.7), (6.7, 7.6, -4.9, -2.2),
+                              (-10.2, -9.3, -54.3, -51.8), (9.7, 10.7, -54.3, -51.8)],
+    'ground': [(-14.8, -13.6, -21.6, -18.7), (-14.7, -13.7, 3.6, 6.2), (14.1, 15.3, -21.6, -18.7), (14.3, 15.2, 3.7, 6.2),
+               (-10.3, -9.3, -54.9, -51.8), (9.7, 10.8, -54.5, -51.8)],
+    'Helipad (1)': [(-8.7, -7.6, -26.5, -23.5), (1.7, 2.7, -34.2, -30.8)],
+    'Gym/Canteen (2)': [(-3.3, -2.3, -26.0, -23.2), (9.6, 10.8, 14.0, 17.5)],
+    'Archives (3)': [(-10.4, -9.1, 14.2, 17.5), (9.6, 10.8, 14.2, 17.5), (-3.4, -2.5, -15.9, -13.2), (3.9, 4.8, -15.9, -13.2), (3.7, 4.6, -31.5, -28.5)],
+    'Conference Room (4)': [(-8.2, -7.2, 14.3, 17.3)],
+    'Cabins (5)': [(-5.8, -4.8, 14.0, 17.1), (6.4, 7.4, 14.0, 17.1)],
+    "Officers' Deck (6)": [(-8.3, -7.4, 19.4, 22.6)],
+    'Stairs (blocked) (7)': [(-9.0, -8.1, 32.8, 35.6), (8.9, 9.5, 32.8, 35.6)],
+    'Bridge (8)': [(-9.1, -8.1, 32.7, 36.0), (7.1, 8.1, 33.4, 36.6)],
+}
+for d, ops in OPENINGS.items():
+    FLIGHTS.setdefault(d, []).extend(('stair', *o, 'down') for o in ops)
 
 def px(x, z): return int(round((x - X0) * K)), int(round((z - Z0) * K))
 def paint(m, r):
     _, z0, z1, x0, x1 = r[:5]; v0, u0 = px(x0, z0); v1, u1 = px(x1, z1); m[max(v0, 0):v1, max(u0, 0):u1] = True
 
-def squared(m):
-    sq = np.ones((7, 7), bool)
+def squared(m, n=7):
+    sq = np.ones((n, n), bool)
     return nd.binary_closing(nd.binary_opening(m, structure=sq), structure=sq)
 
 def orthogonal(shapes, tol=10):
@@ -154,10 +173,10 @@ def build(src):
             u = int(round((19.5 - Z0) * K)); floor[:, u:] = False
             fl = np.zeros_like(floor)
             for r in rects: paint(fl, r)
-            floor = squared(floor) | fl
+            floor = squared(floor, 15) | fl                 # the tower's edges: no step under 1.5 m
         else:
             for r in rects: paint(floor, r)
-            floor = squared(floor)
+            floor = squared(floor, 11 if name == 'Storage/Security (-1)' else 7)
         if name == 'Helipad (1)':
             floor[:, :int(round((-48.0 - Z0) * K))] = False
         if name == 'Bridge (8)':                       # the dark well behind the bridge: the deck below shows through
