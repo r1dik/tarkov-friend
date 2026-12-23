@@ -109,7 +109,8 @@ const puppeteer = require('puppeteer-core');
         if (!shapes.length) return { none: true };
         const rect = map.getContainer().getBoundingClientRect();
         const px = ll => { const c = map.latLngToContainerPoint(ll); return [c.x + rect.left, c.y + rect.top]; };
-        const mPx = px(L.latLng(1, 1))[0] - px(L.latLng(1, 0))[0];
+        // Pixels per metre, whichever way the map is turned (Labs lies on its side).
+        const pa = px(L.latLng(1, 0)), pb = px(L.latLng(1, 1)), mPx = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
         const hit = (sx, sy) => shapes.some(el => { const m = el.getScreenCTM(); if (!m) return false; const p = new DOMPoint(sx, sy).matrixTransform(m.inverse()); try { return el.isPointInFill(p) || el.isPointInStroke(p); } catch { return false; } });
         const ring = r => Array.from({ length: 12 }, (_, i) => [Math.cos(i * Math.PI / 6) * r * mPx, Math.sin(i * Math.PI / 6) * r * mPx]);
         return { mPx, res: g.pts.map(x => {
