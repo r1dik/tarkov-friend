@@ -865,16 +865,20 @@ const tracedFloorOf = (b, floor) => {
   // Shapes go to the building around their centre, so one traced picture can serve several buildings.
   const mine = list.filter(t => !t.always && (t.whole ? whole : !whole));
   if (!mine.length) return null;
-  const inside = sh => whole || inBox(shapeCentre(sh), b.box, 4);
-  const slabs = mine.flatMap(t => t.shapes.filter(inside));
-  const marks = mine.flatMap(t => (t.stairs || []).filter(([x, z]) => whole || inBox({ x, z }, b.box, 4)));
-  const flights = mine.flatMap(t => (t.flights || []).filter(([r]) => inside([r])));
-  const shopNames = mine.flatMap(t => (t.shopNames || []).filter(([, x, z]) => whole || inBox({ x, z }, b.box, 4)));
+  // A building drawn by hand (bare) goes whole to the picker its middle is in, though tarkov.dev's picker box may
+  // cover only part of it (Customs' big red, Dec 23); everything else goes piece by piece.
+  const own = t => t.bare && !whole && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box);
+  const ins = t => (own(t) ? () => true : sh => whole || inBox(shapeCentre(sh), b.box, 4));
+  const at = t => (own(t) ? () => true : ([x, z]) => whole || inBox({ x, z }, b.box, 4));
+  const slabs = mine.flatMap(t => t.shapes.filter(ins(t)));
+  const marks = mine.flatMap(t => (t.stairs || []).filter(at(t)));
+  const flights = mine.flatMap(t => (t.flights || []).filter(([r]) => ins(t)([r])));
+  const shopNames = mine.flatMap(t => (t.shopNames || []).filter(([, x, z]) => at(t)([x, z])));
   return slabs.length || mine.some(t => !t.shapes.length && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)) ? {
-    slabs, fills: mine.flatMap(t => (t.walls || []).filter(inside)), walls: mine.flatMap(t => (t.lines || []).filter(l => inside([l]))), dark: mine.flatMap(t => (t.dark || []).filter(inside)), flights, marks,
-    wells: mine.flatMap(t => (t.wells || []).filter(sh => inside([sh]))),
-    shops: mine.flatMap(t => (t.shops || []).filter(inside)), stores: mine.flatMap(t => (t.stores || []).filter(([, p]) => inside(p))), shopNames,
-    walkway: mine.some(t => t.walkway), bare: mine.some(t => t.bare && t.shapes.some(inside)),
+    slabs, fills: mine.flatMap(t => (t.walls || []).filter(ins(t))), walls: mine.flatMap(t => (t.lines || []).filter(l => ins(t)([l]))), dark: mine.flatMap(t => (t.dark || []).filter(ins(t))), flights, marks,
+    wells: mine.flatMap(t => (t.wells || []).filter(sh => ins(t)([sh]))),
+    shops: mine.flatMap(t => (t.shops || []).filter(ins(t))), stores: mine.flatMap(t => (t.stores || []).filter(([, p]) => ins(t)(p))), shopNames,
+    walkway: mine.some(t => t.walkway), bare: mine.some(t => t.bare && t.shapes.some(ins(t))),
   } : null;
 };
 function drawHandFloors() {
