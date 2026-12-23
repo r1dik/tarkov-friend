@@ -4,6 +4,7 @@
 // drawing is under it. Ground-level markers outside any drawn building floor are only counted.
 // Prints "MARKERS <map> {json}" per map, "OFF <map> ..." per marker with nothing drawn under it, and
 // "OFFSHOT <map> <n> <jpeg base64>" pictures of the first few, with the marker ringed.
+// MARKER_LIST=1 also prints every spot (SPOTS lines).
 // Usage: MARKER_MAPS=the-lab,reserve node tools/marker-check.js http://localhost:7399 /path/to/chrome
 const puppeteer = require('puppeteer-core');
 
@@ -52,10 +53,10 @@ const puppeteer = require('puppeteer-core');
     }, name);
     const counts = {};
     const bump = (kind, k) => { (counts[kind] ||= { total: 0, onFloor: 0, near: 0, off: 0, pictureOnly: 0, groundOnly: 0, nearFloorEdge: 0 })[k]++; };
-    const offs = [];
+    const offs = [], every = [];
     let groupShots = 0;
     for (const g of groups) {
-      if (g.key == null) { for (const x of g.pts) { bump(x.kind, 'total'); bump(x.kind, 'groundOnly'); if (x.edge) bump(x.kind, 'nearFloorEdge'); } continue; }
+      if (g.key == null) { for (const x of g.pts) { every.push([x, g, 'groundOnly']); bump(x.kind, 'total'); bump(x.kind, 'groundOnly'); if (x.edge) bump(x.kind, 'nearFloorEdge'); } continue; }
       const res = await page.evaluate(async g => {
         const meta = metaFor(app.viewMap);
         // Only this building on this floor; the others on their ground level.
@@ -132,12 +133,18 @@ const puppeteer = require('puppeteer-core');
         await page.evaluate(() => { mapView.dots?.remove(); mapView.dots = null; document.querySelectorAll('.leaflet-marker-pane').forEach(e => { e.style.visibility = ''; }); });
       }
       g.pts.forEach((x, i) => {
+        every.push([x, g, res.none ? 'pictureOnly' : res.res[i]]);
         bump(x.kind, 'total');
         if (x.edge) bump(x.kind, 'nearFloorEdge');
         if (res.none) { bump(x.kind, 'pictureOnly'); return; }
         bump(x.kind, res.res[i]);
         if (res.res[i] === 'off') offs.push({ ...x, key: g.key, f: g.f, floor: g.floor });
       });
+    }
+    // MARKER_LIST=1: every spot with its building, floor and result (tools/shut-loot.js reads these lines).
+    if (process.env.MARKER_LIST) {
+      const r2 = v => Math.round(v * 100) / 100, rows = every.map(([x, g, r]) => [x.kind, x.label, r2(x.p.x), r2(x.p.y), r2(x.p.z), g.key, g.floor, r]);
+      for (let i = 0; i < rows.length; i += 100) console.log(`SPOTS ${name} ${JSON.stringify(rows.slice(i, i + 100))}`);
     }
     console.log(`MARKERS ${name} ${JSON.stringify(counts)}`);
     if (process.env.MARKER_NEAR) await page.evaluate(v => { window.__near = v; }, process.env.MARKER_NEAR);
