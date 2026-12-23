@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Streets floors tarkov.dev's drawing leaves out (Dec 23, Bryan: "streets every building").
+"""Streets floors tarkov.dev's drawing leaves out (Dec 23, the user: "streets every building").
 tarkov.dev's Streets drawing (StreetsOfTarkov.svg, trace.yml capture=svg) has upper floors for only some buildings,
 so loot on the others sits on nothing. Here each such floor is the building's own outline from that same drawing
-(its ground-level building shape), less any part the drawing already shows on that floor. Bryan's map is only
+(its ground-level building shape), less any part the drawing already shows on that floor. The user's map is only
 looked at by eye, for which floors a building has. Output: streets-of-tarkov entries in public/traced-floors.js.
 Usage: python3 tools/streets-floors.py StreetsOfTarkov.svg"""
 import io, re, sys, json, math, numpy as np
@@ -44,12 +44,12 @@ def polys(src, gid):
                 if p.area > 1: out.append(p)
     return out
 
-# Named buildings (tarkov.dev's map labels) and the floors above ground Bryan's map shows for them, looked at by eye
-# Walkable parts Bryan's map shows (light shade) that tarkov.dev leaves out on one floor but draws on the floor
+# Named buildings (tarkov.dev's map labels) and the floors above ground the user's map shows for them, looked at by eye
+# Walkable parts the user's map shows (light shade) that tarkov.dev leaves out on one floor but draws on the floor
 # above or below, with the same walls: (picker, floor, copied from layer, (x0, z0, x1, z1) of the part)
 COPIED = [
 ]
-# Floors drawn by hand where tarkov.dev has none: the walkable (light) parts of Bryan's map, read by eye and placed
+# Floors drawn by hand where tarkov.dev has none: the walkable (light) parts of the user's map, read by eye and placed
 # on tarkov.dev's building outline; rooms as boxes with walls and doorway gaps. Rects are (x0, x1, z0, z1).
 HAND = [
     # Cardinal B5: building x 39.8-69.2, z -78.6 to -38.2 (tarkov.dev's ground floor); his inset read by eye
@@ -122,7 +122,7 @@ ANGLED = [
      'lines': [[(210, 385), (240, 370)], [(270, 355), (320, 440)]],
      'flights': [[(350, 330), (405, 305), (415, 325), (360, 350)]], 'map': D3, 'axis': [(140, 268), (460, 85)]},
 ]
-NAMED = [   # (picker, label, label point, floors): none yet; whole-outline slabs covered closed parts (Bryan's map, dark shade)
+NAMED = [   # (picker, label, label point, floors): none yet; whole-outline slabs covered closed parts (the user's map, dark shade)
 ]
 PICKER = {'center parking #4': (32.4, 63.2, 53.8, 162.8), '74,119': (74.3, 119.4, 135.3, 157.6), 'cinema': (-195.6, 372.9, -122.8, 490.0),
           '40,-156': (40.1, -155.5, 72.5, -115.6), '-70,-153': (-69.8, -156.0, -47.9, -141.9), 'concordia': (131.9, 340.8, 278.3, 418.0),
@@ -158,7 +158,7 @@ def main(path):
                 if not foot.is_empty and foot.buffer(0.5).contains(pt): continue
                 blk = unary_union([b for b in buildings if b.buffer(1).contains(pt)])
                 foot = foot.union(blk.intersection(pt.buffer(9, cap_style=3)).intersection(pbox))
-            # only the room around each loot spot, not the whole outline: on Bryan's map most of these floors are
+            # only the room around each loot spot, not the whole outline: on the user's map most of these floors are
             # closed off (dark shade), the Cinema's 3rd floor too outside the hall tarkov.dev draws
             foot = foot.intersection(unary_union([rotate(pt.buffer(3.5, cap_style=3), wall_turn(pt, buildings), origin=pt) for pt in pts]))
             have = unary_union([q for q in polys(src, LAYER[floor]) if q.intersects(foot)])
@@ -199,7 +199,7 @@ def main(path):
         xs = [c[0] for r in rings for c in r[0]]; zs = [c[1] for r in rings for c in r[0]]
         out.append({'map': 'streets-of-tarkov', 'names': h['names'], 'floor': h['floor'], 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
                     'shapes': rings, 'walls': [], 'lines': [line(l) for l in h['lines']],
-                    'flights': [[rect(f), 'up'] for f in h['flights']], 'note': "drawn by hand from Bryan's map, on tarkov.dev's outline"})
+                    'flights': [[rect(f), 'up'] for f in h['flights']], 'note': "drawn by hand from the user's map, on tarkov.dev's outline"})
         print(h['names'][0], h['floor'], 'by hand (angled)', round(g.area), 'm2')
     for h in HAND:
         g = unary_union([Polygon([(a, c), (b, c), (b, d), (a, d)]) for a, b, c, d in h['rects']]).intersection(walls)
@@ -207,9 +207,9 @@ def main(path):
         xs = [c[0] for r in rings for c in r[0]]; zs = [c[1] for r in rings for c in r[0]]
         out.append({'map': 'streets-of-tarkov', 'names': h['names'], 'floor': h['floor'], 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
                     'shapes': rings, 'walls': [], 'lines': h['lines'],
-                    'flights': [[[[a, c], [b, c], [b, d], [a, d]], k] for a, b, c, d, k in h['flights']], 'note': "drawn by hand from Bryan's map, on tarkov.dev's outline"})
+                    'flights': [[[[a, c], [b, c], [b, d], [a, d]], k] for a, b, c, d, k in h['flights']], 'note': "drawn by hand from the user's map, on tarkov.dev's outline"})
         print(h['names'][0], h['floor'], 'by hand', round(g.area), 'm2')
-    # named buildings: each floor Bryan's map shows that tarkov.dev draws less than four fifths of
+    # named buildings: each floor the user's map shows that tarkov.dev draws less than four fifths of
     for pick, label, (lx, lz), floors in NAMED:
         x0, z0, x1, z1 = PICKER[pick]; pbox = Polygon([(x0, z0), (x1, z0), (x1, z1), (x0, z1)]); lp = Point(lx, lz)
         foot = unary_union([q for q in comps if q.distance(lp) < 6]).intersection(pbox)

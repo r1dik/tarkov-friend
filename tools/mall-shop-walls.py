@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Interchange mall (Bryan, Dec 22: rooms without all their walls): every shop and closed room on the mall's two upper
-floors gets its walls where the community map tool's plan draws them (Bryan's screenshots, /tmp/ic/f1.png for the
+"""Interchange mall (the user, Dec 22: rooms without all their walls): every shop and closed room on the mall's two upper
+floors gets its walls where the community map tool's plan draws them (the user's screenshots, /tmp/ic/f1.png for the
 app's 1F and f2.png for 2F; positions only). Each edge of a shop or closed room is walked in 0.1 m steps; where the
 plan has its black outline line there a straight 0.4 m wall goes in, in place of the traced bits along that edge; a break in the outline
 at least 0.8 m long stays open (a doorway or an open shop front).

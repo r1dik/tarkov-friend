@@ -14,7 +14,7 @@ const puppeteer = require('puppeteer-core');
   // Tesseract logs notes like "Estimating resolution" as errors; failed loads are caught below by URL.
   page.on('console', m => { if (m.type() === 'error' && !/Estimating resolution|Failed to load resource/.test(m.text())) errors.push(m.text()); });
   page.on('response', r => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) errors.push(`${r.status()} ${r.url()}`); });
-  await page.setViewport({ width: 2000, height: 1088 }); // Bryan's app window size
+  await page.setViewport({ width: 2000, height: 1088 }); // the user's app window size
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof app !== 'undefined' && app.tasks.length > 100, { timeout: 60000 });
   // Every checkbox on the map's sidebar sits on the line of its own words.
@@ -60,7 +60,7 @@ const puppeteer = require('puppeteer-core');
   const pvpMarked = await page.evaluate(() => Object.keys(app.progress).length);
   console.log(`Saved. Quests now marked: ${pvpMarked}`);
 
-  // A crop of Bryan's 4K trader Tasks list: dark blue rows are completed quests, the brown one is not.
+  // A crop of the user's 4K trader Tasks list: dark blue rows are completed quests, the brown one is not.
   const shot = 'data:image/png;base64,' + require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'tasks-list-4k.png')).toString('base64');
   await page.evaluate(() => { importUi.matches.clear(); renderOcrResults(); });
   await page.evaluate(async src => { const img = await loadImage(src); await readPictures([img]); }, shot);

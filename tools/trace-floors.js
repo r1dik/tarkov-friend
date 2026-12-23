@@ -1,6 +1,6 @@
 'use strict';
 // Traces the floors tarkov.dev only has pictures for into flat shapes the app draws in its Drawing style
-// (Bryan, Dec 15: floors should look drawn everywhere, not switch to pictures).
+// (the user, Dec 15: floors should look drawn everywhere, not switch to pictures).
 // Runs in CI with real Chrome and live tarkov.dev data. For every building floor that would show a picture
 // in the Drawing style, it shows that floor's picture alone over a magenta background, takes screenshots,
 // marks every 0.4 m cell the picture covers, cleans the mask and turns it into outlines (game metres).

@@ -1,4 +1,4 @@
-# Bryan's community plan of Customs' boiler (left) and warehouse 17 (right), floors 1-3, turned square and traced; paths are the working copies used on Dec 15.
+# The user's community plan of Customs' boiler (left) and warehouse 17 (right), floors 1-3, turned square and traced; paths are the working copies used on Dec 15.
 import sys; sys.path.insert(0,'/tmp/g4')
 from frame import *
 from ex2 import rects

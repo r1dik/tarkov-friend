@@ -1,4 +1,4 @@
-# Reserve's buildings drawn by hand, room by room (Bryan, Dec 23: "make sure all rooms are drawn correctly with doors
+# Reserve's buildings drawn by hand, room by room (the user, Dec 23: "make sure all rooms are drawn correctly with doors
 # and stuff"). His screenshots are only looked at by eye: nothing here reads them. Each floor is written as plain
 # rectangles and wall lines in the floor's own frame (0,0 = its outer top-left corner, units as in his close-ups),
 # then laid onto tarkov.dev's outline of the building (Reserve.svg), square to its walls. Dark parts of his map are
@@ -86,7 +86,7 @@ def build(name, box, W, H, floors, turn=0, largest=False):
         out.append({'map': 'reserve', 'names': [name], 'floor': fname, 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
                     'shapes': rings, 'walls': [], 'lines': lines, 'flights': flights, 'dark': dark, 'bare': True,
                     'outline': [[round(x, 2), round(z, 2)] for x, z in o.simplify(0.2).exterior.coords] if o.geom_type == 'Polygon' else [],
-                    'note': "drawn by hand from Bryan's map (looked at, not traced), on tarkov.dev's outline"})
+                    'note': "drawn by hand from the user's map (looked at, not traced), on tarkov.dev's outline"})
         print(name, fname, round(geo.area), 'm2,', len(lines), 'walls,', len(flights), 'stairs')
     return out
 

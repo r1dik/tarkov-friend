@@ -96,7 +96,7 @@ function metaFor(normalizedName) {
   return g?.maps?.find(m => m.projection === 'interactive') || null;
 }
 function apiMapFor(normalizedName) { return app.maps.find(m => m.normalizedName === normalizedName); }
-// Maps shown as another map (Bryan, Dec 15: Night Factory is Factory, with Tagilla's night chance on his marker).
+// Maps shown as another map (the user, Dec 15: Night Factory is Factory, with Tagilla's night chance on his marker).
 const SAME_MAP = { 'night-factory': 'factory', 'the-lab-dark': 'the-lab' };
 // What each kind of raid is called on a merged map, for boss odds: [the map's own, the other's].
 const RAID_WORDS = { factory: ['day', 'night'], 'the-lab': ['regular', 'Labs Dark'] };
@@ -105,7 +105,7 @@ const viewOf = n => SAME_MAP[n] || n;
 const mapsOf = n => [apiMapFor(n), ...Object.keys(SAME_MAP).filter(k => SAME_MAP[k] === n).map(apiMapFor)].filter(Boolean);
 function mapName(n) { return apiMapFor(n)?.name; }
 // For quests, every map name the game uses for one playable map counts as that map: Night Factory is
-// Factory, Lab (Dark) is The Lab and Ground Zero's tutorial is Ground Zero (Bryan, Dec 18: "we still
+// Factory, Lab (Dark) is The Lab and Ground Zero's tutorial is Ground Zero (the user, Dec 18: "we still
 // have ground zero tutorial and night factory and labs dark" in the quest lists).
 function questMapKey(n) { return SAME_MAP[n] || (/tutorial/i.test(n || '') ? String(n).replace(/-?tutorial/i, '') : n); }
 function questMap(m) {
@@ -125,14 +125,14 @@ function questMaps(t) {
 
 function fillMapSelect() {
   const sel = $('#map-select');
-  // Ground Zero's tutorial isn't a map he plays (Bryan, Dec 15).
+  // Ground Zero's tutorial isn't a map he plays (the user, Dec 15).
   const usable = app.maps.filter(m => metaFor(m.normalizedName) && !/tutorial/i.test(m.normalizedName) && !SAME_MAP[m.normalizedName]).sort((a, b) => a.name.localeCompare(b.name));
   sel.innerHTML = usable.map(m => `<option value="${esc(m.normalizedName)}">${esc(m.name)}</option>`).join('');
   sel.value = app.viewMap || '';
 }
 $('#map-select').addEventListener('change', e => showMap(e.target.value));
 // The map style picked stays picked next time the app opens.
-// Bryan, Dec 18: Drawing is the default map style. Once, a remembered tarkov.dev pick (the old default) goes back to
+// The user, Dec 18: Drawing is the default map style. Once, a remembered tarkov.dev pick (the old default) goes back to
 // Drawing; after that his own picks are remembered as before.
 try { if (!localStorage.getItem('tf-map-style-drawing-default')) { if (localStorage.getItem('tf-map-style') === 'plain') localStorage.setItem('tf-map-style', 'svg'); localStorage.setItem('tf-map-style-drawing-default', '1'); } } catch {}
 $('#map-style').value = 'svg';
@@ -141,7 +141,7 @@ $('#map-style').addEventListener('change', e => { try { localStorage.setItem('tf
 const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'valuables', 'bpdocs', 'puzzles', 'spawns', 'me'];
 $('#follow-raid').addEventListener('change', e => saveSetting({ followRaidMap: e.target.checked }));
 LAYER_KEYS.forEach(k => $(`#layer-${k}`).addEventListener('change', () => { localStorage.setItem(`tf-layer-${k}`, $(`#layer-${k}`).checked); drawOverlays(); }));
-// v0.26.1: "quests I could take" starts off again once, since it listed quests Bryan didn't have (Dec 18).
+// v0.26.1: "quests I could take" starts off again once, since it listed quests the user didn't have (Dec 18).
 if (!localStorage.getItem('tf-layer-available-reset')) { localStorage.removeItem('tf-layer-available'); localStorage.setItem('tf-layer-available-reset', '1'); }
 LAYER_KEYS.forEach(k => { const v = localStorage.getItem(`tf-layer-${k}`); if (v != null) $(`#layer-${k}`).checked = v === 'true'; });
 if (localStorage.getItem('tf-valuables-min')) $('#valuables-min').value = localStorage.getItem('tf-valuables-min');
@@ -189,12 +189,12 @@ function floorOf(meta, p, among) {
   }
   return -1;
 }
-// Floors named the way players name them where tarkov.dev counts differently (Bryan's community maps,
+// Floors named the way players name them where tarkov.dev counts differently (the user's community maps,
 // Dec 15): Interchange's ground level is the parking garage, and the mall's floors above it are 1F and 2F.
 const FLOOR_NAMES = {
   interchange: { '': ['Parking', 'P'], '2nd Floor': ['1st Floor', '1F'], '3rd Floor': ['2nd Floor', '2F'] },
   'the-lab': { '': ['1st Level', '1F'], 'Second Level': ['2nd Level', '2F'], Technical: ['Technical Level', 'Tech'] },
-  // Icebreaker's decks numbered and named as on re3mr's deck map that Bryan uses (Dec 23); tarkov.dev counts one lower.
+  // Icebreaker's decks numbered and named as on re3mr's deck map that the user uses (Dec 23); tarkov.dev counts one lower.
   icebreaker: { '': ['1 · Infirmary', '1'], 'Helipad (1)': ['2 · Helipad', '2'], 'Gym/Canteen (2)': ['3 · Gym and canteen', '3'],
     'Archives (3)': ['4 · Accommodation (archives)', '4'], 'Conference Room (4)': ['5 · Accommodation (conference room)', '5'],
     'Cabins (5)': ['6 · Accommodation (cabins)', '6'], "Officers' Deck (6)": ['7 · Officers deck', '7'],
@@ -234,11 +234,11 @@ function floorOrder(meta, floors) {
 //     In the Drawing style, a floor with no drawing for that building shows its picture instead.
 //  4. Buildings less than 12 m apart with the same floors share one picker.
 const GAP = 20, NEAR = 12, SPLIT_GAP = 8, FLOOR_MIN_AREA = 20, HUGE = 160;
-// Places whose floors tarkov.dev outlines but that have no real upstairs or downstairs (Bryan, Dec 15).
-// Extracts tarkov.dev lists that aren't extracts in the game (Bryan, Dec 15: Factory's Gate 2 is only a door).
-// move: an extract's label put where players find it (Bryan, Dec 15: Customs' ZB-1011 at its stairs, in the
+// Places whose floors tarkov.dev outlines but that have no real upstairs or downstairs (the user, Dec 15).
+// Extracts tarkov.dev lists that aren't extracts in the game (the user, Dec 15: Factory's Gate 2 is only a door).
+// move: an extract's label put where players find it (the user, Dec 15: Customs' ZB-1011 at its stairs, in the
 // small hut east of the pump station, not on an underground floor of its own).
-// note: what an extract needs that tarkov.dev doesn't say (Bryan, Dec 22: Old Gas Station only needs its green flare
+// note: what an extract needs that tarkov.dev doesn't say (the user, Dec 22: Old Gas Station only needs its green flare
 // lit, which shows it is open this raid).
 const EXTRACT_FIXES = { factory: { drop: ['gate 2'] }, customs: { move: { 'zb-1011': [633, -133.3] },
   note: { 'old gas station': 'Open only in raids where its green flare is lit. You don\'t need a flare of your own.',
@@ -251,22 +251,22 @@ const EXTRACT_FIXES = { factory: { drop: ['gate 2'] }, customs: { move: { 'zb-10
   // Labs' vent is only open to you with no backpack on.
   'the-lab': { note: { 'ventilation shaft': 'Go with no backpack on, or it stays shut.' } } };
 // A drop is a tarkov.dev outline name, or { name, at: [x, z] } for just the outline of that name near there.
-// Customs, Bryan Dec 15: the scav checkpoint, the small building west of the boiler, the old construction
+// Customs, the user Dec 15: the scav checkpoint, the small building west of the boiler, the old construction
 // annex and the long building by the skeleton have too little upstairs to need a picker.
 const FLOOR_FIXES = {
   customs: { drop: ['zb-1012', 'chemical warehouse sniper scav', 'old gas', 'scav checkpoint', 'construction 2nd',
     { name: 'mechanic', at: [108, -86] }, { name: 'skeleton', at: [202, -14] },
-    // Bryan, Dec 15: the pump station by ZB-1011 and the long warehouse west of it need no floors, nor the extract.
+    // The user, Dec 15: the pump station by ZB-1011 and the long warehouse west of it need no floors, nor the extract.
     'pump 2nd', 'zb-1011', 'dead scav warehouse'] },
-  // Reserve (Bryan, Dec 15): the sniper towers, the checkpoint fence tower and the scav lands building.
+  // Reserve (the user, Dec 15): the sniper towers, the checkpoint fence tower and the scav lands building.
   reserve: { drop: ['towers', 'checkpoint fence tower', 'scav lands'] },
 };
-// Buildings set by hand, each with its own picker and name on the map (Bryan, Dec 15: Reserve by chess
+// Buildings set by hand, each with its own picker and name on the map (the user, Dec 15: Reserve by chess
 // piece, as on Jindouz's community map). from: tarkov.dev outline names whose floors it takes;
 // box (game metres x0, z0, x1, z1) where one outline holds two buildings, from where tarkov.dev's floor
 // pictures draw each. A floor stays only where the traced drawing shows something inside the box.
 // floorNames: what players call each floor of that building, where tarkov.dev counts differently. Reserve
-// (Bryan, Dec 15): the ground level is 1F, US style, with a drawn ground-floor plan, and tarkov.dev's
+// (the user, Dec 15): the ground level is 1F, US style, with a drawn ground-floor plan, and tarkov.dev's
 // "2nd Floor" is 2F. whole: one picker in the map's corner for the whole map.
 const CHESS_FLOORS = { '': ['1st Floor (ground)', '1F'], '2nd Floor': ['2nd Floor', '2F'], '3rd Floor': ['3rd Floor', '3F'], '4th Floor': ['4th Floor', '4F'], '5th Floor': ['5th Floor', '5F'] };
 const BUILDING_PLAN = {
@@ -278,16 +278,16 @@ const BUILDING_PLAN = {
     { name: 'Black Pawn', from: ['pawns'], box: [-180, 24, -149, 79], floorNames: CHESS_FLOORS },
     { name: 'White Knight', from: ['knights'], box: [64, -52, 98, -11], floorNames: CHESS_FLOORS },
     { name: 'Black Knight', from: ['knights'], box: [-2, -34, 31, 13], floorNames: CHESS_FLOORS },
-    // The Dome's 5th floor (the radar deck, Bryan's map Dec 23) and the train depot's 3rd are the app's own drawing.
+    // The Dome's 5th floor (the radar deck, the user's map Dec 23) and the train depot's 3rd are the app's own drawing.
     { name: 'Dome', from: ['dome'], floorNames: CHESS_FLOORS, layers: ['2nd Floor', '3rd Floor', '4th Floor', '5th Floor'] },
     { name: 'Train depot', from: ['train depot'], floorNames: CHESS_FLOORS, layers: ['2nd Floor', '3rd Floor'] },
-    // Every tunnel and bunker under the map in one view (Bryan, Dec 15: only some bunkers showed).
+    // Every tunnel and bunker under the map in one view (the user, Dec 15: only some bunkers showed).
     { name: 'Underground', from: ['storage bunker', 'command bunkers', 'D2', 'dome tunnels', 'bunker hermetic door bunkers', 'E1 bunkers', 'bunkers'],
       label: false, under: true, check: false, whole: true, floorNames: { '': ['Surface', 'Surface'], Bunkers: ['Underground (all tunnels and bunkers)', 'UG'] } },
   ],
-  // Customs (Bryan, Dec 15): the boiler and warehouse 17 drawn from his community plan of both; warehouse 17's
+  // Customs (the user, Dec 15): the boiler and warehouse 17 drawn from his community plan of both; warehouse 17's
   // picker covers only that building, so the small building south of it has no upstairs.
-  // Streets (Bryan, Dec 23: "streets every building"): buildings whose upper floors tarkov.dev doesn't draw;
+  // Streets (the user, Dec 23: "streets every building"): buildings whose upper floors tarkov.dev doesn't draw;
   // their floors are the app's own (tools/streets-floors.py), placed from his map by eye on tarkov.dev's outlines.
   'streets-of-tarkov': [
     { name: 'Cardinal B5', from: [], box: [40, -81, 71, -39], layers: ['2nd Floor', '3rd Floor'] },
@@ -329,7 +329,7 @@ const mostlyOver = (a, b) => { const small = Math.min(boxArea(a), boxArea(b)); r
 // Maps whose floors all cover most of the map: one floor picker for the whole map (Labs: 2F, 1F, Tech).
 const ONE_PICKER = new Set(['the-lab']);
 // Maps where the floor picker shows one floor's markers only and hides the rest, so the floor picked reads
-// on its own: Labs (Bryan, Dec 15), and Icebreaker, whose 13 decks stack on one hull (Bryan, Dec 23: the
+// on its own: Labs (the user, Dec 15), and Icebreaker, whose 13 decks stack on one hull (the user, Dec 23: the
 // picker didn't change the layers, every deck's marks still showed faded on top of each other).
 const ONE_FLOOR_MARKERS = new Set(['the-lab', 'icebreaker']);
 // Maps whose sprawling groups split into blocks, with garages below not tying blocks together.
@@ -373,9 +373,9 @@ function buildBuildings(meta, svgParts = [], svgPending = new Set()) {
   });
   // 2b. One outline around several separate drawn buildings splits into them; scraps join the nearest.
   groups = groups.flatMap(g => {
-    // Free-floor groups split too when they sprawl (Streets' blocks chained into one, Bryan Dec 15).
+    // Free-floor groups split too when they sprawl (Streets' blocks chained into one, the user Dec 15).
     // Only Streets splits this way; elsewhere (Ground Zero, the Resort, Customs) a building's floors above
-    // and below ground stay on one picker, as before v0.12.0 (Bryan, Dec 15).
+    // and below ground stay on one picker, as before v0.12.0 (the user, Dec 15).
     const streets = SPLIT_BY_LEVEL.has(app.viewMap);
     const huge = streets && (g.box.x1 - g.box.x0 > HUGE || g.box.z1 - g.box.z0 > HUGE);
     if (!(g.outline || huge) || g.parts.length < 2) return [g];
@@ -462,7 +462,7 @@ function floorAt(meta, p) {
   const b = buildingAt(p);
   if (!b) return { b: null, f: -1 };
   // A loot spot right at the line between two floors, listed in marker-floors.js, goes on the floor its
-  // drawing shows it on (Bryan, Dec 22: every spot in the right place).
+  // drawing shows it on (the user, Dec 22: every spot in the right place).
   const fix = p && (window.MARKER_FLOORS?.[app.viewMap] || []).find(([x, z, y]) => Math.abs(x - p.x) < 0.05 && Math.abs(z - p.z) < 0.05 && Math.abs(y - p.y) < 0.05);
   if (fix) {
     const i = fix[3] === 'ground' ? -1 : floorsOf(meta).findIndex(l => l.name === fix[3]);
@@ -474,7 +474,7 @@ function offFloor(meta, p) {
   const { b, f } = floorAt(meta, p);
   return !!b && f !== mapView.floorSel.get(b.key);
 }
-// Reserve's Underground view (Bryan, Dec 15): with the map-wide Underground button on, only the tunnels,
+// Reserve's Underground view (the user, Dec 15): with the map-wide Underground button on, only the tunnels,
 // bunkers and what is in them show; every surface building, its picker, name and markers are hidden.
 function undergroundView() {
   const b = mapView.buildings.find(x => x.whole && x.names?.includes('Underground'));
@@ -608,7 +608,7 @@ function applyFloorDrawing() {
 // faded under a building while another floor is picked, that floor on top, and the shown floors'
 // stairs (yellow up, orange down, see drawStair) and doors (orange).
 const STAIR_ICON = { up: '▲', down: '▼', both: '<span class="u">▲</span><span class="d">▼</span>' };
-// One look for every stair on every map (Bryan, Dec 15: "make them identical" in the style of the plans he
+// One look for every stair on every map (the user, Dec 15: "make them identical" in the style of the plans he
 // liked): the flight drawn yellow going up or orange going down, its steps as lines across it, and a dark
 // arrow in the middle. Stairs known only as a point get a flight of a set size.
 const STAIR_FILL = { up: '#f2d43b', down: '#e0892b', both: '#f2d43b' };
@@ -665,12 +665,12 @@ function drawDrawnMap() {
   const g = L.layerGroup();
   const ll = r => r.map(([x, z]) => [z, x]);
   const o = { pane: 'tf-drawn', interactive: false };
-  // Labs' sectors (Bryan, Dec 18: Labs still confusing): each sector's corridors lightly tinted and its rooms
+  // Labs' sectors (the user, Dec 18: Labs still confusing): each sector's corridors lightly tinted and its rooms
   // filled in the sector's colour; rooms outside every sector keep the plain room colour.
   const SC = Object.fromEntries((D.sectors || []).map(([k, , c]) => [k, c]));
   const floor = (f, name) => {
     // A light edge round the floor so its outer walls stand out from the dark around it, and rooms filled
-    // a warmer colour than the corridors (Bryan, Dec 15: Labs hard to read).
+    // a warmer colour than the corridors (the user, Dec 15: Labs hard to read).
     const sf = D.sectorFloors?.[name];
     for (const sh of f.slabs || []) L.polygon(sh.map(ll), { ...o, color: '#d7dde2', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
     // A redrawn floor (bare: Labs, Dec 21) has its walls straight from tarkov.dev's pictures and no room fills
@@ -698,7 +698,7 @@ function drawDrawnMap() {
     const fl = D.floors[s.name] || {};
     // On a redrawn floor the doorways are the gaps in its walls, so no door marks are laid over them.
     if (!fl.bare) for (const [x1, z1, x2, z2] of D.doors?.[s.name] || []) if (inside(x1, z1)) L.polyline([[z1, x1], [z2, x2]], { ...top, color: '#ff9f1c', weight: 5, lineCap: 'butt' }).addTo(g);
-    // Where each flight leads (Bryan, Dec 18), as a small tag beside it and in its tooltip.
+    // Where each flight leads (the user, Dec 18), as a small tag beside it and in its tooltip.
     const to = D.stairTo?.[s.name] || {};
     const titleOf = k => {
       const where = k === 'both' ? [to.up, to.down].filter(Boolean).join(' / ') : to[k];
@@ -809,7 +809,7 @@ function clipFloorTiles() {
   });
 }
 // Floors tarkov.dev doesn't draw, drawn by hand (game metres, [x, z]) from tarkov.dev's floor pictures for
-// where things are, with a community floor plan only as a guide to rooms and stairs (Bryan, Dec 15).
+// where things are, with a community floor plan only as a guide to rooms and stairs (the user, Dec 15).
 // Shown in the Drawing style when that building's picker is on the floor. They are rough: walls and
 // stairs may need nudging. Keys: 'ground' or a floor's name. Parts: slabs (floor areas, with holes),
 // walls (lines), tanks ([x, z, radius]) and stairs.
@@ -862,11 +862,11 @@ const handFloorOf = (b, sel) => {
   const entry = (HAND_FLOORS[app.viewMap] || []).find(h => b.names?.includes(h.building));
   const hand = entry?.floors[sel < 0 ? 'ground' : floorsOf(meta)[sel]?.name];
   if (hand) return hand;
-  // Ground floors drawn from a community map where tarkov.dev has no picture (Reserve, Bryan Dec 15).
+  // Ground floors drawn from a community map where tarkov.dev has no picture (Reserve, the user Dec 15).
   return tracedFloorOf(b, sel < 0 ? 'Ground' : floorsOf(meta)[sel]?.name);
 };
 // Floors tarkov.dev has only pictures for, traced into flat shapes (tools/trace-floors.js) so the Drawing
-// style stays drawn (Bryan, Dec 15).
+// style stays drawn (the user, Dec 15).
 const tracedFloorOf = (b, floor) => {
   const list = (window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.floor === floor);
   const whole = b.whole || coversMap(b);
@@ -900,7 +900,7 @@ function drawHandFloors() {
   const ll = pts => pts.map(([x, z]) => [z, x]);
   const ring = ([x, z, r]) => Array.from({ length: 24 }, (_, i) => [z + r * Math.sin(i * Math.PI / 12), x + r * Math.cos(i * Math.PI / 12)]);
   const o = { pane: 'tf-hand', interactive: false };
-  // One-floor buildings drawn from a community map, shown without a picker (Reserve, Bryan Dec 15).
+  // One-floor buildings drawn from a community map, shown without a picker (Reserve, the user Dec 15).
   const always = (mapView.plain ? [] : window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.always)
     .map(t => ({ slabs: t.shapes, fills: t.walls || [], walls: t.lines || [], dark: t.dark || [], flights: t.flights || [], marks: t.stairs || [], bare: t.bare }));
   const ug = undergroundView();
@@ -910,21 +910,21 @@ function drawHandFloors() {
     if (!f) continue;
     // bare: plans whose outer walls are drawn as walls, so their door gaps show (no outline around the floor).
     for (const sl of f.slabs || []) L.polygon(Array.isArray(sl[0][0]) ? sl.map(ll) : ll(sl), { ...o, stroke: !f.bare, color: '#1c242c', weight: 2, fillColor: '#8b929a', fillOpacity: 1 }).addTo(g);
-    // Interchange's mall (Bryan, Dec 15): IDEA, Goshan and OLI filled in their colours, every shop a colour of
+    // Interchange's mall (the user, Dec 15): IDEA, Goshan and OLI filled in their colours, every shop a colour of
     // its own apart from the walkway outside it.
     for (const [c, p] of f.stores || []) L.polygon(p.map(ll), { ...o, stroke: false, fillColor: c, fillOpacity: 1 }).addTo(g);
     for (const p of f.shops || []) L.polygon(p.map(ll), { ...o, stroke: false, fillColor: '#9fcfa8', fillOpacity: 1 }).addTo(g);
     // Rooms the community map shades dark (closed off, or open to another level).
     for (const d of f.dark || []) L.polygon(d.map(ll), { ...o, stroke: false, fillColor: '#4a535d', fillOpacity: 1 }).addTo(g);
-    // Stairwells (Bryan, Dec 18: Reserve's stairwells read as open rooms): the well's floor a lighter grey.
+    // Stairwells (the user, Dec 18: Reserve's stairwells read as open rooms): the well's floor a lighter grey.
     for (const w of f.wells || []) L.polygon(ll(w), { ...o, stroke: false, fillColor: '#a9b0b7', fillOpacity: 1 }).addTo(g);
-    // Thin inner walls, drawn as lines along their middle (Reserve's redraw, Bryan Dec 18), so door gaps stay open.
+    // Thin inner walls, drawn as lines along their middle (Reserve's redraw, the user Dec 18), so door gaps stay open.
     for (const w of f.walls || []) L.polyline(ll(w), { ...o, color: '#1c242c', weight: 3 }).addTo(g);
     // Walls traced from tarkov.dev's pictures can be a hand's width thin, so a bare floor gives them a firm edge.
     for (const w of f.fills || []) L.polygon(w.map(ll), { ...o, color: '#1c242c', weight: f.bare ? 1.2 : 0.5, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const t of f.tanks || []) L.polygon(ring(t), { ...o, stroke: false, fillColor: '#1c242c', fillOpacity: 1 }).addTo(g);
     for (const st of f.stairs || []) drawStair(g, st, 'up', 'tf-hand');
-    // Stair flights: yellow going up, orange going down, each with its steps and arrow (Bryan, Dec 15).
+    // Stair flights: yellow going up, orange going down, each with its steps and arrow (the user, Dec 15).
     for (const [r, k] of f.flights || []) drawStair(g, r, k, 'tf-hand');
     // Shop names, shown once the shops are big enough on screen to read them.
     if (f.shopNames?.length && !map.getPane('tf-rooms')) { const p = map.createPane('tf-rooms'); p.style.zIndex = 610; p.style.pointerEvents = 'none'; }
@@ -936,7 +936,7 @@ function drawHandFloors() {
   mapView.handLayer = g;
   hideSvgStairsUnder(shown.filter(f => f?.bare));
 }
-// A floor drawn by hand from Bryan's plans has its own stairs, so tarkov.dev's stairs under it would show twice
+// A floor drawn by hand from the user's plans has its own stairs, so tarkov.dev's stairs under it would show twice
 // (Customs, Dec 23): those inside a hand-drawn building, or under its floor, are hidden while it shows.
 const inRing = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, zi] = r[i], [xj, zj] = r[j]; if ((zi > p.z) !== (zj > p.z) && p.x < (xj - xi) * (p.z - zi) / (zj - zi) + xi) c = !c; } return c; };
 function hideSvgStairsUnder(floors) {
@@ -957,7 +957,7 @@ function hideSvgStairsUnder(floors) {
   }
 }
 // Room numbers for buildings, placed by hand on tarkov.dev's drawing, with a community floor plan
-// as the guide to which room is which (Bryan, Dec 15). Game metres: [name, x, z]. Each set belongs to
+// as the guide to which room is which (the user, Dec 15). Game metres: [name, x, z]. Each set belongs to
 // the building whose box holds `at` ([x, z]) and shows on the floor that building's picker is on.
 const ROOMS = {
   customs: [
@@ -1013,7 +1013,7 @@ function sizeRoomLabels() {
   const a = map.latLngToContainerPoint([0, 0]), b = map.latLngToContainerPoint([0, 10]);
   map.getContainer().classList.toggle('tf-rooms-small', Math.hypot(a.x - b.x, a.y - b.y) / 10 < 6);
 }
-// Key labels give way (Bryan, Dec 22: on Labs' whole-level view they covered Security office, Infirmary and each
+// Key labels give way (the user, Dec 22: on Labs' whole-level view they covered Security office, Infirmary and each
 // other): a key's name that would sit over a room, shop, place or extract name, a floor picker, or another key's name, is
 // hidden and its door mark stays; zoom in, or point at the mark, to read it. Quest keys keep their names first.
 function declutterKeyLabels() {
@@ -1062,7 +1062,7 @@ function yellowRamps(svg) {
     }
   }
 }
-// Every staircase in one look (Bryan, Dec 18: the yellow and orange flights with steps and an arrow are the
+// Every staircase in one look (the user, Dec 18: the yellow and orange flights with steps and an arrow are the
 // look he wants, but they must line up with the walls, never diagonal). tarkov.dev draws each flight as its own
 // shape, already square to the walls around it. Each flight is redrawn as the app's stair turned exactly as
 // tarkov.dev's shape is turned (read from the shape's own edges), in the same floor group so it shows and hides
@@ -1267,7 +1267,7 @@ function appendSvgArrow(g, box, k, perM) {
   const t = svgAdd(g, 'text', { x: cx, y: cy, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': size, 'font-weight': 900, fill: '#1c242c', 'font-family': 'system-ui, sans-serif' });
   t.textContent = k === 'down' ? '▼' : '▲';
 }
-// Places tarkov.dev's map leaves out, placed by hand from Bryan's screenshots (game metres, [x, z]).
+// Places tarkov.dev's map leaves out, placed by hand from the user's screenshots (game metres, [x, z]).
 const HAND_PLACES = {
   woods: [{
     name: 'Bunker', at: { x: -273, y: 0, z: -412.8 },
@@ -1286,7 +1286,7 @@ const STORES = {
     { name: 'OLI', color: '#3ddc6b', at: { x: -28, y: 27, z: 140 }, outline: [[97, 70], [-131, 70], [-131, 191], [97, 191]] },
   ],
 };
-// How visible markers on another floor of their building stay (Bryan: fainter, Dec 15).
+// How visible markers on another floor of their building stay (the user: fainter, Dec 15).
 const OFF_FLOOR = 0.12;
 function applyFloorDim() {
   const meta = metaFor(app.viewMap);
@@ -1296,7 +1296,7 @@ function applyFloorDim() {
     const off = offFloor(meta, p);
     // In the Underground view, markers above ground are hidden, not just faded.
     // On a map with one floor picker for everything (Labs), markers on other floors are hidden too, so the
-    // floor shown reads on its own (Bryan, Dec 15); a quest's click still switches to its floor.
+    // floor shown reads on its own (the user, Dec 15); a quest's click still switches to its floor.
     let gone = off && ONE_FLOOR_MARKERS.has(app.viewMap);
     if (ug) { const { b, f } = floorAt(meta, p); gone = !(b && b.key === ug.b.key && f === ug.sel); }
     m.setOpacity(gone ? 0 : off ? OFF_FLOOR : 1);
@@ -1391,7 +1391,7 @@ async function showMap(normalizedName, force = false) {
   $('#map-select').value = normalizedName;
   // Maps tarkov.dev has only pictures for may have a drawing of the app's own (drawn-maps.js).
   const drawnOnly = !meta.svgPath && !!window.DRAWN_MAPS?.[normalizedName];
-  // Styles (Bryan, Dec 18: "just copy 1 of the maps"): "tarkov.dev map" shows tarkov.dev's own map as it is,
+  // Styles (the user, Dec 18: "just copy 1 of the maps"): "tarkov.dev map" shows tarkov.dev's own map as it is,
   // with its own floors (drawing or floor pictures) and no drawing of the app's; Drawing adds the app's
   // drawn floors; Satellite uses the picture map.
   const wanted = $('#map-style').value;
@@ -1664,7 +1664,7 @@ function drawBosses(map, entries, layerKey) {
   const spots = [];
   for (const list of byBoss.values()) {
     const b = list[0];
-    // Night Factory's entries count as that boss's night chance (Bryan, Dec 15).
+    // Night Factory's entries count as that boss's night chance (the user, Dec 15).
     const odds = l => (l.length ? 1 - l.reduce((a, e) => a * (1 - Math.min(1, e.chance)), 1) : null);
     const day = odds(list.filter(e => !e.night)), night = odds(list.filter(e => e.night));
     const chance = day ?? night;
@@ -1738,7 +1738,7 @@ function drawMapExtras(map, apiMap, tasks) {
       // Two leaves of one door (or two doors side by side) for the same key: one name, a mark on each.
       const twin = p && named.some(n => n.label === label && Math.hypot(n.p.x - p.x, n.p.z - p.z) < 9 && Math.abs((n.p.y || 0) - (p.y || 0)) < 2);
       if (p && !twin) named.push({ label, p });
-      // A small mark on the door itself, with the key's name just beside it (Bryan, Dec 22: labels hid which door).
+      // A small mark on the door itself, with the key's name just beside it (the user, Dec 22: labels hid which door).
       const icon = L.divIcon({ className: '', html: `<span class="lkw"><i class="lkd"></i>${twin ? '' : `<span class="lk${quests ? ' quest' : ''}">${KEY_SVG}${esc(label)}</span>`}</span>`, iconSize: [0, 0] });
       place(g, l.position, icon, `<h4>${esc(LOCK_KIND[l.type] || 'Locked')}</h4><p>${l.keyName ? `Key: ${esc(l.keyName)}` : "Key isn't known."}</p>${roomNear(l.position) ? `<p>Opens a door at ${esc(roomNear(l.position))}.</p>` : ''}${l.needsPower ? '<p class="muted">Needs the power on.</p>' : ''}${quests ? `<p>Your quests need it: ${[...quests].map(esc).join(', ')}</p>` : ''}`, { zIndexOffset: quests ? 300 : 0 });
     }
@@ -1774,7 +1774,7 @@ function drawMapExtras(map, apiMap, tasks) {
   if (app.viewMap === 'the-labyrinth' && $('#layer-puzzles').checked) drawPuzzles(map);
 }
 
-// Labyrinth puzzles (Bryan, Dec 18): what each trap chamber needs and where it lies. Keys are colored by
+// Labyrinth puzzles (the user, Dec 18): what each trap chamber needs and where it lies. Keys are colored by
 // the chamber they open; the chamber's own steps are in its popup and in the trap room's popup.
 const puzzleCache = new Map();
 const CHAMBER_COLOR = { 1: '#7bd389', 2: '#7cc7ff', 3: '#ff9a4d', 4: '#ffd84d', 5: '#d39bff' };
@@ -1810,7 +1810,7 @@ function drawPuzzles(map) {
   mapView.puzzlesShown = got.spots.length;
 }
 
-// Battle pass documents (Bryan, Dec 18): spots where tarkov.dev's map data says a document type can lie as
+// Battle pass documents (the user, Dec 18): spots where tarkov.dev's map data says a document type can lie as
 // loose loot. The picker shows one type, or all; types with no spot on this map say so.
 const bpDocsCache = new Map();
 function fillBpDocTypes(types) {
@@ -1933,7 +1933,7 @@ function showFloorsOf(markers) {
   applyFloorDrawing(); applyFloorDim(); drawFloorPickers();
 }
 
-// A new screenshot position switches the building he's in to the floor his height puts him on (Bryan,
+// A new screenshot position switches the building he's in to the floor his height puts him on (the user,
 // Dec 18). Other buildings keep their floors, except that stepping out above ground leaves Reserve's
 // Underground view and going below ground turns it on. Nothing changes when his height fits no floor
 // (on a roof, or a floor the game data doesn't have).

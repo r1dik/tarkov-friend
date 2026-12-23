@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Redraws the traced building plans in public/traced-floors.js as clean, straight shapes (Bryan, Dec 18:
+"""Redraws the traced building plans in public/traced-floors.js as clean, straight shapes (the user, Dec 18:
 "some of the buildings look really bad"). The traced walls follow screenshot pixels, so they come out
 jagged and uneven. This keeps where each wall, room and stair is, and draws them again the app's own way:
 
@@ -183,7 +183,7 @@ def raster_poly(sub, ox, oy):
 
 
 def stairwell_walls(e, ang, rot, outline, bs):
-    """Stairwells walled in again (Bryan, Dec 18: "you completely got rid of the stairwell"). The stair flights
+    """Stairwells walled in again (the user, Dec 18: "you completely got rid of the stairwell"). The stair flights
     on this floor are grouped; each group gets walls round it with one doorway, on the side facing the middle
     of the floor. The well's floor is kept in e['wells'] (drawn a lighter grey)."""
     fl = [Polygon(r) for r, k in e.get('flights', []) if len(r) >= 3]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Labyrinth from tarkov.dev's own floor picture again (Dec 23), thin straight walls like Labs.
-Bryan: "Your labyrinth map has stray corridors, it's why I gave you a map". His map is only looked at by eye; every
+the user: "Your labyrinth map has stray corridors, it's why I gave you a map". His map is only looked at by eye; every
 shape here comes from tarkov.dev's picture:
   - floor: the picture's floor, squared (bumps under 0.7 m smoothed, edges near the axes set straight);
   - three corridor stubs the picture has and his map doesn't are left out (around chamber 5): the narrow passage

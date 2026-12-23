@@ -1,6 +1,6 @@
 'use strict';
 // Ammo tab: every round of one caliber with damage, penetration, armor classes and the cheapest
-// place to buy it for this character. Bryan, Dec 18: picked "Ammo chart by caliber".
+// place to buy it for this character. The user, Dec 18: picked "Ammo chart by caliber".
 const ammoUi = { data: null, mode: null, stale: true, sort: 'pen', dir: -1 };
 
 function ammoShowing() { return $('#tab-ammo').classList.contains('active'); }

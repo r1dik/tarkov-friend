@@ -1,6 +1,6 @@
 'use strict';
 // Needed items tab: what open quests and the hideout still want, found-in-raid marked, with a count of
-// what's already set aside. Bryan, Dec 18: picked "Items you still need".
+// what's already set aside. The user, Dec 18: picked "Items you still need".
 const neededUi = { data: null, mode: null, stale: true, timer: null };
 
 function neededShowing() { return $('#tab-needed').classList.contains('active'); }

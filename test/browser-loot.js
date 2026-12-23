@@ -148,7 +148,7 @@ const puppeteer = require('puppeteer-core');
           kx.strokeStyle = '#4a4d50'; kx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, th - 1);
           kx.fillStyle = '#d8d8d8'; kx.textBaseline = 'middle'; kx.fillText(p.name, tx + 8, ty + th / 2);
         } else if (withTip) {
-          // The way the game draws it (Bryan's 4K screenshot, Dec 18): black box with a thin grey
+          // The way the game draws it (the user's 4K screenshot, Dec 18): black box with a thin grey
           // frame, its bottom left corner at the pointer, so it covers the item's short name.
           kx.font = `${Math.round(cell * 0.22)}px Arial`;
           const tw = kx.measureText(p.name).width + Math.round(cell * 0.56), th = Math.round(cell * 0.62);
@@ -196,7 +196,7 @@ const puppeteer = require('puppeteer-core');
     if (res.shot) console.log(`LOOT_SCENE_JPG ${res.shot}`);
     if (scan.right < res.placed * 0.6 || scan.wrongSure > Math.max(1, res.placed * 0.1) || hover.right < hover.tries * 0.6 || hover.wrongSure > 1) failed = true;
   }
-  // ---- a real game screenshot (Bryan's, 4K, Dec 18): Paracord in a special slot, with the game's
+  // ---- a real game screenshot (the user's, 4K, Dec 18): Paracord in a special slot, with the game's
   // tooltip over its short name. It used to read as Army cap with a price.
   const fx = 'data:image/png;base64,' + require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'loot-tooltip-4k.png')).toString('base64');
   const real = await page.evaluate(async src => {

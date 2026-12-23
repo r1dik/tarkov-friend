@@ -1,5 +1,5 @@
 # Reserve's underground (the north storage bunker and the south tunnels under the chess buildings), drawn by hand
-# from Bryan's two pictures (Dec 23). His pictures are only looked at by eye: nothing here reads them. The plans are
+# from the user's two pictures (Dec 23). His pictures are only looked at by eye: nothing here reads them. The plans are
 # typed in his pictures' own pixels (tools/reserve-underground-plans.py) and laid onto the game with one turn, scale and
 # shift per picture, worked out from a dozen corners read by eye against tarkov.dev's outline of the bunkers: his
 # pictures are true to scale (0.23 m a pixel, every corner within about 1 m). Dark rooms on his pictures have loot in
@@ -72,10 +72,25 @@ for name, plan, pairs in PICTURES:
     s, l, fl, floor, dk = piece(plan, f)
     new_shapes += s; new_lines += l; new_flights += fl; new_dark += dk
     areas.append(unary_union([Polygon(r[0]) for r in s]))
+    # join check: walk the drawn floor, walls in the way, and every room must be reached (Dec 23: the round room and a side
+    # room stood apart from the passage)
+    import numpy as _np
+    from scipy import ndimage as _nd
+    from shapely import contains_xy as _cxy
+    walls = unary_union([LineString(w).buffer(0.75) for w in plan.get('walls', [])]) if plan.get('walls') else Polygon()
+    x0, y0, x1, y1 = floor.bounds; X, Y = _np.meshgrid(_np.arange(x0, x1, 1.0), _np.arange(y0, y1, 1.0))
+    free = _cxy(floor.buffer(-0.6), X, Y) & ~_cxy(walls, X, Y)
+    lab, n = _nd.label(free); sizes = _nd.sum(free, lab, range(1, n + 1))
+    darkg = unary_union([sbox(*r) for r in plan.get('dark', [])] + [Polygon(q) for q in plan.get('darkpolys', [])])
+    parts = [(int(sz), [round(float(X[lab == i + 1].mean())), round(float(Y[lab == i + 1].mean()))]) for i, sz in enumerate(sizes) if sz >= 30]
+    parts = [q for q in parts if not darkg.contains(Point(*q[1]))]          # a dark room walled all round is closed off
+    if len(parts) > 1: sys.exit(f'{name}: not joined to the rest (pixels, middle): {sorted(parts, reverse=True)[1:]}')
     print(name, f'{scale:.4f} m/px, corners off by {err.max():.1f} m at most,', len(s), 'floors', len(l), 'walls', len(fl), 'stairs')
 mine = unary_union(areas).buffer(3)
 ring = lambda sh: sh[0] if isinstance(sh[0][0], list) else sh
 keep = [sh for sh in old['shapes'] if not mine.contains(Polygon(ring(sh)).representative_point())]
+# ...but not a leftover inside a picture's own ground (Dec 23: D-2's level, drawn apart on his map, floated beside its real place)
+keep = [sh for sh in keep if not mine.convex_hull.contains(Polygon(ring(sh)).representative_point())]
 kept = unary_union([Polygon(ring(sh)).buffer(0.5) for sh in keep]) if keep else Polygon()
 inkept = lambda pts: kept.contains(LineString(pts).centroid) if len(pts) > 1 else False
 old.update({
@@ -85,7 +100,7 @@ old.update({
     'dark': [d for d in old.get('dark', []) if inkept(ring(d))] + new_dark,
     'walls': [w for w in old.get('walls', []) if inkept(ring(w))],
     'bare': False,
-    'note': "north and south drawn by hand from Bryan's two underground pictures (looked at, not traced); his dark rooms filled dark",
+    'note': "north and south drawn by hand from the user's two underground pictures (looked at, not traced); his dark rooms filled dark",
 })
 print('kept from before:', len(keep), 'pieces')
 open(OUT, 'w').write(head + 'window.TRACED_FLOORS = ' + json.dumps(data, separators=(',', ':')) + ';\n')

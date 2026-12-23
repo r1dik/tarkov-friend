@@ -1,6 +1,6 @@
 'use strict';
 // Checks the app's drawn Interchange mall floors against tarkov.dev's own floor pictures and drawing, with
-// tarkov.dev's loot, key and lock spots on top (Bryan, Dec 18: Ultra Med's loot showed in the next store).
+// tarkov.dev's loot, key and lock spots on top (the user, Dec 18: Ultra Med's loot showed in the next store).
 // Runs in CI with real Chrome and live tarkov.dev data. Prints MAP_ALIGN_<n>_JPG <base64> pictures.
 // Usage: node tools/align-shots.js http://localhost:7399 /path/to/chrome
 const puppeteer = require('puppeteer-core');
@@ -61,7 +61,7 @@ const puppeteer = require('puppeteer-core');
       }
     }
   }
-  // Every staircase in the app's one stair look (Bryan, Dec 18): how many flights each drawing got, and a close look.
+  // Every staircase in the app's one stair look (the user, Dec 18): how many flights each drawing got, and a close look.
   let sn = 0;
   for (const name of ['factory', 'shoreline', 'streets-of-tarkov', 'terminal', 'customs', 'interchange']) {
     await page.select('#map-select', name);
@@ -96,7 +96,7 @@ const puppeteer = require('puppeteer-core');
       await new Promise(r => setTimeout(r, 800));
     }
   }
-  // Labs redo (Bryan, Dec 18): each level with its sectors, room names, stair tags, and the extracts it shows.
+  // Labs redo (the user, Dec 18): each level with its sectors, room names, stair tags, and the extracts it shows.
   await page.select('#map-select', 'the-lab');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
   await page.evaluate(() => { for (const id of ['layer-pmc', 'layer-scav']) { const c = document.getElementById(id); if (!c.checked) c.click(); } });

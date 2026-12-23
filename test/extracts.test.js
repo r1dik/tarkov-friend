@@ -1,5 +1,5 @@
 'use strict';
-// Which switches each extract asks for (Bryan, Dec 22: every Customs extract said to pull ZB-013's power switch).
+// Which switches each extract asks for (the user, Dec 22: every Customs extract said to pull ZB-013's power switch).
 const test = require('node:test');
 const assert = require('node:assert');
 const { extractSwitches } = require('../lib/tarkovdev');

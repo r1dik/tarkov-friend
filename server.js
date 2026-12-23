@@ -208,7 +208,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   // per game mode. Events from before a new-season reset (or before the season began) are skipped.
   // remap: { fromMode: toMode } puts what the game logged under one mode on another character, for when
   // the game's name for its mode doesn't match the character he plays.
-  // Dec 18 2026: the PvP season had ended and Bryan asked to clear what its old logs put on the
+  // Dec 18 2026: the PvP season had ended and the user asked to clear what its old logs put on the
   // season character. Done once per install: quests that only the logs set come off, and logs
   // from before now are ignored there, unless a season that began after that date is running.
   function toMsEarly(v) { return typeof v === 'number' ? v : Date.parse(v || '') || 0; }

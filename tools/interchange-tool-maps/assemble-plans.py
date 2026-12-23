@@ -1,4 +1,4 @@
-# Interchange mall floors from Bryan's map-tool screenshots -> public/traced-floors.js entries.
+# Interchange mall floors from the user's map-tool screenshots -> public/traced-floors.js entries.
 import sys, json, pickle
 sys.path.insert(0,'/tmp/g3'); sys.path.insert(0,'/tmp/ic2')
 from load import load
@@ -36,9 +36,9 @@ h,ents,t=load()
 keep=[e for e in ents if e['map']!='interchange']
 rnd=lambda o: json.loads(json.dumps(o),parse_float=lambda s: round(float(s),2))
 lines=[json.dumps(rnd(e),separators=(',',':'),ensure_ascii=False) for e in keep+new]
-if not any(l.startswith('// Interchange (Bryan') for l in h):
+if not any(l.startswith('// Interchange (the user') for l in h):
     i=next(k for k,l in enumerate(h) if l.startswith('window.TRACED_FLOORS'))
-    h[i:i]=["// Interchange (Bryan, Dec 15): the mall's 1F and 2F follow his screenshots of a community map tool (tools/interchange-tool-maps):",
+    h[i:i]=["// Interchange (the user, Dec 15): the mall's 1F and 2F follow his screenshots of a community map tool (tools/interchange-tool-maps):",
             "// walkway: the floor is the walkway, shops are their own colour with their names (shopNames [name, x, z, turned]),",
             "// stores fill IDEA, Goshan and OLI; parking (Ground) shows the stairs that go up to the mall."]
 open('/home/claude/tarkov-friend/public/traced-floors.js','w').write('\n'.join(h)+'\n'+',\n'.join(lines)+'\n'+'\n'.join(t)+'\n')

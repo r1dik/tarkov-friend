@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Redraw traced floors (public/traced-floors.js) from tarkov.dev's own floor pictures, the way The Lab was redrawn
-(Bryan, Dec 22: "redraw reserve too ... and customs").
+(the user, Dec 22: "redraw reserve too ... and customs").
 
 Pictures are captured with tools/capture-floors.js through trace.yml (capture=yes, with boxes); they are not kept in
 the repo. In tarkov.dev's floor pictures the walls are left see-through:
@@ -11,7 +11,7 @@ the repo. In tarkov.dev's floor pictures the walls are left see-through:
   - a building's shell (from its ground walls) that an upper floor doesn't cover is drawn dark, as nothing to walk on.
 Every edge within a few degrees of the building's own walls is made exactly square to them (buildings on Reserve and
 Customs sit at an angle, so square means square to the building, not to the map). Stair flights are kept as they
-were (placed from Bryan's reference plans).
+were (placed from the user's reference plans).
 Run: python3 tools/picture-redraw.py captures/
 """
 import json, re, sys, math
@@ -33,7 +33,7 @@ JOBS = [
     {'map': 'customs', 'name': 'boiler', 'floor': 'Underground', 'pic': 'customs--Underground--80_-106', 'origin': (80, -106)},
     {'map': 'reserve', 'name': 'Underground', 'floor': 'Bunkers', 'pic': 'reserve--Bunkers---274_-208', 'origin': (-274, -208)},
 ]
-# Floors drawn from Bryan's reference plans (Customs boiler and warehouse 17, every Reserve building): their rooms,
+# Floors drawn from the user's reference plans (Customs boiler and warehouse 17, every Reserve building): their rooms,
 # dark areas and stairs stay as the plans have them, and every wall is made square to its building.
 TIDY = {'customs': ['boiler', 'warehouse 17'],
         'reserve': ['White King', 'White Bishop', 'Black Bishop', 'White Pawn', 'Black Pawn', 'White Knight', 'Black Knight', 'Dome', 'train depot', 'towers', 'outbuildings']}

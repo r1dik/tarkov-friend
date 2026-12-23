@@ -1,6 +1,6 @@
 'use strict';
 // Screenshots each building's floor picker on some maps in the Drawing style, so picker problems can be
-// matched to Bryan's screenshots. Prints "SHOT <map> <key> <jpeg base64>" lines to the log.
+// matched to the user's screenshots. Prints "SHOT <map> <key> <jpeg base64>" lines to the log.
 // Usage: SHOT_MAPS=customs node tools/building-shots.js http://localhost:7399 /path/to/chrome
 const puppeteer = require('puppeteer-core');
 (async () => {

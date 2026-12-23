@@ -1,7 +1,7 @@
 'use strict';
 // Hideout tab: the level built for each station, per character, what the next level needs, the items
 // to keep, and reading station levels (or the PMC level) from a picture of the game's screens.
-// Bryan, Dec 18: "can it track things when we upgrade parts of the hideout" -> "Do both".
+// The user, Dec 18: "can it track things when we upgrade parts of the hideout" -> "Do both".
 const hideoutUi = { data: null, mode: null, loading: null, captures: new Map(), found: new Map(), pmcLevel: null, busy: false, pending: [], builtOpen: false };
 
 function hideoutWants() { return $('#tab-hideout').classList.contains('active'); }
@@ -69,7 +69,7 @@ function renderHideout() {
     </div>`;
   };
   // Stations still to build stay on top; fully built ones go in a fold at the bottom, where their
-  // level can still be changed. Bryan, Dec 18: "move it to the bottom out of the way but still accessible".
+  // level can still be changed. The user, Dec 18: "move it to the bottom out of the way but still accessible".
   const isBuilt = st => !st.levels.some(lv => lv.level > (d.built[st.id] || 0));
   const todo = d.stations.filter(st => !isBuilt(st));
   const built = d.stations.filter(isBuilt);
@@ -111,7 +111,7 @@ $('#hideout-stations').addEventListener('change', async e => {
 function onHideoutModeChanged() {
   hideoutUi.data = null;
   // A picture read belongs to the character it was read for. Switching drops it, so its levels can't be saved
-  // onto the other one (Bryan, Dec 18: a PvP read was still showing on PvE).
+  // onto the other one (the user, Dec 18: a PvP read was still showing on PvE).
   if (hideoutUi.found.size || hideoutUi.pmcLevel) clearHideoutOcr(`The picture read was for your other character, so it was cleared. Take the picture again for ${MODE_LABEL[app.mode] || app.mode}.`);
   if (hideoutWants()) loadHideout().catch(() => {});
 }

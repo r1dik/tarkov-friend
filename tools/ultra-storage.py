@@ -1,4 +1,4 @@
-"""Interchange 3rd Floor (Bryan, Dec 18): the ULTRA medical storage, the back room of Apteka behind the
+"""Interchange 3rd Floor (the user, Dec 18): the ULTRA medical storage, the back room of Apteka behind the
 locked door. The traced plan split it between Na Svyazi and a smaller room, so its loot looked like it lay
 in another store. This draws it as one room where tarkov.dev's loot spots and its door are (game metres).
 Run once after the plans are drawn: python3 tools/ultra-storage.py"""

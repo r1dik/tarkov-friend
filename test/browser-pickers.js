@@ -1,6 +1,6 @@
 'use strict';
 // Clicks the real floor buttons with the mouse, as a player does, on the maps with floor pickers, in both
-// map styles and at several window sizes (Bryan, Dec 23: Icebreaker's floor picker didn't change the deck).
+// map styles and at several window sizes (the user, Dec 23: Icebreaker's floor picker didn't change the deck).
 // For every button: nothing covers it, a click marks it as picked, and the map then shows that floor
 // (the drawn floor on screen changes, or its picture loads). On Icebreaker every deck is clicked in turn.
 // Usage: node test/browser-pickers.js http://localhost:7399 /path/to/chrome

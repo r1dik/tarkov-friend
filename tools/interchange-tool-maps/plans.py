@@ -1,4 +1,4 @@
-# Bryan's Interchange mall screenshots (a community map tool) -> the mall's floors in game metres.
+# The user's Interchange mall screenshots (a community map tool) -> the mall's floors in game metres.
 import numpy as np, sys, pickle
 sys.path.insert(0,'/tmp/g4'); sys.path.insert(0,'/tmp/ic2')
 from PIL import Image

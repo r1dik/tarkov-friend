@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Labs walls from tarkov.dev's own floor pictures again, thin ones included (Bryan, Dec 22: "See how red room doesn't
+"""Labs walls from tarkov.dev's own floor pictures again, thin ones included (the user, Dec 22: "See how red room doesn't
 have all of its walls"). The pictures leave walls see-through; tools/labs-redraw.py kept only strips thicker than
 0.25 m, so rooms whose walls are one picture pixel thin (0.1 m) were left open, like the Red keycard room's top and
 east walls. Here every see-through strip inside the floor is a wall:

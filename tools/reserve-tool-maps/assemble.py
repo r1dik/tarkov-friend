@@ -29,7 +29,7 @@ print('removed',len(ents)-len(keep),'added',len(new))
 rnd=lambda o: json.loads(json.dumps(o),parse_float=lambda s: round(float(s),2))
 lines=[json.dumps(rnd(e),separators=(',',':')) for e in keep+new]
 h=[l for l in h]
-h.insert(len(h)-1,"// Reserve (Bryan, Dec 15): every chess building, the Dome, the train depot and the small buildings around them")
+h.insert(len(h)-1,"// Reserve (the user, Dec 15): every chess building, the Dome, the train depot and the small buildings around them")
 h.insert(len(h)-1,"// are drawn from his screenshots of a community map tool, lined up on the game map by their outlines;")
 h.insert(len(h)-1,"// bare: no outline stroke, so door gaps in the outer walls show; always: a one-floor building drawn without a picker.")
 open('/home/claude/tarkov-friend/public/traced-floors.js','w').write('\n'.join(h)+'\n'+',\n'.join(lines)+'\n'+'\n'.join(t)+'\n')

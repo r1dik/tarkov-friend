@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Redraws the walls of a traced floor as straight lines of one width, the way the chess buildings' plans are
-drawn (Bryan, Dec 22: Reserve's underground walls were thick and lumpy). For each building part of the floor:
+drawn (the user, Dec 22: Reserve's underground walls were thick and lumpy). For each building part of the floor:
   - the walls are drawn on a grid turned to that part's own walls;
   - long straight runs along the grid are kept as one centre line each (a door gap stays a gap);
   - small square blocks (pillars) stay as small squares; specks are dropped;

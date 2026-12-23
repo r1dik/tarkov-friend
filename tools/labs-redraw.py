@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Labs redrawn for the Drawing style (Bryan, Dec 21: "Redraw Labs").
+"""Labs redrawn for the Drawing style (the user, Dec 21: "Redraw Labs").
 
 Each floor is traced from tarkov.dev's own floor pictures of The Lab (captured with tools/capture-floors.js through
 trace.yml capture=yes; the pictures are not kept in the repo). In those pictures the walls are left see-through, so:
@@ -167,7 +167,7 @@ def main():
         print(name, len(slabs), 'floor shapes,', len(walls), 'walls,', len(floors[name]['flights']), 'flights')
     src = FILE.read_text()
     head = src.split(START)[0].rstrip() + '\n'
-    block = (f"{START}\n// The Lab redrawn (Bryan, Dec 21): floors and walls traced from tarkov.dev's own floor pictures, stair flights\n"
+    block = (f"{START}\n// The Lab redrawn (the user, Dec 21): floors and walls traced from tarkov.dev's own floor pictures, stair flights\n"
              f"// measured on them, every wall square. Written by tools/labs-redraw.py.\n"
              f"Object.assign(window.DRAWN_MAPS['the-lab'], {json.dumps({'floors': floors, 'sectorFloors': sector_floors}, separators=(',', ':'))});\n{END}\n")
     FILE.write_text(head + block)

@@ -12,7 +12,7 @@ const list = d => { const v = d?.data ?? d; return Array.isArray(v) ? v : v && t
 
 (async () => {
   const td = new TarkovDev({ cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tf-probe-')) });
-  // Bryan, Dec 18: Interchange loot shows in the wrong store. Dump the mall's locks, containers and loose loot to check the drawn floors.
+  // The user, Dec 18: Interchange loot shows in the wrong store. Dump the mall's locks, containers and loose loot to check the drawn floors.
   try {
     const maps = (await td.getMaps('regular')).data;
     const ic = maps.find(x => x.normalizedName === 'interchange');
@@ -22,7 +22,7 @@ const list = d => { const v = d?.data ?? d; return Array.isArray(v) ? v : v && t
     console.log(`PROBE IC switches ${JSON.stringify(ic.switches.map(l => [l.name, ...r(l.position)]))}`);
     console.log(`PROBE IC loose ${JSON.stringify(ic.looseLoot.map(l => r(l.position)))}`);
   } catch (e) { console.log(`PROBE IC failed: ${e.message}`); }
-  // Bryan, Dec 18: Labyrinth puzzle tips. Where tarkov.dev puts its locks, switches and the puzzle items' spawns.
+  // The user, Dec 18: Labyrinth puzzle tips. Where tarkov.dev puts its locks, switches and the puzzle items' spawns.
   try {
     const maps = (await td.getMaps('regular')).data;
     const lab = maps.find(x => x.normalizedName === 'the-labyrinth');
@@ -41,7 +41,7 @@ const list = d => { const v = d?.data ?? d; return Array.isArray(v) ? v : v && t
     console.log(`PROBE LAB spots ${JSON.stringify(lab.looseLoot.filter(l => l.items.some(id => want.has(id))).map(l => [l.items.filter(id => want.has(id)).map(id => want.get(id)), ...r(l.position)]))}`);
     console.log(`PROBE LAB loot ${JSON.stringify(lab.loot.map(l => [l.name, ...r(l.position)])).slice(0, 4000)}`);
   } catch (e) { console.log(`PROBE LAB failed: ${e.message}`); }
-  // Bryan, Dec 18: battle pass (TerraGroup) documents on the map. Does tarkov.dev know them and where they spawn?
+  // The user, Dec 18: battle pass (TerraGroup) documents on the map. Does tarkov.dev know them and where they spawn?
   for (const m of ['regular', 'pve', 'pvp-season']) {
     try {
       const raw = await td.getJsonSet(`${m}/items`);

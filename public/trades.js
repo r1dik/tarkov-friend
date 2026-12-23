@@ -1,6 +1,6 @@
 'use strict';
 // Crafts tab: hideout crafts and trader barters with what each earns at today's prices, using this
-// character's station levels, trader levels and quests. Bryan, Dec 18: picked "Profitable crafts and barters".
+// character's station levels, trader levels and quests. The user, Dec 18: picked "Profitable crafts and barters".
 const tradesUi = { data: null, mode: null, stale: true, timer: null };
 
 function tradesShowing() { return $('#tab-trades').classList.contains('active'); }

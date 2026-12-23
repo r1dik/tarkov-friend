@@ -1,5 +1,5 @@
 'use strict';
-// Quest chain view (Bryan, Dec 18): pick a trader and see their quests step by step, what each one
+// Quest chain view (the user, Dec 18): pick a trader and see their quests step by step, what each one
 // needs (earlier quests, level, trader level or reputation), what it gives, and what it leads to,
 // with his done and active quests on the character shown.
 

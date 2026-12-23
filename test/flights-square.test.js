@@ -1,5 +1,5 @@
 'use strict';
-// Bryan, Dec 18 ("THEY WERE DIAGONAL THATS WHY THEY WERE WRONG"): every stair flight the app draws itself, in
+// The user, Dec 18 ("THEY WERE DIAGONAL THATS WHY THEY WERE WRONG"): every stair flight the app draws itself, in
 // traced-floors.js and drawn-maps.js, is a true rectangle and lines up with the walls beside it. The check in
 // browser-map.js only covers tarkov.dev's own stairs, so a hand-drawn flight on an angled building (Streets D3 2F,
 // Dec 23) got through slanted.

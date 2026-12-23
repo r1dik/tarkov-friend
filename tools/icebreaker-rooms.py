@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Icebreaker's decks, third pass (Dec 23). Everything here comes from tarkov.dev's own deck pictures; nothing is
-read from any reference map (the deck map Bryan sent is only looked at by eye, for which rooms a deck has).
+read from any reference map (the deck map the user sent is only looked at by eye, for which rooms a deck has).
   - decks 2-6 (the accommodation block): plain rectangles for each corridor, room and hall, read by hand off
     tarkov.dev's pictures on a 1 m grid; each named room is a closed box of four straight walls with its doorway;
   - the stair tower ahead of the block, and the other decks: each deck's own part of its picture

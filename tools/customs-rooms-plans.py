@@ -1,4 +1,4 @@
-# Floor plans for tools/customs-rooms.py, written in each of Bryan's close-ups' own picture units (looked at by eye),
+# Floor plans for tools/customs-rooms.py, written in each of the user's close-ups' own picture units (looked at by eye),
 # then moved to the floor's own frame with shifted(). Each close-up shows the building upright as on the map.
 
 def pillars(xs, ys, h=1.4):

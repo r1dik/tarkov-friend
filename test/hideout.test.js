@@ -75,7 +75,7 @@ test('reading a Hideout picture: a misread name still matches, a level over the 
 });
 
 test('reading the Character screen: the PMC level', () => {
-  assert.strictEqual(readHideoutWords([word('BRYAN', 50, 50), word('LEVEL', 50, 80), word('42', 120, 80, 24)], stations).pmcLevel, 42);
+  assert.strictEqual(readHideoutWords([word('PLAYER', 50, 50), word('LEVEL', 50, 80), word('42', 120, 80, 24)], stations).pmcLevel, 42);
   assert.strictEqual(readHideoutWords([word('Level:17', 50, 80)], stations).pmcLevel, 17);
 });
 

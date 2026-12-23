@@ -21,7 +21,7 @@ test('traced floor shapes keep the form the map reads', () => {
   }
 });
 
-// Reserve's buildings drawn by hand, room by room, from Bryan's maps looked at by eye (Dec 23: "make sure all rooms are
+// Reserve's buildings drawn by hand, room by room, from the user's maps looked at by eye (Dec 23: "make sure all rooms are
 // drawn correctly with doors and stuff"): every floor has its walls as lines with the door gaps in them, and its stairs.
 test('Reserve buildings are drawn with walls, doors and stairs', () => {
   const want = { 'White Pawn': 5, 'Black Pawn': 5, 'White King': 4, 'White Knight': 4, 'Black Knight': 3, 'White Bishop': 3, 'Black Bishop': 3, 'Dome': 5, 'train depot': 3 };
@@ -35,4 +35,13 @@ test('Reserve buildings are drawn with walls, doors and stairs', () => {
       assert.ok(e.bare, `${name} ${e.floor} drawn with its own walls`);
     }
   }
+});
+
+// Reserve's underground (Dec 23): north and south are each one piece of floor, so the round room and the side rooms join
+// the tunnels (tools/reserve-underground.py also walks each one with its walls in the way before it writes).
+test("Reserve's underground north and south are each one joined floor", () => {
+  const ug = window.TRACED_FLOORS.find(e => e.map === 'reserve' && (e.names || [])[0] === 'Underground');
+  const area = r => Math.abs(r.reduce((t, p, i) => { const q = r[(i + 1) % r.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
+  const big = ug.shapes.filter(s => area(s[0]) > 3000);
+  assert.strictEqual(big.length, 2, 'north and south, one piece each');
 });

@@ -252,7 +252,7 @@ async function readPictures(imgs) {
     let added = 0;
     let blue = 0;
     for (const m of matches) {
-      // In the trader's Tasks list a completed quest's row is dark blue (Bryan, Dec 18).
+      // In the trader's Tasks list a completed quest's row is dark blue (the user, Dec 18).
       const done = colors.get(m.line) === 'blue';
       if (done) blue++;
       const had = importUi.matches.get(m.taskId);

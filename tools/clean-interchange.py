@@ -1,4 +1,4 @@
-"""Interchange (Bryan, Dec 18: "what the heck are these lines on interchange"): the traced mall plans picked
+"""Interchange (the user, Dec 18: "what the heck are these lines on interchange"): the traced mall plans picked
 up shop signs, logos, tree marks and arrows from the community map as if they were walls, and diagonal
 edges came out as steps. This takes those marks out and straightens the steps. Run once after the plans
 are traced, before tools/ultra-storage.py: python3 tools/clean-interchange.py"""

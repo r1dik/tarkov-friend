@@ -503,7 +503,7 @@ async function readStackCount(a, f, worker) {
 }
 
 // The game's name tooltip: a black box with a thin grey frame, above or below and to the right of
-// the pointer (Bryan's 4K screenshot, Dec 18: it sat above the pointer and over the item's own
+// the pointer (the user's 4K screenshot, Dec 18: it sat above the pointer and over the item's own
 // short name, so a search only below the pointer missed it). Found by its frame: a top edge with
 // black under it and a bottom edge with black over it, the same width, the inside mostly black.
 function findTooltipBox(a, cur, L) {
@@ -627,7 +627,7 @@ async function lootCheck(img, info) {
   }
   lap('find');
   // The game's name box first: when it reads cleanly it settles the item, whatever the picture says (the
-  // box often covers part of the picture and its short name, Bryan, Dec 18), and the slower picture and
+  // box often covers part of the picture and its short name, the user, Dec 18), and the slower picture and
   // short-name reading is skipped.
   const tip = await readTooltip(a, cur, L, worker).catch(() => null);
   lap('tooltip');
@@ -754,7 +754,7 @@ function renderLootLast() {
     return;
   }
   const r = L.result;
-  // Not sure which item it is: no price, the likely items instead (Bryan, Dec 18: a wrong item with a
+  // Not sure which item it is: no price, the likely items instead (the user, Dec 18: a wrong item with a
   // price looks like an answer).
   if (!L.sure) {
     const names = [...new Set((L.alternatives?.length ? L.alternatives : [r.id]).map(id => stashUi.byId.get(id)?.name).filter(Boolean))].slice(0, 3);

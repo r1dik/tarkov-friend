@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mall 2F (tarkov.dev "3rd Floor"), Dec 22: Figaro's shop-front walls and Urban Clothes' east wall, measured on the
-community map tool's plan (Bryan's screenshot, /tmp/ic/f2.png, scale in tools/interchange-tool-maps). The traced plan
+community map tool's plan (the user's screenshot, /tmp/ic/f2.png, scale in tools/interchange-tool-maps). The traced plan
 lost Figaro's front walls and bent Urban Clothes' east wall round the map tool's watermark letters.
 Usage: python3 tools/mall-figaro.py   (edits public/traced-floors.js in place)"""
 import json, subprocess

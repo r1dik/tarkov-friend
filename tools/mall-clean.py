@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cleans Interchange's mall floors (Bryan, Dec 22: "what is this thing"): drops letters from the reference map
+"""Cleans Interchange's mall floors (the user, Dec 22: "what is this thing"): drops letters from the reference map
 that were traced as holes in closed rooms, wall slivers and stray floor bits, and squares every outline to the
 mall's walls. Usage: python3 tools/mall-clean.py   (edits public/traced-floors.js in place)"""
 import json, subprocess, importlib.util, os

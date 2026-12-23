@@ -1,4 +1,4 @@
-# Bryan's map-tool screenshots -> straight-walled floor plans in game metres.
+# The user's map-tool screenshots -> straight-walled floor plans in game metres.
 import numpy as np, pickle, sys
 sys.path.insert(0,'/tmp/rs'); sys.path.insert(0,'/tmp/fit')
 from PIL import Image

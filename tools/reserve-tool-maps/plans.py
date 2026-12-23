@@ -1,4 +1,4 @@
-# Bryan's map-tool screenshots -> floor plans wall for wall (pixel-exact rectangles), in game metres.
+# The user's map-tool screenshots -> floor plans wall for wall (pixel-exact rectangles), in game metres.
 import numpy as np, pickle
 from PIL import Image
 from scipy import ndimage as nd

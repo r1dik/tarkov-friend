@@ -1,4 +1,4 @@
-# Redraws Reserve's buildings from Bryan's screenshots of a community map tool (Dec 18: "draw each building over
+# Redraws Reserve's buildings from the user's screenshots of a community map tool (Dec 18: "draw each building over
 # again until it is correct"). Nothing from the screenshots is copied as a picture: each floor is read into plain
 # shapes (floor, dark rooms, thick outer walls, thin inner walls as lines, stair flights) and written to
 # public/traced-floors.js in game metres. Door gaps are kept exactly where the screenshot has them.

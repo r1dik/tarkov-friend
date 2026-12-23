@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Labs sectors, room names and stair destinations for the Drawing style (Bryan, Dec 18: Labs still confusing).
+"""Labs sectors, room names and stair destinations for the Drawing style (the user, Dec 18: Labs still confusing).
 
 Writes a block at the end of public/drawn-maps.js, between the "labs-sectors" marker lines, so it can be run
 again. Sector areas are boxes drawn by hand around the game's own sector names (Y, O, G, R, B), cut to each

@@ -19,7 +19,7 @@ const puppeteer = require('puppeteer-core');
   await page.setViewport({ width: 1600, height: 1000 });
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof app !== 'undefined' && app.maps.length && app.tasks.length > 100, { timeout: 60000 });
-  // Bryan, Dec 18: Drawing is the default map style, listed first; the tarkov.dev map is checked at the end.
+  // The user, Dec 18: Drawing is the default map style, listed first; the tarkov.dev map is checked at the end.
   const firstStyle = await page.evaluate(() => ({ value: $('#map-style').value, first: $('#map-style').options[0].value }));
   if (firstStyle.value !== 'svg' || firstStyle.first !== 'svg') errors.push(`Drawing isn't the default map style on a fresh start: ${JSON.stringify(firstStyle)}`);
   // An old remembered tarkov.dev pick turns into Drawing once after the update.
@@ -57,7 +57,7 @@ const puppeteer = require('puppeteer-core');
   if (keyQuest) await page.waitForFunction(n => app.tasks.some(t => t.name === n && app.progress[t.id] === 'active'), { timeout: 15000 }, keyQuest);
   await page.evaluate(() => drawOverlays());
   await new Promise(r => setTimeout(r, 1500));
-  // Bryan, Dec 18: Reserve listed quests he didn't have. "Could take" is off unless he ticks it, and the guess
+  // The user, Dec 18: Reserve listed quests he didn't have. "Could take" is off unless he ticks it, and the guess
   // skips quests that need a trader loyalty level the app hasn't seen.
   const guess = await page.evaluate(() => {
     const names = ['Documents', 'Disease History', 'Safe Corridor', 'Reserve Expert', 'Pest Control', 'Special Comms'];
@@ -229,7 +229,7 @@ const puppeteer = require('puppeteer-core');
   await new Promise(r => setTimeout(r, 2000));
   console.log('MAP_VALUABLES_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   await page.click('#layer-valuables');
-  // Battle pass documents (Bryan, Dec 18): Customs has Financial and Project documents; the picker filters.
+  // Battle pass documents (the user, Dec 18): Customs has Financial and Project documents; the picker filters.
   await page.select('#map-select', 'customs');
   if (!(await page.$eval('#layer-bpdocs', e => e.checked))) await page.click('#layer-bpdocs');
   await page.waitForFunction(() => document.querySelectorAll('#map .bpdoc').length > 0, { timeout: 60000 }).catch(() => {});
@@ -252,7 +252,7 @@ const puppeteer = require('puppeteer-core');
   if (!boxLine) errors.push('battle pass documents label wraps');
   console.log('MAP_BPDOCS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
   await page.click('#layer-bpdocs');
-  // Labyrinth puzzles (Bryan, Dec 18): keys, torch, handwheel, chamber doors and switches; the box shows only there.
+  // Labyrinth puzzles (the user, Dec 18): keys, torch, handwheel, chamber doors and switches; the box shows only there.
   const hiddenElsewhere = await page.$eval('#puzzles-row', e => e.hidden);
   if (!hiddenElsewhere) errors.push('Labyrinth puzzles box shows on Customs');
   await page.select('#map-select', 'the-labyrinth');
@@ -275,7 +275,7 @@ const puppeteer = require('puppeteer-core');
   const labDraw = await page.evaluate(() => ({ names: document.querySelectorAll('#map .room-name').length, tags: document.querySelectorAll('#map .stair-to').length, legend: !!document.querySelector('.sector-legend') }));
   console.log(`Labs drawing: ${JSON.stringify(labDraw)}`);
   if (!labDraw.names || !labDraw.tags || !labDraw.legend) errors.push('Labs room names, stair tags or sector key missing');
-  // Customs with its floor pickers, as Bryan sees it.
+  // Customs with its floor pickers, as the user sees it.
   await page.select('#map-select', 'customs');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
   await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
@@ -351,7 +351,7 @@ const puppeteer = require('puppeteer-core');
   if (qf && qf.want !== qf.got) errors.push(`clicking a quest left ${qf.building} on ${qf.got}, not ${qf.want}`);
   await new Promise(r => setTimeout(r, 2500));
   console.log('MAP_QUESTFLOOR_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 60, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
-  // A new screenshot position switches the building he's in to his floor (Bryan, Dec 18).
+  // A new screenshot position switches the building he's in to his floor (the user, Dec 18).
   for (const name of ['shoreline', 'customs', 'reserve', 'interchange', 'the-lab', 'factory']) {
     await page.select('#map-select', name);
     if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
@@ -476,7 +476,7 @@ const puppeteer = require('puppeteer-core');
   await page.evaluate(() => mapView.map.fitBounds(L.latLngBounds([-450, -310], [-380, -240])));
   await new Promise(r => setTimeout(r, 2000));
   console.log('MAP_WOODSBUNKER_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 75, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
-  // Streets: every block its own picker (Bryan, Dec 15). Picture the blocks by Stylobate and Pinewood.
+  // Streets: every block its own picker (the user, Dec 15). Picture the blocks by Stylobate and Pinewood.
   await page.select('#map-select', 'streets-of-tarkov');
   await page.select('#map-style', 'svg');
   await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
@@ -498,7 +498,7 @@ const puppeteer = require('puppeteer-core');
   const opts = await page.$$eval('#map-select option', o => o.map(x => x.value));
   if (opts.includes('night-factory')) errors.push('Night Factory is still its own map in the list');
   if (opts.includes('the-lab-dark')) errors.push('Labs Dark is still its own map in the list');
-  // Labs in the app's own drawing: flat floors, stairs and doors on each level (Bryan, Dec 15).
+  // Labs in the app's own drawing: flat floors, stairs and doors on each level (the user, Dec 15).
   await page.select('#map-select', 'the-lab');
   await new Promise(r => setTimeout(r, 1000));
   if (await page.$eval('#style-field', e => e.hidden)) errors.push('Labs has no Drawing style');
@@ -549,7 +549,7 @@ const puppeteer = require('puppeteer-core');
   console.log(`Night Factory shows as: ${nf.view}; boss popups: ${JSON.stringify(nf.popups)}`);
   if (nf.view !== 'factory') errors.push(`picking Night Factory showed ${nf.view}`);
   if (!nf.popups.some(t => /night raids/.test(t))) errors.push("Factory's boss popup has no night chance");
-  // Factory's tunnels, as Bryan saw them.
+  // Factory's tunnels, as the user saw them.
   await page.select('#map-select', 'factory');
   if (!(await page.$eval('#style-field', e => e.hidden))) await page.select('#map-style', 'svg');
   await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
@@ -571,7 +571,7 @@ const puppeteer = require('puppeteer-core');
   if (!tun) errors.push('no Tunnels button on Factory');
   await new Promise(r => setTimeout(r, 2000));
   console.log('MAP_TUNNELS_JPG ' + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 55, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
-  // Bryan, Dec 18: the yellow (up) and orange (down) flights with steps and an arrow are the stair look, but every
+  // The user, Dec 18: the yellow (up) and orange (down) flights with steps and an arrow are the stair look, but every
   // flight must line up with the walls around it, never diagonal. tarkov.dev draws its stairs square to the walls,
   // so each flight's turn must match the tightest box around tarkov.dev's own shape, and nothing gold is left.
   for (const name of ['streets-of-tarkov', 'factory', 'customs', 'shoreline', 'terminal', 'interchange', 'woods', 'lighthouse']) {
@@ -627,7 +627,7 @@ const puppeteer = require('puppeteer-core');
       console.log(`MAP_STREETS${i}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: { x: 300, y: 60, width: 1300, height: 900 } }));
     }
   }
-  // Bryan, Dec 18: "just copy 1 of the maps". The tarkov.dev map style shows tarkov.dev's map untouched: no
+  // The user, Dec 18: "just copy 1 of the maps". The tarkov.dev map style shows tarkov.dev's map untouched: no
   // drawing of the app's, its stairs and doors as drawn, its own floor pictures on Reserve's upper floors.
   for (const [name, floorName] of [['factory', null], ['reserve', '2nd Floor']]) {
     await page.select('#map-select', name);

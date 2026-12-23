@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Icebreaker's decks for the Drawing style, from tarkov.dev's own deck pictures (Bryan, Dec 23: re3mr's deck maps as
+"""Icebreaker's decks for the Drawing style, from tarkov.dev's own deck pictures (the user, Dec 23: re3mr's deck maps as
 the guide; tarkov.dev's pictures had not loaded before, now they do). Each deck picture shows its own deck in full
 and every deck below it darker (about half as bright per deck), so a deck's floor is where its picture is not just
 a darker copy of the deck below; walls are see-through in the pictures, as on Labs.
@@ -112,7 +112,7 @@ if __name__ == '__main__':
     floors = decks(sys.argv[1])
     p = 'public/drawn-maps.js'; L = open(p).read().split('\n')
     tag = "window.DRAWN_MAPS['icebreaker'] = "
-    # Room names read off re3mr's deck map (Bryan, Dec 23), placed by its scale and the keycard doors both share;
+    # Room names read off re3mr's deck map (the user, Dec 23), placed by its scale and the keycard doors both share;
     # a name that would land off its deck by more than 3 m is left out (the far stern storage rooms).
     line = tag + json.dumps({'floors': floors, 'names': NAMES}, separators=(',', ':')) + ';'
     i = next((i for i, l in enumerate(L) if l.startswith(tag)), None)

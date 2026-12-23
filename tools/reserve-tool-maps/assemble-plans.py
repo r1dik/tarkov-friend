@@ -33,8 +33,8 @@ print('removed',len(ents)-len(keep),'added',len(new))
 rnd=lambda o: json.loads(json.dumps(o),parse_float=lambda s: round(float(s),2))
 lines=[json.dumps(rnd(e),separators=(',',':')) for e in keep+new]
 h=[l for l in h if 'redrawn straight' not in l and 'traced outlines were jagged' not in l]
-i=next(k for k,l in enumerate(h) if l.startswith('// Reserve (Bryan, Dec 15): every chess'))
-h[i:i+3]=["// Reserve (Bryan, Dec 15): every chess building, the Dome, the train depot and the small buildings around them",
+i=next(k for k,l in enumerate(h) if l.startswith('// Reserve (the user, Dec 15): every chess'))
+h[i:i+3]=["// Reserve (the user, Dec 15): every chess building, the Dome, the train depot and the small buildings around them",
 "// follow his screenshots of a community map tool wall for wall (tools/reserve-tool-maps/plans.py): each wall is the",
 "// picture's own wall pixels as straight rectangles, lined up on the game map by the buildings' outlines.",
 "// bare: no outline stroke, so door gaps in the outer walls show; always: drawn without a picker; dark: rooms the",
