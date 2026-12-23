@@ -1679,7 +1679,7 @@ const isCultist = b => /sectant|cultist/i.test(`${b.key} ${b.name}`);
 function zoneLabel(n) {
   const s = String(n || '');
   if (!s || /\s/.test(s)) return s || 'This area';
-  const words = s.replace(/^(Bot)?Zone_?/i, '').replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+  const words = s.replace(/^(Bot)?Zone_?/i, '').replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/([A-Z0-9])([A-Z][a-z])/g, '$1 $2')
     .split(' ').filter(w => w && !/\d/.test(w)).join(' ').trim();
   return words ? words[0].toUpperCase() + words.slice(1).toLowerCase() : 'This area';
 }
@@ -2021,6 +2021,7 @@ function renderQuests() {
     if (status === 'active' && st !== 'active') return false;
     if (status === 'done' && st !== 'done') return false;
     if (status === 'available' && !isAvailable(t, seen)) return false;
+    if (status === 'maybe' && !(t.hiddenUnlock && couldTake(t, seen))) return false;
     if (status === 'open' && !(st === 'active' || isAvailable(t, seen))) return false;
     if (trader && t.trader?.id !== trader) return false;
     if (mapId && !questMaps(t).some(m => m.id === mapId)) return false;
@@ -2034,7 +2035,7 @@ function renderQuests() {
 
   // Quests that would be on offer but for an unlock tarkov.dev can't name.
   const hidden = status === 'available' || status === 'open' ? app.tasks.filter(t => t.hiddenUnlock && (!trader || t.trader?.id === trader) && couldTake(t, seen)).length : 0;
-  $('#quest-count').textContent = `${list.length} quest${list.length === 1 ? '' : 's'}${hidden ? ` · ${hidden} more need an unlock tarkov.dev doesn't name (see All)` : ''}`;
+  $('#quest-count').textContent = `${list.length} quest${list.length === 1 ? '' : 's'}${hidden ? ` · ${hidden} more under "Maybe available" (tarkov.dev doesn't say what unlocks them)` : ''}`;
   const shown = list.slice(0, 300);
   $('#quest-list').innerHTML = shown.map(t => {
     const st = taskStatus(t.id);

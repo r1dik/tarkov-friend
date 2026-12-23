@@ -60,7 +60,7 @@ function renderTrades() {
         <div class="muted small">${esc(r.where)} ${r.level}${r.kind === 'barter' && r.buyLimit ? ` · limit ${r.buyLimit}` : ''}${r.needs.length ? ` · needs ${esc(r.needs.join(', '))}` : ''}</div></div></div>
       <div class="trade-ins">${ins}</div>
       <div class="trade-num"><span class="${r.profit >= 0 ? 'gain' : 'loss'}">${tradeRub(r.profit)}</span>
-        <div class="muted small">costs ${tradeRub(r.cost)} · sells ${tradeRub(r.value)}${r.out.sellTo ? ' to ' + esc(r.out.sellTo) : ''}</div><div class="muted small">${extra}</div>${r.out.thin ? '<div class="muted small">few flea offers, the price may not hold</div>' : ''}</div>
+        <div class="muted small">costs ${tradeRub(r.cost)} · sells ${tradeRub(r.value)}${r.out.sellTo ? ' to ' + esc(r.out.sellTo) : ''}</div><div class="muted small">${extra}</div>${r.kind === 'craft' && !r.inputs.length ? '<div class="muted small">fuel and what the station runs on aren\'t counted</div>' : ''}${r.out.thin ? '<div class="muted small">few flea offers, the price may not hold</div>' : ''}</div>
     </div>`;
   }).join('');
   const unpriced = d.rows.filter(r => (!kind || r.kind === kind) && (!now || r.available) && r.profit == null).length;

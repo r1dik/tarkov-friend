@@ -45,7 +45,8 @@ const log = (...a) => console.log('NUM', ...a);
       const r = rItems.get(i.id); if (!r) continue;
       const a = analyzeItem(i, it.flea, { playerLevel: 40, intelCenter: 1 });
       n++;
-      const ask = r.lastLowPrice || r.avg24hPrice || null, no = (r.types || []).includes('noFlea');
+      const odd = r.lastLowPrice && r.avg24hPrice && r.lastLowPrice > r.avg24hPrice * 3; // sold at the average then
+      const ask = odd ? r.avg24hPrice : r.lastLowPrice || r.avg24hPrice || null, no = (r.types || []).includes('noFlea');
       const f = ask && !no && r.basePrice ? fee(r.basePrice, ask, it.flea.Ti, it.flea.Tr) : null;
       if (f != null && !near(f, a.fee, 2)) badFee.push(`${nm(i.id)} ${f} vs ${a.fee}`);
       const best = Math.max(0, ...(r.sellToTrader || []).map(o => o.priceRUB));
@@ -103,7 +104,7 @@ const log = (...a) => console.log('NUM', ...a);
     log(`crafts with no inputs ${tr.crafts.filter(c => !c.inputs.filter(i => !i.tool).length).map(c => `${nm(c.out.id)} at ${c.station}`).join(', ')}`);
     let offT = [];
     for (const r of lv1.filter(r => r.profit != null)) {
-      const cost = r.inputs.filter(i => !i.tool).reduce((s, i) => { const x = rItems.get(i.id); const opts = [...(x.buyFromTrader || []).map(o => o.priceRUB)]; if (!(x.types || []).includes('noFlea') && (x.lastLowPrice || x.avg24hPrice)) opts.push(x.lastLowPrice || x.avg24hPrice); return s + Math.min(...opts) * i.count; }, 0);
+      const cost = r.inputs.filter(i => !i.tool).reduce((s, i) => { const x = rItems.get(i.id); const now = (x.buyFromTrader || []).filter(o => (o.minTraderLevel || 1) <= 1 && !o.taskUnlock).map(o => o.priceRUB); if (!(x.types || []).includes('noFlea') && (x.lastLowPrice || x.avg24hPrice)) now.push(x.lastLowPrice || x.avg24hPrice); const opts = now.length ? now : (x.buyFromTrader || []).map(o => o.priceRUB); return s + Math.min(...opts) * i.count; }, 0);
       if (!near(cost, r.cost, 5)) offT.push(`${r.out.shortName} ${cost} vs ${r.cost}`);
     }
     log(`trade costs worked out again: off ${offT.length} ${offT.slice(0, 5).join('; ')}`);

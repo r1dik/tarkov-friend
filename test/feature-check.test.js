@@ -100,6 +100,8 @@ test('page: extract switches in the order you pull them, and spawn areas in word
   assert.equal(p.run("zoneLabel('GateTowerLeft')"), 'Gate tower left');
   assert.equal(p.run("zoneLabel('Old Gas Station 2')"), 'Old Gas Station 2');
   assert.equal(p.run("zoneLabel('KorrDown1')"), 'Korr down');
+  assert.equal(p.run("zoneLabel('1BD1PortAmbush1')"), 'Port ambush');
+  assert.equal(p.run("zoneLabel('1VSRFSnipeRoofPort2')"), 'Snipe roof port');
 });
 
 test('item check: names a letter apart are left to the picture', () => {

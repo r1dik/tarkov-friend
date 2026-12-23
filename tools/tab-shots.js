@@ -64,6 +64,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         const name = `${mode}-${size}-${tab}`;
         console.log(await audit(page, name));
         await shot(page, name);
+        if (size === 'phone' && tab === 'map') { await page.click('#map-options'); await wait(400); await shot(page, `${name}-options`); await page.click('#map-options'); }
         if (size !== 'desk') { const long = await page.evaluate(() => { const t = document.querySelector('.tab.active'); const b = t.scrollTop; t.scrollTop = 700; return t.scrollTop > b + 50; }); if (long && tab !== 'map') await shot(page, `${name}-lower`); }
         if (tab === 'quests') {
           await page.select('#quest-view', 'chain'); await wait(600);
