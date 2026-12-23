@@ -36,6 +36,12 @@
     </div>
   </header>
 
+  <div id="shot-reminder" class="shot-reminder" role="status" hidden>
+    <b>Raid started.</b> <span>Press your screenshot key in the game to mark your spawn.</span>
+    <button type="button" id="shot-reminder-sound">Turn the sound off</button>
+    <button type="button" id="shot-reminder-close" aria-label="Close">&times;</button>
+  </div>
+
   <main>
     <section id="tab-map" class="tab active">
       <aside class="sidebar" id="map-sidebar">
@@ -64,11 +70,12 @@
           <label class="check" id="puzzles-row"><input type="checkbox" id="layer-puzzles" checked> Labyrinth puzzles</label>
           <label class="check"><input type="checkbox" id="layer-spawns"> PMC spawns</label>
           <label class="check"><input type="checkbox" id="layer-me" checked> My position</label>
+          <label class="check"><input type="checkbox" id="layer-path" checked> My path this raid</label>
         </div>
         <div id="raid-panel" class="raid-panel"></div>
         <h3>Quests on this map</h3>
         <div id="map-quest-list" class="map-quest-list"></div>
-        <p class="hint" id="position-hint">Press your screenshot key in raid to drop your position on the map.</p>
+        <p class="hint" id="position-hint">Press your screenshot key in raid to put your position on the map. The first one marks your spawn, and each one after that adds to your path.</p>
       </aside>
       <button type="button" id="map-options" class="map-options">Map options</button>
       <div id="map" class="map"></div>
@@ -280,6 +287,8 @@
           </label>
           <div id="shots-status" class="muted"></div>
           <label class="check"><input type="checkbox" name="deleteGameShots"> Delete the game's screenshots I take while this app is open, when I close the app. Only those: screenshots already in the folder and anything else there stay.</label>
+          <label class="check"><input type="checkbox" name="shotReminder"> Remind me on this page when a raid starts, so my first screenshot marks my spawn</label>
+          <label class="check sub"><input type="checkbox" name="shotReminderSound"> With a short sound (it can play once you've clicked anywhere in the app)</label>
         </fieldset>
         <fieldset>
           <legend>Screenshots for reading your quest list</legend>
@@ -331,6 +340,7 @@
   <script src="drawn-maps.js"></script>
   <script src="marker-floors.js"></script>
   <script src="app.js"></script>
+  <script src="raidpath.js"></script>
   <script src="questchain.js"></script>
   <script src="import.js"></script>
   <script src="stash.js"></script>

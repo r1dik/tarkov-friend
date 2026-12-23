@@ -72,6 +72,11 @@ test('end to end: data, flea, log tracking and screenshot position', async t => 
   const boot = await get('/api/bootstrap');
   assert.strictEqual(boot.state.mode, 'pvp-season');
 
+  // Screenshot position
+  fs.writeFileSync(path.join(shots, '2026-12-14[21-07]_182.10, 3.90, 153.70_0.00000, 0.70711, 0.00000, 0.70711_10.23 (0).png'), '');
+  assert.ok(await until(() => server.state.position), 'position from screenshot');
+  assert.strictEqual(server.state.position.map, 'customs');
+  assert.strictEqual(server.state.position.x, 182.1);
   // Written in two pieces, like the game flushing mid-message
   const half = Math.floor(logs.notifications.length / 2);
   fs.appendFileSync(noteLog, logs.notifications.slice(0, half));
@@ -87,13 +92,12 @@ test('end to end: data, flea, log tracking and screenshot position', async t => 
   // Season progress is separate from PvP progress
   assert.strictEqual(progress.get('regular')['5967530a86f77462ba22226b'], undefined);
 
-  // Screenshot position
-  fs.writeFileSync(path.join(shots, '2026-12-14[21-07]_182.10, 3.90, 153.70_0.00000, 0.70711, 0.00000, 0.70711_10.23 (0).png'), '');
-  assert.ok(await until(() => server.state.position), 'position from screenshot');
-  assert.strictEqual(server.state.position.map, 'customs');
+  // Once the raid is over a picture is of the hideout: it doesn't move him on the map.
+  fs.writeFileSync(path.join(shots, '2026-12-14[21-30]_1.00, 1.00, 1.00_0.00000, 0.70711, 0.00000, 0.70711_10.23 (0).png'), '');
+  await sleep(2000);
   assert.strictEqual(server.state.position.x, 182.1);
   // Closing the app deletes the game screenshots taken while it ran, and only those.
-  assert.strictEqual(server.cleanGameShots(), 1);
+  assert.strictEqual(server.cleanGameShots(), 2);
   assert.deepStrictEqual(fs.readdirSync(shots), ['my-old-shot.png']);
 
   // New season reset needs confirmation

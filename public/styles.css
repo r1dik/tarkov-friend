@@ -84,6 +84,22 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .ex { font-size: 11px; font-weight: 600; padding: 1px 5px; border-radius: 4px; white-space: nowrap; color: #111; transform: translate(-50%, -50%); display: inline-block; }
 .ex.pmc { background: var(--good); } .ex.scav { background: var(--blue); } .ex.shared { background: var(--warn); } .ex.transit { background: #b48ad8; }
 .me svg { filter: drop-shadow(0 0 3px #000); }
+/* The raid's path: dots along the line, a stop per screenshot, the first one ringed and named. */
+.path-under, .path-line { stroke-linecap: round; }
+.path-stop { position: relative; width: 22px; height: 22px; }
+.path-stop i { position: absolute; left: 5px; top: 5px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; background: #d9ffde; border: 2px solid #0b0c0d; box-shadow: 0 0 0 2px #5be36b; }
+.path-stop.first i { left: 0; top: 0; width: 22px; height: 22px; background: rgba(11, 12, 13, .55); border: 4px solid #5be36b; box-shadow: 0 0 0 2px #0b0c0d; }
+.path-stop span, .path-stop b { position: absolute; white-space: nowrap; font: 700 12px/16px "Segoe UI", system-ui, sans-serif; background: #0b0c0d; color: #5be36b; border: 1px solid #5be36b; border-radius: 4px; padding: 0 5px; }
+.path-stop span { left: 50%; top: 27px; transform: translateX(-50%); }
+.path-stop b { left: 20px; top: -9px; font-size: 11px; line-height: 14px; padding: 0 3px; }
+.path-stop b:empty { display: none; }
+.under-me .path-stop:not(.first) i { display: none; }
+/* Says to press the screenshot key when a raid starts. Over the page, so the map doesn't move. */
+.shot-reminder { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 2100; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 14px 18px; font-size: 20px; color: #0b0c0d; background: #5be36b; border: 2px solid #0b0c0d; border-radius: 10px; box-shadow: 0 0 0 3px #5be36b, 0 6px 24px #000; animation: remind 1s ease-in-out 6; }
+.shot-reminder[hidden] { display: none; }
+.shot-reminder button { background: transparent; color: #0b0c0d; border-color: #0b0c0d; font-size: 14px; }
+@keyframes remind { 50% { box-shadow: 0 0 0 12px rgba(91, 227, 107, .55), 0 6px 24px #000; } }
+@media (prefers-reduced-motion: reduce) { .shot-reminder { animation: none; } }
 .bossgrp { display: flex; gap: 14px; width: max-content; transform: translate(-50%, -50%); }
 .boss { position: relative; width: 30px; height: 30px; }
 .bossgrp.cult .boss img, .bossgrp.cult .boss .bi { border-color: #9b6ad8; } .bossgrp.cult .bc { background: #9b6ad8; }
@@ -149,6 +165,7 @@ button.danger { border-color: var(--bad); color: var(--bad); }
   /* The map's sidebar opens over the map (Map options). */
   .map-options { display: block; position: absolute; left: 10px; bottom: 14px; z-index: 1200; background: var(--accent); color: #1a1a1a; border-color: #111; font-weight: 600; box-shadow: 0 0 6px #000; }
   .sidebar { display: none; }
+  .shot-reminder { top: 8px; font-size: 17px; padding: 10px 12px; }
   .options-open .sidebar { display: block; position: absolute; inset: 0; width: auto; z-index: 1100; padding-bottom: 60px; }
   /* Flea results: one card per item instead of eight columns. */
   .flea-table.flea-cards thead { display: none; }

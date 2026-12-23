@@ -141,7 +141,7 @@ try { if (!localStorage.getItem('tf-map-style-drawing-default')) { if (localStor
 $('#map-style').value = 'svg';
 try { const st = localStorage.getItem('tf-map-style'); if (st && [...$('#map-style').options].some(o => o.value === st)) $('#map-style').value = st; } catch {}
 $('#map-style').addEventListener('change', e => { try { localStorage.setItem('tf-map-style', e.target.value); } catch {} showMap(app.viewMap, true); });
-const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'valuables', 'bpdocs', 'puzzles', 'spawns', 'me'];
+const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'doors', 'switches', 'loot', 'valuables', 'bpdocs', 'puzzles', 'spawns', 'me', 'path'];
 $('#follow-raid').addEventListener('change', e => saveSetting({ followRaidMap: e.target.checked }));
 LAYER_KEYS.forEach(k => $(`#layer-${k}`).addEventListener('change', () => { localStorage.setItem(`tf-layer-${k}`, $(`#layer-${k}`).checked); drawOverlays(); }));
 // v0.26.1: "quests I could take" starts off again once, since it listed quests the user didn't have (Dec 18).
@@ -1301,6 +1301,7 @@ function dropMapCaches() { valuablesCache.clear(); bpDocsCache.clear(); puzzleCa
 // How visible markers on another floor of their building stay (the user: fainter, Dec 15).
 const OFF_FLOOR = 0.12;
 function applyFloorDim() {
+  if (typeof dimRaidPath === 'function') dimRaidPath();
   const meta = metaFor(app.viewMap);
   if (!floorsOf(meta).length) return;
   const ug = undergroundView();
@@ -1377,19 +1378,19 @@ document.addEventListener('click', e => {
   mapView.map?.closePopup();
 });
 
+function floorPopup(m, p, html) {
+  m.bindPopup(() => {
+    const meta = metaFor(app.viewMap), { b, f } = floorAt(meta, p);
+    if (!b) return html;
+    const sel = mapView.floorSel.get(b.key);
+    return html + `<div class="muted popup-floor">${esc(floorName(meta, f, b))}${f !== sel ? ` · <a href="#" data-bld="${esc(b.key)}" data-floor="${f}">Show this floor</a>` : ''}</div>`;
+  });
+}
 // Adds a marker that knows its floor; popups say which floor and offer to switch that building to it.
 function place(group, p, icon, popupHtml, opts = {}) {
-  const meta = metaFor(app.viewMap);
   const m = L.marker(pos(p), { icon, ...opts });
   m.options.baseZ = opts.zIndexOffset || 0;
-  if (popupHtml != null) {
-    m.bindPopup(() => {
-      const { b, f } = floorAt(meta, p);
-      if (!b) return popupHtml;
-      const sel = mapView.floorSel.get(b.key);
-      return popupHtml + `<div class="muted popup-floor">${esc(floorName(meta, f, b))}${f !== sel ? ` · <a href="#" data-bld="${esc(b.key)}" data-floor="${f}">Show this floor</a>` : ''}</div>`;
-    });
-  }
+  if (popupHtml != null) floorPopup(m, p, popupHtml);
   m.addTo(group);
   mapView.placed.push({ m, p });
   return m;
@@ -1625,6 +1626,8 @@ function drawOverlays() {
     const me = L.marker(pos(p), { icon, zIndexOffset: 1000, title: 'You (last screenshot)' }).bindTooltip(`You, from screenshot at ${new Date(p.at).toLocaleTimeString()}${floorAt(meta, p).b ? `, ${floorName(meta, floorAt(meta, p).f, floorAt(meta, p).b)}` : ''}`);
     me.addTo(map); mapView.layers.me = me;
   }
+  mapView.path = null;
+  if (typeof drawRaidPath === 'function') drawRaidPath(map);
 
   applyFloorDim();
   drawFloorPickers();
@@ -2307,7 +2310,9 @@ function connectEvents() {
     if (typeof renderCaptureHint === 'function') renderCaptureHint();
     if (typeof renderStashHint === 'function') renderStashHint();
     if (typeof lootHotkeyHint === 'function') lootHotkeyHint();
-    if (app.settings.followRaidMap && app.state.currentMap && app.state.currentMap !== prev.currentMap && viewOf(app.state.currentMap) !== app.viewMap) showMap(app.state.currentMap);
+    const pathChanged = typeof onRaidState === 'function' && onRaidState(prev);
+    const follow = app.settings.followRaidMap && app.state.currentMap && app.state.currentMap !== prev.currentMap && viewOf(app.state.currentMap) !== app.viewMap;
+    if (follow) showMap(app.state.currentMap);
     const p = app.state.position;
     if (p && JSON.stringify(p) !== JSON.stringify(prev.position)) {
       mapView.followPending = p;
@@ -2315,7 +2320,7 @@ function connectEvents() {
       followMyFloor();
       if (mapView.layers.me) mapView.map.panTo(mapView.layers.me.getLatLng());
       $('#position-hint').hidden = true;
-    }
+    } else if (!follow && (pathChanged || (!p && prev.position))) drawOverlays(); // a new raid: the last one's path and arrow go
   });
   es.addEventListener('progress', e => {
     const d = JSON.parse(e.data);
@@ -2346,6 +2351,9 @@ function connectEvents() {
     const updatedFrom = sessionStorage.getItem('tf-updated-from');
     if (updatedFrom !== null) { sessionStorage.removeItem('tf-updated-from'); if (updatedFrom !== boot.version) toast(`Updated to Tarkov Friend ${boot.version}.`); }
     connectEvents();
+    if (typeof onRaidState === 'function') onRaidState(boot.state);
+    // Opened again in the middle of a raid: the map comes up on the floor he was last seen on.
+    if (app.state.position && app.state.raid && !app.state.raid.ended) mapView.followPending = app.state.position;
     // Open on the last tab the way a click does, so the tab loads its list too.
     if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));
     const last = [...document.querySelectorAll('.tabs button')].find(b => b.dataset.tab === localStorage.getItem('tf-tab'));

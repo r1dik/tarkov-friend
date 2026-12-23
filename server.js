@@ -25,6 +25,7 @@ const { Updater } = require('./lib/updater');
 const VERSION = require('./package.json').version;
 const { buildLogReport } = require('./lib/logreport');
 const { previewLogCleanup, runLogCleanup } = require('./lib/logcleanup');
+const { RaidTrail } = require('./lib/trail');
 const crypto = require('crypto');
 
 const PUBLIC = path.join(__dirname, 'public');
@@ -57,6 +58,8 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     capture: { supported: capturer.supported, hotkey: capturer.hotkey, hotkeys: capturer.hotkeys, hover: capturer.hover, screen: settings.get('captureScreen') },
   };
   const clients = new Set();
+  // The path of this raid's screenshots, or of the last raid until the next one starts.
+  const trail = new RaidTrail(path.join(settings.dir, 'raid-path.json'));
   const icons = new stash.IconCache(path.join(settings.dir, 'cache', 'icons'), (...a) => td.fetch(...a));
   const signatures = new stash.Signatures(path.join(settings.dir, 'cache', 'stash-signatures.json'));
 
@@ -107,7 +110,9 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     return Object.fromEntries((traders || []).filter(x => lv[x.id]).map(x => [x.name, lv[x.id]]));
   }
   const doneQuests = mode => new Set(Object.entries(progress.get(mode)).filter(([, s]) => s === 'done').map(([id]) => id));
-  function publicState() { return { ...state, mode: effectiveMode() }; }
+  function publicState() {
+    return { ...state, mode: effectiveMode(), trail: trail.view(), reminder: { on: settings.get('shotReminder'), sound: settings.get('shotReminderSound') } };
+  }
   function note(text, kind = 'info') {
     const item = { text, kind, at: new Date().toISOString() };
     state.recent.unshift(item);
@@ -136,6 +141,7 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           // session hasn't said its mode yet.
           state.raid = null; state.position = null; state.currentMap = null; state.mapNameId = null;
           state.sessionMode = null; state.heldModeRaw = null;
+          trail.close(Date.now());
           break;
         case 'chat':
           state.logActivity.chats++;
@@ -163,20 +169,27 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           state.mapNameId = ev.mapNameId;
           state.currentMap = map ? map.normalizedName : null;
           state.raid = { raidId: ev.raidId, startedAt: ev.at, live: false, ended: false, online: ev.online, minutes: map?.raidDuration ?? null };
-          state.position = null;
-          if (!ev.replay) note(`Loading into ${map ? map.name : ev.mapNameId}`);
+          // Back in the same raid (a crash, a lost connection, or this app was restarted): the path carries on.
+          const back = trail.start({ raidId: ev.raidId, startedAt: ev.at, startMs: logTimeMs(ev.at) ?? Date.now(), mapNameId: ev.mapNameId, map: state.currentMap, minutes: map?.raidDuration });
+          state.position = back ? trail.position() : null;
+          if (!ev.replay) note(`${back ? 'Going back into' : 'Loading into'} ${map ? map.name : ev.mapNameId}`);
           break;
         }
         case 'raidLive':
           // The raid clock starts when the game says the raid has started. Read live, that's now; read
           // from an old log, it's the time on the line.
-          if (state.raid) { state.raid.live = true; state.raid.liveAt = ev.replay ? logTimeMs(ev.at) : Date.now(); }
+          if (state.raid) { state.raid.live = true; state.raid.liveAt = trail.live((ev.replay && logTimeMs(ev.at)) || Date.now()); }
           break;
         case 'matchCancelled':
           if (state.raid && !state.raid.live) state.raid = null;
           break;
+        case 'inMenu':
+          // Pictures taken from here on (the hideout, the menu) aren't part of the raid.
+          if (state.raid?.live) trail.close(logTimeMs(ev.at) ?? Date.now());
+          break;
         case 'raidEnd':
           if (state.raid) { state.raid.ended = true; state.raid.live = false; }
+          trail.close(logTimeMs(ev.at) ?? Date.now(), { over: true, raidId: ev.raidId });
           if (!ev.replay) note('Raid over');
           break;
         case 'task': {
@@ -390,6 +403,24 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     return { mode, tasks, prereqsMarked };
   }
 
+  // A new screenshot: his position, and one more point of this raid's path if it was taken in the raid.
+  function onShot(pos) {
+    const inPath = trail.add(pos, Date.parse(pos.at));
+    if (inPath) state.position = trail.position();
+    // Once the game said the raid is over, a picture is of the hideout, so it isn't a place on this map.
+    else if (!state.raid?.ended) state.position = { ...pos, map: state.currentMap };
+    broadcast('state', publicState());
+  }
+  // The app was opened in the middle of a raid: the screenshots of it that were taken before that.
+  function catchUpShots() {
+    trail.endReplay();
+    if (!state.raid || state.raid.ended) return;
+    let found = false;
+    for (const s of shotWatcher?.all() || []) if (trail.add(s, s.at)) found = true;
+    if (found) state.position = trail.position();
+    broadcast('state', publicState());
+  }
+
   let logWatcher, shotWatcher;
   // The game's screenshots taken while the app runs are deleted when it closes; any left from a run
   // that was killed go now.
@@ -398,11 +429,13 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
   let eventQueue = Promise.resolve();
   function startTracking() {
     logWatcher?.stop(); shotWatcher?.stop();
+    eventQueue = eventQueue.then(() => trail.beginReplay());
     logWatcher = new LogWatcher({ logsPath: settings.get('logsPath') });
     logWatcher.on('status', s => { state.logs = s; broadcast('state', publicState()); });
     // One event at a time, in order: a raid start must finish before the raid goes live.
     logWatcher.on('event', ev => { eventQueue = eventQueue.then(() => onGameEvent(ev)); });
     logWatcher.on('session', () => { eventQueue = eventQueue.then(() => onGameEvent({ type: 'newSession', replay: true })); });
+    logWatcher.on('caughtUp', () => { eventQueue = eventQueue.then(catchUpShots).catch(err => log.warn?.(`raid path: ${err.message}`)); });
     logWatcher.on('error', err => log.warn?.(`log watcher: ${err.message}`));
     logWatcher.start();
 
@@ -410,8 +443,8 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     shotWatcher.on('status', s => { state.screenshots = s; broadcast('state', publicState()); });
     shotWatcher.on('position', pos => {
       if (settings.get('deleteGameShots')) shotCleaner.add(shotWatcher.folder, pos.file);
-      state.position = { ...pos, map: state.currentMap };
-      broadcast('state', publicState());
+      // After any log events read before it, so a raid that just started has its path ready.
+      eventQueue = eventQueue.then(() => onShot(pos)).catch(err => log.warn?.(`screenshot: ${err.message}`));
     });
     shotWatcher.start();
   }
