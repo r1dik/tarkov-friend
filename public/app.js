@@ -45,6 +45,7 @@ function showTab(name) {
 async function loadModeData() {
   const m = app.mode;
   const [maps, tasks] = await Promise.all([api(`/api/maps?mode=${m}`), api(`/api/tasks?mode=${m}`)]);
+  const before = app.viewMap && JSON.stringify(metaFor(app.viewMap));
   app.maps = maps.maps;
   app.meta = maps.meta;
   app.tasks = tasks.tasks;
@@ -54,7 +55,8 @@ async function loadModeData() {
   fillQuestFilters();
   renderQuests();
   if (!app.viewMap) app.viewMap = viewOf(localStorage.getItem('tf-map') || 'customs');
-  showMap(app.viewMap);
+  // A newer maps list can change the open map's floors: build its pickers and drawing again.
+  showMap(app.viewMap, !!before && before !== JSON.stringify(metaFor(app.viewMap)));
 }
 
 function renderHeader() {
@@ -2224,11 +2226,20 @@ $('#settings-form').addEventListener('submit', async e => {
   setTimeout(() => ($('#settings-saved').textContent = ''), 4000);
   renderQuests(); drawOverlays();
 });
+// "Couldn't get quests and item prices from tarkov.dev. ..."
+function refreshFailText(failed) {
+  const w = failed.map(f => f.what), last = w.pop();
+  return `Couldn't get ${w.length ? `${w.join(', ')} and ${last}` : last} from tarkov.dev. The app keeps using what it had. Try again in a few minutes.`;
+}
 $('#refresh-data').addEventListener('click', async () => {
   toast('Refreshing from tarkov.dev…');
-  await api('/api/refresh', { method: 'POST', body: '{}' });
-  await loadModeData();
-  toast('Data refreshed.', 'good');
+  let failed;
+  try {
+    failed = (await api('/api/refresh', { method: 'POST', body: '{}' })).failed || [];
+    await loadModeData();
+  } catch (err) { toast(`Couldn't refresh: ${err.message}`, 'warn'); return; }
+  if (failed.length) toast(refreshFailText(failed), 'warn');
+  else toast('Data refreshed.', 'good');
 });
 $('#reset-progress').addEventListener('click', async () => {
   const name = MODE_LABEL[app.mode];

@@ -789,8 +789,12 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
     }
     if (p === '/api/refresh' && req.method === 'POST') {
       const m = effectiveMode();
-      await Promise.allSettled([td.getTasks(m, { force: true }), td.getMaps(m, { force: true }), td.getItems(m, { force: true }), td.getMapsMeta({ force: true })]);
-      return json(res, { ok: true });
+      const parts = [['quests', td.getTasks(m, { force: true })], ['maps and markers', td.getMaps(m, { force: true })],
+        ['item prices', td.getItems(m, { force: true })], ['map floors', td.getMapsMeta({ force: true })]];
+      const done = await Promise.allSettled(parts.map(x => x[1]));
+      // What tarkov.dev didn't send: a saved copy with an error, or nothing at all.
+      const failed = parts.map(([what], i) => ({ what, error: done[i].status === 'rejected' ? done[i].reason?.message : done[i].value?.error })).filter(x => x.error);
+      return json(res, { ok: !failed.length, failed });
     }
     if (p.startsWith('/api/')) return json(res, { error: 'not found' }, 404);
     return serveStatic(p, res);

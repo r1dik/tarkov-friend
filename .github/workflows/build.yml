@@ -19,6 +19,18 @@ jobs:
           node-version: 22
       - run: npm test
 
+  floor-pickers:
+    # Every floor button on the maps the app draws whole, with an old maps list, the current one and no connection
+    # (test data, no tarkov.dev needed). A pick that doesn't change the floor stops the release.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save puppeteer-core@23
+      - run: node test/pickers-lists.js "$(which google-chrome || which chromium)"
+
   live-data:
     # Checks the app's queries against the real tarkov.dev. A tarkov.dev outage shouldn't block a release.
     runs-on: ubuntu-latest
@@ -47,7 +59,7 @@ jobs:
           exit $bad
 
   windows:
-    needs: test
+    needs: [test, floor-pickers]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
