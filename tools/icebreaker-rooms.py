@@ -160,6 +160,10 @@ def build(src):
             floor = squared(floor)
         if name == 'Helipad (1)':
             floor[:, :int(round((-48.0 - Z0) * K))] = False
+        if name == 'Bridge (8)':                       # the dark well behind the bridge: the deck below shows through
+            v0, u0 = px(-5.0, 25.5); v1, u1 = px(6.0, 34.5); floor[v0:v1, u0:u1] = False
+        if name in ('Stairs (blocked) (7)', 'Bridge (8)', 'Bridge Roof (9)'):     # rails and ladders under 1.4 m wide are not deck
+            floor = nd.binary_opening(floor, structure=np.ones((14, 14), bool))
         lab, n = nd.label(floor)
         for i, sl in enumerate(nd.find_objects(lab), 1):
             m = lab[sl] == i; area = m.sum(); edge = (m & ~nd.binary_erosion(m)).sum()
