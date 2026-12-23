@@ -35,7 +35,7 @@ for mp, b, f, key, x, z in locks:
     wl = unary_union([w for w in walls if w.intersects(bb)])
     if not wl.is_empty: free &= ~contains_xy(wl.buffer(0.05), X, Z)
     for m2, b2, f2, k2, x2, z2 in locks:                        # every locked doorway on this floor, shut
-        if (m2, b2, f2) == (mp, b, f): free &= (X - x2) ** 2 + (Z - z2) ** 2 > 1.6 ** 2
+        if (m2, b2, f2) == (mp, b, f): free &= (X - x2) ** 2 + (Z - z2) ** 2 > float(__import__("os").environ.get("DOOR_R","1.6")) ** 2
     lab, n = nd.label(free)
     near = (X - x) ** 2 + (Z - z) ** 2 < 2.6 ** 2
     ids = [i for i in np.unique(lab[near & free]) if i]
