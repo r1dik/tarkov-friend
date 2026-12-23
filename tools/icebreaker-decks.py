@@ -50,6 +50,8 @@ def mask_to_shapes(m, min_area=400, simp=2.5):
             out.append([P(q.exterior.coords)] + [P(h.coords) for h in q.interiors if Polygon(h).area >= 200])
     return out
 
+MASKS = {}   # deck -> (floor mask, see-through mask, lit mask), for tools/icebreaker-rooms.py
+
 def decks(src):
     I = [np.asarray(Image.open(f'{src}/icebreaker--{f}.png').convert('RGB')).astype(float) for _, f in DECKS]
     MG = [(a[..., 0] > 170) & (a[..., 1] < 100) & (a[..., 2] > 170) for a in I]
@@ -95,6 +97,7 @@ def decks(src):
         for i, sl in enumerate(nd.find_objects(lab), 1):
             m = lab[sl] == i; area = m.sum(); edge = (m & ~nd.binary_erosion(m)).sum()
             if area < 3000 or area / max(edge, 1) < 7: floor[sl] &= ~m
+        MASKS[name] = (floor.copy(), MG[k].copy(), lit.copy())
         slabs = mask_to_shapes(floor)
         # walls: see-through strips inside the floor, as on Labs (labs-walls.walls_of reads a picture file, so feed it one)
         pic = np.where(floor[..., None], np.where(MG[k][..., None], [255, 0, 255], [128, 128, 128]), [255, 0, 255]).astype(np.uint8)
