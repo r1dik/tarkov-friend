@@ -194,6 +194,12 @@ function floorOf(meta, p, among) {
 const FLOOR_NAMES = {
   interchange: { '': ['Parking', 'P'], '2nd Floor': ['1st Floor', '1F'], '3rd Floor': ['2nd Floor', '2F'] },
   'the-lab': { '': ['1st Level', '1F'], 'Second Level': ['2nd Level', '2F'], Technical: ['Technical Level', 'Tech'] },
+  // Icebreaker's decks numbered and named as on re3mr's deck map that Bryan uses (Dec 23); tarkov.dev counts one lower.
+  icebreaker: { '': ['1 · Infirmary', '1'], 'Helipad (1)': ['2 · Helipad', '2'], 'Gym/Canteen (2)': ['3 · Gym and canteen', '3'],
+    'Archives (3)': ['4 · Accommodation (archives)', '4'], 'Conference Room (4)': ['5 · Accommodation (conference room)', '5'],
+    'Cabins (5)': ['6 · Accommodation (cabins)', '6'], "Officers' Deck (6)": ['7 · Officers deck', '7'],
+    'Stairs (blocked) (7)': ['8 · Stairs (blocked)', '8'], 'Bridge (8)': ['9 · Bridge', '9'], 'Bridge Roof (9)': ['10 · Bridge roof', '10'],
+    'Storage/Security (-1)': ['0 · Storage and security', '0'], 'Fuel Pumps (-2)': ['-1 · Fuel pumps', '-1'], 'Engine Room (-3)': ['-2 · Engine room', '-2'] },
 };
 const renamed = (meta, i, b) => (meta === metaFor(app.viewMap) ? (b?.floorNames || FLOOR_NAMES[app.viewMap])?.[i < 0 ? '' : floorsOf(meta)[i]?.name] : null);
 const floorName = (meta, i, b) => renamed(meta, i, b)?.[0] || (i < 0 ? groundName(meta) : floorsOf(meta)[i]?.name || 'Ground level');
@@ -209,8 +215,10 @@ function floorShort(meta, i, b) {
 function floorOrder(meta, floors) {
   const ls = floorsOf(meta);
   const low = i => Math.min(...(ls[i].extents || []).map(e => (e.height || [0])[0]));
-  const up = floors.filter(i => !BELOW.test(ls[i].name)).sort((a, b) => low(b) - low(a));
-  const down = floors.filter(i => BELOW.test(ls[i].name)).sort((a, b) => low(b) - low(a));
+  // A floor lower than the ground floor's own heights goes below it, whatever its name (Icebreaker's engine room).
+  const g0 = meta?.heightRange?.[0], under = i => BELOW.test(ls[i].name) || (Number.isFinite(g0) && low(i) < g0);
+  const up = floors.filter(i => !under(i)).sort((a, b) => low(b) - low(a));
+  const down = floors.filter(under).sort((a, b) => low(b) - low(a));
   return [...up, -1, ...down];
 }
 
