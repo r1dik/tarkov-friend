@@ -118,3 +118,38 @@ WBN['2nd Floor'] = {'lines': l, 'stairs': [(94, 9, 106, 25, 'up'), (6, 29, 22, 4
 l = box_walls(1, 1, 160.6, 71) + wall(1, 25.6, 30, 25.6) + wall(29.4, 35, 29.4, 42) + wall(1, 42, 30, 42)
 WBN['3rd Floor'] = {'lines': l, 'stairs': [(6, 27, 22, 41, 'down')]}
 ENTRIES += build('White Bishop', (-91, -49, -48, -17), 161.6, 73, WBN)
+
+# ---- Black Bishop: 3 floors, his close-up 359 x 161 (left wing 0-97.5 with its top at 12.5, middle hall up to the top
+# edge, right wing 317.5-359 from 56 down, two porches below at 135-167.5 and 285-319.5).
+def bishop_shell(porches=True):
+    L = wall(2.5, 12.5, 2.5, 141) + wall(2.5, 12.5, 97.5, 12.5) + wall(97.5, 1.5, 97.5, 12.5) + wall(97.5, 1.5, 317.5, 1.5)
+    L += wall(317.5, 1.5, 317.5, 56) + wall(317.5, 56, 357.5, 56) + wall(357.5, 56, 357.5, 141)
+    if not porches: return L + wall(2.5, 141, 357.5, 141)            # upper floors: the porches below are roofs
+    L += wall(2.5, 141, 135, 141) + wall(167.5, 141, 285, 141) + wall(319.5, 141, 357.5, 141)
+    for a, b in ((135, 167.5), (285, 319.5)): L += wall(a, 141, a, 159.5) + wall(a, 159.5, b, 159.5) + wall(b, 141, b, 159.5)
+    return L
+def bishop_middle(top_gaps, lower, left=97.5):
+    """The two stairwells, the rooms between them, the long corridor and the rooms below it (1F and 2F alike)."""
+    L = wall(97.5, 56, 317.5, 56, gaps=top_gaps)
+    L += wall(142.6, 56, 142.6, 85) + wall(160, 56, 160, 86) + wall(218.7, 56, 218.7, 86) + wall(292.3, 56, 292.3, 86) + wall(310, 56, 310, 86)
+    L += wall(160, 86, 204, 86) + wall(214, 86, 221.4, 86) + wall(231, 86, 291, 86) + wall(309, 86, 314, 86) + wall(321.4, 86, 357.5, 86)
+    L += wall(left, 103.5, 146.4, 103.5) + wall(154, 103.5, 163.7, 103.5) + wall(173, 103.5, 279, 103.5) + wall(287, 103.5, 298, 103.5)
+    L += wall(306, 103.5, 314, 103.5) + wall(321.4, 103.5, 357.5, 103.5) + wall(323.4, 86, 323.4, 91) + wall(323.4, 98, 323.4, 103.5)
+    L += wall(lower, 104, lower, 141) + wall(218.7, 104, 218.7, 141) + wall(292.3, 104, 292.3, 141) + wall(311, 104, 311, 141)
+    return L
+BBS = [(143, 66, 159.5, 85, 'up'), (292.6, 66, 310, 85, 'up')]
+BBN = {}
+l = bishop_shell() + bishop_middle([(167.5, 180)], 160.5) + wall(142.6, 85, 142.6, 106)
+l += wall(37, 15, 37, 46) + wall(37, 34.5, 41, 34.5) + wall(57.5, 15, 57.5, 35) + wall(50, 34.5, 57.5, 34.5)
+l += wall(68, 35, 97.5, 35) + wall(71, 15, 71, 25) + wall(66, 24.5, 71, 24.5)
+l += wall(2.5, 46, 6, 46) + wall(34, 46, 37, 46) + wall(44, 46, 69.5, 46) + wall(69, 46, 69, 70) + wall(69, 76, 69, 140)
+l += wall(69, 63, 74.5, 63) + wall(81, 63, 97.5, 63) + wall(69, 110, 74.5, 110) + wall(81, 110, 97.5, 110)
+l += wall(97.5, 12.5, 97.5, 141) + wall(99, 98, 142.5, 98)
+BBN['Ground'] = {'lines': l, 'stairs': BBS + [(72, 17.5, 90, 34.5, 'up')]}
+PORCHES = [(130, 141.5, 359, 161)]
+l = bishop_shell(False) + bishop_middle([], 160) + wall(97.6, 12.5, 97.6, 141) + box_walls(2.5, 14, 37, 43)
+BBN['2nd Floor'] = {'lines': l, 'stairs': BBS, 'dark': [(0, 0, 97.6, 14), (0, 43, 97.6, 161), (37, 0, 97.6, 161), (97.6, 0, 317.5, 54.5)] + PORCHES}
+l = bishop_shell(False) + bishop_middle([(237, 264)], 142.6, left=144.5) + wall(97.6, 56, 97.6, 96) + wall(97.6, 106, 97.6, 141)
+l += wall(2.5, 44, 35, 44) + wall(35, 13.5, 35, 31) + wall(35, 42, 35, 44)
+BBN['3rd Floor'] = {'lines': l, 'stairs': [(143, 64, 159.5, 84.6, 'down'), (292.6, 64, 310, 84.6, 'down')], 'dark': [(0, 0, 35, 44), (97.6, 0, 317.5, 55)] + PORCHES}
+ENTRIES += build('Black Bishop', (-177, -38, -104, 5), 359, 161, BBN)
