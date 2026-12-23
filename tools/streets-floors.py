@@ -19,6 +19,7 @@ FLOORS = [
     ('40,-156', '2nd Floor', (63.6, -131.3)), ('40,-156', '2nd Floor', (70.7, -136.1)),
     ('-70,-153', '2nd Floor', (-56.1, -154.9)),
 ]
+STAIRS = {'2nd Floor': 'Stairs-2', '3rd Floor': 'Stairs-3', '4th Floor': 'Stairs-4', '5th Floor': 'Stairs-5'}
 LAYER = {'2nd Floor': 'Floor-2', '3rd Floor': 'Floor-3', '4th Floor': 'Floor-4', '5th Floor': 'Floor-5'}
 
 def group(src, gid):
@@ -70,8 +71,15 @@ def main(path):
             rings = [[[list(c) for c in q.exterior.coords]] + [[list(c) for c in h.coords] for h in q.interiors] for q in getattr(g, 'geoms', [g]) if q.area >= 4]
             if not rings: print('nothing for', pick, floor); continue
             xs = [c[0] for r in rings for c in r[0]]; zs = [c[1] for r in rings for c in r[0]]
+            # tarkov.dev's own stairs on this floor and the one below stay in view above the new floor
+            fl = []
+            for gid in [STAIRS[floor]]:
+                for q in polys(src, gid):
+                    if q.intersects(g.buffer(2)):
+                        r = q.minimum_rotated_rectangle
+                        fl.append([[[round(a, 2), round(b, 2)] for a, b in list(r.exterior.coords)[:4]], 'up' if gid == STAIRS[floor] else 'down'])
             out.append({'map': 'streets-of-tarkov', 'names': [pick], 'floor': floor, 'box': [round(min(xs)), round(min(zs)), round(max(xs)), round(max(zs))],
-                        'shapes': rings, 'walls': [], 'note': 'building outline from tarkov.dev, floor not in its drawing'})
+                        'shapes': rings, 'walls': [], 'flights': fl, 'note': 'building outline from tarkov.dev, floor not in its drawing'})
             print(pick, floor, len(rings), 'parts', round(g.area), 'm2', [all(g.buffer(0.5).contains(pt) for pt in pts)])
     return out
 
