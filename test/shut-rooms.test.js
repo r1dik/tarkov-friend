@@ -7,7 +7,6 @@ const assert = require('node:assert');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const KNOWN = [
-  ['customs USEC building 2nd Floor', 566, -85],   // the north rooms: his map draws no door at the top of their stairs
   ['customs USEC building ground', 563, -55], ['customs USEC building ground', 565, -49], // behind their locked doors
   ['customs boiler 3rd Floor', 117, -73],          // tarkov.dev draws a rim between the catwalks and their stair
   ['reserve White Knight 2nd Floor', 88, -32],     // his map shuts the stair off; the way in is the green doorway on the north roof
@@ -27,8 +26,21 @@ test('rooms drawn by hand on Reserve and Customs have a way in', () => {
   assert.deepStrictEqual(shut, []);
 });
 test('no floor is hidden under a solid wall', () => {
-  global.window = {};
+  global.window ||= {};
   require('../public/traced-floors.js');
   const area = r => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
   for (const t of window.TRACED_FLOORS) for (const w of t.walls || []) assert.ok(w.length > 1 || area(w[0]) < 100, `${t.map} ${t.names[0]} ${t.floor}: a solid ${Math.round(area(w[0]))} m2 wall`);
+});
+
+test('the loot the user explained lies on, in or under a drawn thing', () => {
+  global.window ||= {};
+  require('../public/traced-floors.js');
+  const inside = ([x, z], r) => r.reduce((c, a, i) => { const b = r[(i + 1) % r.length]; return (a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0] ? !c : c; }, false);
+  const near = ([x, z], r) => inside([x, z], r) || [0, 1, 2, 3, 4, 5, 6, 7].some(i => inside([x + 0.4 * Math.cos(i * Math.PI / 4), z + 0.4 * Math.sin(i * Math.PI / 4)], r));
+  const kinds = (map, floor) => (window.TRACED_FLOORS || []).filter(t => t.map === map && t.floor === floor).flatMap(t => t.things || []);
+  for (const [map, floor, kind, at] of [
+    ['reserve', 'Bunkers', 'boards', [-78.14, 111.86]], ['reserve', 'Bunkers', 'table', [-49.58, 134.79]], ['reserve', 'Bunkers', 'rack', [-57.63, 136]],
+    ['reserve', 'Bunkers', 'box', [-119.6, 76.82]], ['interchange', '2nd Floor', 'lockers', [-65.33, 3.98]], ['interchange', '2nd Floor', 'lockers', [-66.49, -3.52]],
+    ['interchange', '2nd Floor', 'lockers', [-69.44, 4.08]], ['interchange', '2nd Floor', 'lockers', [-69, 9.43]], ['interchange', '2nd Floor', 'truck', [-130.84, -228.38]],
+  ]) assert.ok(kinds(map, floor).some(([k, [r]]) => k === kind && near(at, r)), `${map} ${floor}: ${kind} at ${at}`);
 });

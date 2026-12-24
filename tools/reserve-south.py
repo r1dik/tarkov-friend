@@ -26,6 +26,7 @@ e['flights'] = [f for f in e['flights'] if not south(f[0])]
 e['shapes'].append([R(S['outline'])] + [R(h) for h in S['holes']])
 e['lines'] += [[G(a), G(b)] for a, b in wall_lines(S, 'south')]
 e['dark'] += [[R(d)] for d in S['dark']]
+e['things'] = [v for v in e.get('things') or [] if not south(v[1])] + [[k, [R(r)]] for k, r in S['things']]
 e['flights'] += [[R(f[0]) if len(f) == 2 else R(f[:4]), f[-1]] for f in S['flights']]
 open(OUT, 'w', encoding='utf-8').write(head + 'window.TRACED_FLOORS = ' + json.dumps(data, separators=(',', ':'), ensure_ascii=False) + ';\n')
 print({k: len(v) for k, v in e.items() if isinstance(v, list) and k != 'box'})

@@ -16,9 +16,12 @@ for (const f of process.argv.slice(2)) for (const line of fs.readFileSync(f, 'ut
   if (m[1] === 'SPOTS') (spots[m[2]] ||= []).push(...d); else locks[m[2]] = d.locks;
 }
 const floors = [];
-for (const t of window.TRACED_FLOORS) if (t.lines?.length || t.walls?.length) floors.push({ map: t.map, name: t.names[0], floor: t.floor === 'Ground' ? 'ground' : t.floor, shapes: t.shapes, walls: t.walls || [], lines: t.lines || [], dark: t.dark || [], flights: (t.flights || []).map(f => f[0]) });
-for (const [map, D] of Object.entries(window.DRAWN_MAPS)) for (const [floor, f] of Object.entries(D.floors)) if (f.lines?.length || f.walls?.length) floors.push({ map, name: '', floor, shapes: f.slabs, walls: f.walls || [], lines: f.lines || [], dark: [], flights: (f.flights || []).map(x => x.ring || x[0]) });
+for (const t of window.TRACED_FLOORS) if (t.lines?.length || t.walls?.length) floors.push({ map: t.map, name: t.names[0], floor: t.floor === 'Ground' ? 'ground' : t.floor, shapes: t.shapes, walls: t.walls || [], lines: t.lines || [], dark: t.dark || [], things: t.things || [], flights: (t.flights || []).map(f => f[0]) });
+for (const [map, D] of Object.entries(window.DRAWN_MAPS)) for (const [floor, f] of Object.entries(D.floors)) if (f.lines?.length || f.walls?.length) floors.push({ map, name: '', floor, shapes: f.slabs, walls: f.walls || [], lines: f.lines || [], dark: [], things: [], flights: (f.flights || []).map(x => x.ring || x[0]) });
 const inside = (x, z, rings) => { let c = false; for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+const nearRing = (x, z, r, d) => r.some(([ax, az], i) => { const [bx, bz] = r[(i + 1) % r.length], l = (bx - ax) ** 2 + (bz - az) ** 2, t = l ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l)) : 0; return Math.hypot(ax + t * (bx - ax) - x, az + t * (bz - az) - z) < d; });
+// The mall's two Control posters hang on a wall and on a shaft's side (the user, Dec 23).
+const ON_WALLS = [['interchange', '2nd Floor', 62.11, -179], ['interchange', '3rd Floor', -27.97, -18.6]];
 const G = 0.2;
 for (const F of floors) {
   const pts = [...F.shapes.flat(2), ...F.lines.flat(1), ...F.walls.flat(2)], xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
@@ -36,6 +39,7 @@ for (const F of floors) {
   for (const s of F.shapes) fill(s, 1);
   if (F.floor === 'ground') for (let i = 0; i < free.length; i++) if (!free[i]) free[i] = 2; // outdoors is a way in at ground level
   for (const s of F.walls) fill(s, 0);
+  for (const [, s] of F.things) fill(s, 0);                                    // furniture and the like: nothing to walk into
   for (const [[ax, az], [bx, bz]] of F.lines) {
     const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.1) || 1;
     for (let i = 0; i <= n; i++) { const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n; for (const [dx, dz] of [[0, 0], [0.12, 0], [-0.12, 0], [0, 0.12], [0, -0.12]]) free[id(x + dx, z + dz)] = 0; }
@@ -52,8 +56,10 @@ for (const F of floors) {
   // The biggest room needs a way in too where the floor has stairs (White Knight's 4F was shut off from its own stair).
   const ok = k => C[k].out || C[k].stairs || C[k].lock || (k === main && !F.flights.length);
   const mine = (spots[F.map] || []).filter(s => s[6] === F.floor && F.shapes.some(sh => inside(s[2], s[4], sh)));
-  let dark = 0; const shut = {};
+  let dark = 0, on = 0; const shut = {};
   for (const s of mine) {
+    // on a wall (posters), or on, in or under a thing the user named: no door to look for
+    if (ON_WALLS.some(([m, f, x, z]) => m === F.map && f === F.floor && Math.hypot(x - s[2], z - s[4]) < 0.5) || F.things.some(([, t]) => nearRing(s[2], s[4], t[0], 0.4) || inside(s[2], s[4], t))) { on++; continue; }
     const inDark = F.dark.some(d => inside(s[2], s[4], d));
     if (inDark) dark++;
     let k = comp[id(s[2], s[4])]; if (!k) k = [...near(s[2], s[4], 0.5)][0];
@@ -64,5 +70,5 @@ for (const F of floors) {
   for (const [k, ss] of Object.entries(shut)) { const c = C[k]; console.log(`  SHUT ${F.map} ${F.name} ${F.floor}: room ${(c.n * G * G).toFixed(1)} m2 round ${(x0 + c.sx / c.n * G).toFixed(1)},${(z0 + c.sz / c.n * G).toFixed(1)}: ${ss.map(s => `${s[0]} "${s[1]}" ${s[2]},${s[4]}`).join('; ')}`); }
   // Rooms with no way in and no loot either: a doorway may be missing there too.
   C.forEach((c, k) => { if (k && !ok(k) && !shut[k] && c.n * G * G >= 3) { const x = x0 + c.sx / c.n * G, z = z0 + c.sz / c.n * G; console.log(`  EMPTY ${F.map} ${F.name} ${F.floor}: room ${(c.n * G * G).toFixed(1)} m2 round ${x.toFixed(1)},${z.toFixed(1)}${F.dark.some(d => inside(x, z, d)) ? ' dark' : ''}`); } });
-  console.log(`SHUTLOOT ${F.map} | ${F.name} | ${F.floor} | spots ${mine.length} | in rooms with no way in ${Object.values(shut).flat().length} | in dark parts ${dark}`);
+  console.log(`SHUTLOOT ${F.map} | ${F.name} | ${F.floor} | spots ${mine.length} | in rooms with no way in ${Object.values(shut).flat().length} | in dark parts ${dark} | on things or walls ${on}`);
 }

@@ -21,6 +21,7 @@ def build(plan, name, frm):
         'shapes': [[R(plan['slab'])]], 'lines': [[G(a), G(b)] for a, b in wall_lines(plan, name)],
         'dark': [[R(one) for one in r] if isinstance(r[0], list) else [R(r)] for r in plan['dark']],
         'shops': [[R(r)] for r in plan['shops']], 'stores': [[c, [R(r)]] for c, r in plan['stores']],
+        'things': [[k, [R(r)]] for k, r in plan.get('things', [])],
         'flights': [[R(f[:4]), f[4]] for f in plan['flights']],
         'shopNames': [[n, *G((x, y)), t] for n, x, y, t in plan['names']],
     }

@@ -40,7 +40,9 @@ USEC = {'Ground': shifted({'lines': l, 'stairs': US_STAIRS1, 'dark': [(384.6, 32
 l = wall(43.8, 16, 212, 16) + wall(212, 16, 212, 408) + wall(43.8, 408, 212, 408)
 l += wall(43.8, 16, 43.8, 320) + wall(43.8, 338.7, 43.8, 408)
 l += wall(12.3, 320, 43.8, 320) + wall(12.3, 320, 12.3, 386.5) + wall(12.3, 386.5, 43.8, 386.5) + wall(63.5, 320, 70.4, 320)
-l += wall(43.8, 126.2, 212, 126.2) + wall(43.8, 298, 212, 298)
+# Each stair comes up along its right side; the doorways at its top are the user's word for the north one ("up the stairs",
+# Dec 23) and the same for the south one, its mirror image. His map draws no gap there.
+l += wall(43.8, 126.2, 179.2, 126.2) + wall(192.7, 126.2, 212, 126.2) + wall(43.8, 298, 179.2, 298) + wall(192.7, 298, 212, 298)
 l += wall(100.8, 16, 100.8, 82.7) + wall(100.8, 98, 100.8, 126.2)
 l += wall(100.8, 49.2, 185.4, 49.2) + wall(200.8, 49.2, 212, 49.2) + wall(100.8, 76.9, 152.7, 76.9) + wall(152.7, 64.6, 152.7, 76.9)
 l += wall(157.7, 126.2, 157.7, 142.3) + wall(177.7, 126.2, 177.7, 142.3) + wall(194.2, 126.2, 194.2, 158.5) + wall(152.7, 158.5, 194.2, 158.5)

@@ -269,6 +269,7 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .stair-ic .d { color: #e5302b; }
 .tf-rooms-small .leaflet-tf-rooms-pane .room-no:not(.area) { display: none; }
 .shop-name { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; text-align: center; font: 700 9px/1 system-ui, sans-serif; color: #12301c; text-shadow: 0 0 2px #cfe8d4; }
+.thing-name { color: #1c242c; text-shadow: 0 0 2px #e6dcc4; }
 .shop-name.turned { transform: translate(-50%, -50%) rotate(-90deg); }
 .tf-rooms-small .leaflet-tf-rooms-pane .shop-name { display: none; }
 /* Every stair's arrow (drawStair): small and grey on the flight, no box around it. */

@@ -894,12 +894,14 @@ const tracedFloorOf = (b, floor) => {
   const shopNames = mine.flatMap(t => (t.shopNames || []).filter(([, x, z]) => at(t)([x, z])));
   return slabs.length || mine.some(t => !t.shapes.length && inBox({ x: (t.box[0] + t.box[2]) / 2, z: (t.box[1] + t.box[3]) / 2 }, b.box, 4)) ? {
     slabs, fills: mine.flatMap(t => (t.walls || []).filter(ins(t))), walls: mine.flatMap(t => (t.lines || []).filter(l => ins(t)([l]))), dark: mine.flatMap(t => (t.dark || []).filter(ins(t))), flights, marks,
+    things: mine.flatMap(t => (t.things || []).filter(([, p]) => ins(t)(p))),
     wells: mine.flatMap(t => (t.wells || []).filter(sh => ins(t)([sh]))),
     shops: mine.flatMap(t => (t.shops || []).filter(ins(t))), stores: mine.flatMap(t => (t.stores || []).filter(([, p]) => ins(t)(p))), shopNames,
     walkway: mine.some(t => t.walkway), bare: mine.some(t => t.bare && t.shapes.some(ins(t))),
     outlines: mine.filter(t => t.outline?.length && own(t)).map(t => t.outline),
   } : null;
 };
+const THING_NAMES = { table: 'Table', rack: 'Server rack', box: 'Box', lockers: 'Lockers', truck: 'Truck', boards: 'Under the floor' };
 function drawHandFloors() {
   const map = mapView.map;
   mapView.handLayer?.remove();
@@ -912,7 +914,7 @@ function drawHandFloors() {
   const o = { pane: 'tf-hand', interactive: false };
   // One-floor buildings drawn from a community map, shown without a picker (Reserve, the user Dec 15).
   const always = (mapView.plain ? [] : window.TRACED_FLOORS || []).filter(t => t.map === app.viewMap && t.always)
-    .map(t => ({ slabs: t.shapes, fills: t.walls || [], walls: t.lines || [], dark: t.dark || [], flights: t.flights || [], marks: t.stairs || [], bare: t.bare }));
+    .map(t => ({ slabs: t.shapes, fills: t.walls || [], walls: t.lines || [], dark: t.dark || [], things: t.things || [], flights: t.flights || [], marks: t.stairs || [], bare: t.bare }));
   const ug = undergroundView();
   const shown = ug ? mapView.buildings.filter(b => b.whole).map(b => handFloorOf(b, mapView.floorSel.get(b.key)))
     : [...always, ...mapView.buildings.map(b => handFloorOf(b, mapView.floorSel.get(b.key)))];
@@ -926,6 +928,9 @@ function drawHandFloors() {
     for (const p of f.shops || []) L.polygon(p.map(ll), { ...o, stroke: false, fillColor: '#9fcfa8', fillOpacity: 1 }).addTo(g);
     // Rooms the community map shades dark (closed off, or open to another level).
     for (const d of f.dark || []) L.polygon(d.map(ll), { ...o, stroke: false, fillColor: '#4a535d', fillOpacity: 1 }).addTo(g);
+    // Big things loot lies on, in or under (the user, Dec 23: a table, a server rack, lockers, trucks), so they don't read
+    // as rooms with no door; the low space under floor boards is a darker floor with a dashed edge.
+    for (const [k, p] of f.things || []) L.polygon(p.map(ll), { ...o, color: '#1c242c', weight: 1.5, ...(k === 'boards' ? { fillColor: '#6d757e', dashArray: '5 4' } : { fillColor: '#b7a07a' }), fillOpacity: 1 }).addTo(g);
     // Stairwells (the user, Dec 18: Reserve's stairwells read as open rooms): the well's floor a lighter grey.
     for (const w of f.wells || []) L.polygon(ll(w), { ...o, stroke: false, fillColor: '#a9b0b7', fillOpacity: 1 }).addTo(g);
     // Thin inner walls, drawn as lines along their middle (Reserve's redraw, the user Dec 18), so door gaps stay open.
@@ -937,8 +942,12 @@ function drawHandFloors() {
     // Stair flights: yellow going up, orange going down, each with its steps and arrow (the user, Dec 15).
     for (const [r, k] of f.flights || []) drawStair(g, r, k, 'tf-hand');
     // Shop names, shown once the shops are big enough on screen to read them.
-    if (f.shopNames?.length && !map.getPane('tf-rooms')) { const p = map.createPane('tf-rooms'); p.style.zIndex = 610; p.style.pointerEvents = 'none'; }
+    if ((f.shopNames?.length || f.things?.length) && !map.getPane('tf-rooms')) { const p = map.createPane('tf-rooms'); p.style.zIndex = 610; p.style.pointerEvents = 'none'; }
     for (const [name, x, z, turned] of f.shopNames || []) L.marker([z, x], { pane: 'tf-rooms', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="shop-name${turned ? ' turned' : ''}">${esc(name).replace(/\n/g, '<br>')}</span>`, iconSize: [0, 0] }) }).addTo(g);
+    for (const [k, [r]] of f.things || []) {
+      const xs = r.map(p => p[0]), zs = r.map(p => p[1]), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...zs) - Math.min(...zs);
+      L.marker([(Math.max(...zs) + Math.min(...zs)) / 2, (Math.max(...xs) + Math.min(...xs)) / 2], { pane: 'tf-rooms', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="shop-name thing-name${h > 1.5 * w ? ' turned' : ''}">${THING_NAMES[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
+    }
     // Stairs found in the traced pictures, drawn like every other stair.
     for (const [x, z, k] of f.marks || []) drawStair(g, stairRing(x, z), k, 'tf-hand');
   }
