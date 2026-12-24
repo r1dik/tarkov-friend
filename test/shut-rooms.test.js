@@ -40,7 +40,7 @@ test('the loot the user explained lies on, in or under a drawn thing', () => {
   const kinds = (map, floor) => (window.TRACED_FLOORS || []).filter(t => t.map === map && t.floor === floor).flatMap(t => t.things || []);
   for (const [map, floor, kind, at] of [
     ['reserve', 'Bunkers', 'boards', [-78.14, 111.86]], ['reserve', 'Bunkers', 'table', [-49.58, 134.79]], ['reserve', 'Bunkers', 'rack', [-57.63, 136]],
-    ['reserve', 'Bunkers', 'box', [-119.6, 76.82]], ['interchange', '2nd Floor', 'lockers', [-65.33, 3.98]], ['interchange', '2nd Floor', 'lockers', [-66.49, -3.52]],
+    ['reserve', 'Bunkers', 'box', [-119.6, 76.82]], ['reserve', 'Bunkers', 'closet', [-170.4, -5.36]], ['interchange', '2nd Floor', 'lockers', [-65.33, 3.98]], ['interchange', '2nd Floor', 'lockers', [-66.49, -3.52]],
     ['interchange', '2nd Floor', 'lockers', [-69.44, 4.08]], ['interchange', '2nd Floor', 'lockers', [-69, 9.43]], ['interchange', '2nd Floor', 'truck', [-130.84, -228.38]],
   ]) assert.ok(kinds(map, floor).some(([k, [r]]) => k === kind && near(at, r)), `${map} ${floor}: ${kind} at ${at}`);
 });

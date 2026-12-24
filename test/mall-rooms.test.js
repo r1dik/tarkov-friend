@@ -18,8 +18,8 @@ const LOCKS_1F = [[81.3, 115.7], [-102.8, 80.5], [85.2, 104.6], [34.1, -108.3], 
 
 test('mall 1F: every shop has a way in, and the locked rooms close', () => {
   const e = floor('2nd Floor'), start = [-39, -52];
-  assert.deepStrictEqual(walk(e, start, []).map(m => name(e, m)), ['-83,102']);                 // no doorway on the map
-  assert.deepStrictEqual(walk(e, start, LOCKS_1F).map(m => name(e, m)).sort(), ['-102,76', '-83,102', '86,101', '86,116', 'Emercom', 'KIBA'].sort());
+  assert.deepStrictEqual(walk(e, start, []).map(m => name(e, m)), []);
+  assert.deepStrictEqual(walk(e, start, LOCKS_1F).map(m => name(e, m)).sort(), ['-102,76', '86,101', '86,116', 'Emercom', 'KIBA'].sort());
 });
 
 test('mall 2F: every shop has a way in, and the ULTRA medical storage closes', () => {

@@ -73,6 +73,8 @@ SOUTH = {
     ],
     # What the user says stands there (Dec 23), in blocks his picture only shades dark: loot lies on, in or under them.
     'things': [
+        # Black Bishop's closet (the user, Dec 24: "a closet in black bishop i think"); still one of the dark rooms, no doorway known
+        ('closet', [(570.5, 147), (604, 147), (604, 176), (570.5, 176)]),
         ('box', [(429, 550), (491, 550), (491, 563), (487, 568.5), (435, 568.5), (429, 562)]),
         ('boards', [(253, 734.5), (377, 767), (373, 782), (391, 790), (387, 804), (245, 767)]),
         ('table', [(238, 868), (251, 871.5), (243.5, 899.5), (230, 896)]), ('rack', [(272, 868), (328, 883), (324, 899.5), (268, 884)]),

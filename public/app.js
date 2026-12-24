@@ -901,7 +901,7 @@ const tracedFloorOf = (b, floor) => {
     outlines: mine.filter(t => t.outline?.length && own(t)).map(t => t.outline),
   } : null;
 };
-const THING_NAMES = { table: 'Table', rack: 'Server rack', box: 'Box', lockers: 'Lockers', truck: 'Truck', boards: 'Under the floor' };
+const THING_NAMES = { table: 'Table', rack: 'Server rack', box: 'Box', lockers: 'Lockers', truck: 'Truck', boards: 'Under the floor', closet: 'Closet' };
 function drawHandFloors() {
   const map = mapView.map;
   mapView.handLayer?.remove();
@@ -930,7 +930,7 @@ function drawHandFloors() {
     for (const d of f.dark || []) L.polygon(d.map(ll), { ...o, stroke: false, fillColor: '#4a535d', fillOpacity: 1 }).addTo(g);
     // Big things loot lies on, in or under (the user, Dec 23: a table, a server rack, lockers, trucks), so they don't read
     // as rooms with no door; the low space under floor boards is a darker floor with a dashed edge.
-    for (const [k, p] of f.things || []) L.polygon(p.map(ll), { ...o, color: '#1c242c', weight: 1.5, ...(k === 'boards' ? { fillColor: '#6d757e', dashArray: '5 4' } : { fillColor: '#b7a07a' }), fillOpacity: 1 }).addTo(g);
+    for (const [k, p] of f.things || []) L.polygon(p.map(ll), { ...o, color: '#1c242c', weight: 1.5, ...(k === 'boards' ? { fillColor: '#6d757e', dashArray: '5 4' } : k === 'closet' ? { fillColor: '#6d757e' } : { fillColor: '#b7a07a' }), fillOpacity: 1 }).addTo(g);
     // Stairwells (the user, Dec 18: Reserve's stairwells read as open rooms): the well's floor a lighter grey.
     for (const w of f.wells || []) L.polygon(ll(w), { ...o, stroke: false, fillColor: '#a9b0b7', fillOpacity: 1 }).addTo(g);
     // Thin inner walls, drawn as lines along their middle (Reserve's redraw, the user Dec 18), so door gaps stay open.
