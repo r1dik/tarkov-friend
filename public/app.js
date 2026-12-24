@@ -946,7 +946,10 @@ function drawHandFloors() {
     for (const [name, x, z, turned] of f.shopNames || []) L.marker([z, x], { pane: 'tf-rooms', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="shop-name${turned ? ' turned' : ''}">${esc(name).replace(/\n/g, '<br>')}</span>`, iconSize: [0, 0] }) }).addTo(g);
     for (const [k, [r]] of f.things || []) {
       const xs = r.map(p => p[0]), zs = r.map(p => p[1]), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...zs) - Math.min(...zs);
-      L.marker([(Math.max(...zs) + Math.min(...zs)) / 2, (Math.max(...xs) + Math.min(...xs)) / 2], { pane: 'tf-rooms', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="shop-name thing-name${h > 1.5 * w ? ' turned' : ''}">${THING_NAMES[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
+      // The name stands at the middle of the thing's area, so it lies on the lockers and not in a stall between them.
+      let A = 0, X = 0, Z = 0;
+      r.forEach(([ax, az], i) => { const [bx, bz] = r[(i + 1) % r.length], c = ax * bz - bx * az; A += c; X += (ax + bx) * c; Z += (az + bz) * c; });
+      L.marker([Z / (3 * A), X / (3 * A)], { pane: 'tf-rooms', keyboard: false, interactive: false, icon: L.divIcon({ className: '', html: `<span class="shop-name thing-name${h > 1.5 * w ? ' turned' : ''}">${THING_NAMES[k]}</span>`, iconSize: [0, 0] }) }).addTo(g);
     }
     // Stairs found in the traced pictures, drawn like every other stair.
     for (const [x, z, k] of f.marks || []) drawStair(g, stairRing(x, z), k, 'tf-hand');
