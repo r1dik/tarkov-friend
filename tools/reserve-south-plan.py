@@ -71,11 +71,15 @@ SOUTH = {
         lower((589.5, 866), (611.5, 872.5), (608.5, 885), (586, 878.5)),
         turned(325, 1056, 14, 17.5, -1), turned(180.5, 1098, 23, 15.5, -1),
     ],
+    # Solid wall, not a room (the user, Dec 25: "that is a wall, not a box, but the item was on a box")
+    # its south edge 0.4 m in from where his picture has it, as in tarkov.dev's picture, so the loot isn't inside the wall
+    'solid': [[(429, 550), (491, 550), (491, 562), (487, 566.9), (434.5, 566.9), (429, 561)]],
     # What the user says stands there (Dec 23), in blocks his picture only shades dark: loot lies on, in or under them.
     'things': [
         # Black Bishop's closet (the user, Dec 24: "a closet in black bishop i think"); still one of the dark rooms, no doorway known
         ('closet', [(570.5, 147), (604, 147), (604, 176), (570.5, 176)]),
-        ('box', [(429, 550), (491, 550), (491, 563), (487, 568.5), (435, 568.5), (429, 562)]),
+        # the crate the Morphine lies on, 1.4 by 0.9 m: place and size read by eye off tarkov.dev's underground picture
+        ('box', [(469.1, 566.9), (475, 566.9), (475, 570.6), (469.1, 570.6)]),
         ('boards', [(253, 734.5), (377, 767), (373, 782), (391, 790), (387, 804), (245, 767)]),
         ('table', [(238, 868), (251, 871.5), (243.5, 899.5), (230, 896)]), ('rack', [(272, 868), (328, 883), (324, 899.5), (268, 884)]),
     ],

@@ -43,4 +43,9 @@ test('the loot the user explained lies on, in or under a drawn thing', () => {
     ['reserve', 'Bunkers', 'box', [-119.6, 76.82]], ['reserve', 'Bunkers', 'closet', [-170.4, -5.36]], ['interchange', '2nd Floor', 'lockers', [-65.33, 3.98]], ['interchange', '2nd Floor', 'lockers', [-66.49, -3.52]],
     ['interchange', '2nd Floor', 'lockers', [-69.44, 4.08]], ['interchange', '2nd Floor', 'lockers', [-69, 9.43]], ['interchange', '2nd Floor', 'truck', [-130.84, -228.38]],
   ]) assert.ok(kinds(map, floor).some(([k, [r]]) => k === kind && near(at, r)), `${map} ${floor}: ${kind} at ${at}`);
+  // The strip by White Pawn is solid wall, with the box beside it and not in it (the user, Dec 25).
+  const solid = window.TRACED_FLOORS.find(t => t.map === 'reserve' && t.floor === 'Bunkers').walls.find(([r]) => inside([-120, 74], r));
+  assert.ok(solid, 'the strip above White Pawn is a solid wall');
+  const box = kinds('reserve', 'Bunkers').find(([k]) => k === 'box')[1][0], mid = [0, 1].map(k => (Math.min(...box.map(p => p[k])) + Math.max(...box.map(p => p[k]))) / 2);
+  assert.ok(!inside(mid, solid[0]), 'the box stands beside the wall');
 });

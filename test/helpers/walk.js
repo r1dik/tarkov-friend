@@ -21,6 +21,7 @@ function walk(e, start, shut, box = e.box) {
   for (const s of e.shapes) fill(s, 1);
   for (const d of e.dark) fill(d, 0);
   for (const [, t] of e.things || []) fill(t, 0);
+  for (const w of e.walls || []) fill(w, 0);
   for (const [[ax, az], [bx, bz]] of e.lines) { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.12) || 1; for (let i = 0; i <= n; i++) disc(ax + (bx - ax) * i / n, az + (bz - az) * i / n, 0.22); }
   for (const [x, z] of shut) disc(x, z, 1.6);
   const at = (x, z) => Math.floor((z - z0) / G) * W + Math.floor((x - x0) / G), seen = new Uint8Array(W * H), q = [at(...start)];
