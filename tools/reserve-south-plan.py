@@ -62,9 +62,7 @@ SOUTH = {
         [(530, 364), (543, 364), (549, 369), (549, 421), (542, 427), (530, 427)], [(530, 438), (542, 438), (549, 445), (549, 485), (544, 491), (530, 491)],
         [(575, 365), (563, 365), (558, 369), (558, 486), (563, 491), (575, 491)],
         (601, 369.5, 628.5, 397.5), (628.5, 411, 642, 431.5), (601, 363, 608, 369.5), (601, 486.5, 608, 493.5),
-        # White Pawn: the loop's closed blocks, the basement's dark rooms
-        [(357, 550), (417, 550), (417, 562), (412, 568.5), (363, 568.5), (357, 564)],
-        [(362, 595), (361, 584), (364, 578.5), (481, 578.5), (486, 582), (486, 595)],
+        # White Pawn: the basement's dark rooms (the loop's three blocks are solid, below)
         (365, 620, 391, 647.5), (501, 620, 529, 647.5), (315, 647.5, 333, 661), (419, 647.5, 426, 661), (377, 661, 529, 684), (358.5, 620, 365, 628), (482, 620, 488.5, 628),
         # the slanted hall, the long hall, the junction with its two flights, D-2's small dark room, the round room's block, the way out's end
         [(355, 870.5), (376, 876), (372, 895), (390.5, 900.5), (385, 916.5), (381, 929), (343, 918), (346, 905), (329, 901), (334, 885), (350, 888)],
@@ -73,7 +71,13 @@ SOUTH = {
     ],
     # Solid wall, not a room (the user, Dec 25: "that is a wall, not a box, but the item was on a box")
     # its south edge 0.4 m in from where his picture has it, as in tarkov.dev's picture, so the loot isn't inside the wall
-    'solid': [[(429, 550), (491, 550), (491, 562), (487, 566.9), (434.5, 566.9), (429, 561)]],
+    # The two strips beside it are the same (the user, Dec 26: "Yes, draw them as walls"); the passage between them runs from
+    # 566.9 to 576.3 in tarkov.dev's picture.
+    'solid': [
+        [(429, 550), (491, 550), (491, 562), (487, 566.9), (434.5, 566.9), (429, 561)],
+        [(357, 550), (417, 550), (417, 561), (412, 566.9), (363, 566.9), (357, 562.5)],
+        [(362, 595), (361, 582), (364, 576.3), (481, 576.3), (486, 580), (486, 595)],
+    ],
     # What the user says stands there (Dec 23), in blocks his picture only shades dark: loot lies on, in or under them.
     'things': [
         # Black Bishop's closet (the user, Dec 24: "a closet in black bishop i think"); still one of the dark rooms, no doorway known

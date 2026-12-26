@@ -25,11 +25,13 @@ test('rooms drawn by hand on Reserve and Customs have a way in', () => {
     .map(m => m[0].trim());
   assert.deepStrictEqual(shut, []);
 });
+// Bigger solid blocks the user confirmed as wall (Dec 26: the long strip above White Pawn's basement).
+const SOLID = [['reserve', 'Underground', -108, 77.7]];
 test('no floor is hidden under a solid wall', () => {
   global.window ||= {};
   require('../public/traced-floors.js');
   const area = r => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
-  for (const t of window.TRACED_FLOORS) for (const w of t.walls || []) assert.ok(w.length > 1 || area(w[0]) < 100, `${t.map} ${t.names[0]} ${t.floor}: a solid ${Math.round(area(w[0]))} m2 wall`);
+  for (const t of window.TRACED_FLOORS) for (const w of t.walls || []) assert.ok(w.length > 1 || area(w[0]) < 100 || SOLID.some(([m, n, x, z]) => m === t.map && n === t.names[0] && Math.hypot(...[x, z].map((v, k) => v - w[0].reduce((q, p) => q + p[k], 0) / w[0].length)) < 1), `${t.map} ${t.names[0]} ${t.floor}: a solid ${Math.round(area(w[0]))} m2 wall`);
 });
 
 test('the loot the user explained lies on, in or under a drawn thing', () => {
@@ -43,9 +45,10 @@ test('the loot the user explained lies on, in or under a drawn thing', () => {
     ['reserve', 'Bunkers', 'box', [-119.6, 76.82]], ['reserve', 'Bunkers', 'closet', [-170.4, -5.36]], ['interchange', '2nd Floor', 'lockers', [-65.33, 3.98]], ['interchange', '2nd Floor', 'lockers', [-66.49, -3.52]],
     ['interchange', '2nd Floor', 'lockers', [-69.44, 4.08]], ['interchange', '2nd Floor', 'lockers', [-69, 9.43]], ['interchange', '2nd Floor', 'truck', [-130.84, -228.38]],
   ]) assert.ok(kinds(map, floor).some(([k, [r]]) => k === kind && near(at, r)), `${map} ${floor}: ${kind} at ${at}`);
-  // The strip by White Pawn is solid wall, with the box beside it and not in it (the user, Dec 25).
-  const solid = window.TRACED_FLOORS.find(t => t.map === 'reserve' && t.floor === 'Bunkers').walls.find(([r]) => inside([-120, 74], r));
-  assert.ok(solid, 'the strip above White Pawn is a solid wall');
+  // The three strips by White Pawn are solid wall, with the box beside one and not in it (the user, Dec 25 and 26).
+  const walls = window.TRACED_FLOORS.find(t => t.map === 'reserve' && t.floor === 'Bunkers').walls, at = p => walls.find(([r]) => inside(p, r));
+  const solid = at([-120, 74]);
+  for (const p of [[-120, 74], [-104, 70], [-109, 78]]) assert.ok(at(p), `the strip above White Pawn at ${p} is a solid wall`);
   const box = kinds('reserve', 'Bunkers').find(([k]) => k === 'box')[1][0], mid = [0, 1].map(k => (Math.min(...box.map(p => p[k])) + Math.max(...box.map(p => p[k]))) / 2);
   assert.ok(!inside(mid, solid[0]), 'the box stands beside the wall');
 });
