@@ -182,11 +182,11 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 #valuables-min { display: inline-block; width: auto; font-size: 12px; padding: 1px 2px; margin-left: 4px; }
 .spawn { display: block; width: 17px; height: 17px; transform: translate(-50%, -50%); fill: none; stroke-linecap: round; }
 .spawn path { stroke: #120304; stroke-width: 5.4; } .spawn path + path { stroke: #ff3b3b; stroke-width: 2.8; }
-.spawn.one { width: 14px; height: 14px; }
+.spawn.one { width: 13px; height: 13px; }
 .spawn-n, .spawn-fl { position: absolute; left: 7px; padding: 0 2px; border-radius: 2px; background: rgba(18, 3, 4, .85); color: #ff8d8d; font: 700 9px/11px system-ui, sans-serif; white-space: nowrap; }
 .spawn-n { top: -12px; }
 .spawn-fl { top: 1px; color: #fff; display: none; }
-.spawn-open.off .spawn-fl { display: block; }
+.spawn-open.named .spawn-fl { display: block; }
 .spawn-open.off .spawn { opacity: .6; }
 /* The legend beside the map's boxes: the map's own marks, drawn round a point in the middle of a fixed slot. */
 .mk-slot { flex: none; }

@@ -2,7 +2,7 @@
 // PMC spawns: one red X per spawn area, and a click on it shows every spot it stands for (the user, Jan 1: "click on the
 // X for spawn point on the map and it shows the 5 spawns that it minimized into"). Another click folds them back.
 const openSpawns = new Set(); // the areas he has open: they stay open when the map is drawn again during a raid
-const SPAWN_APART = 9; // spots nearer than this on the screen would cover each other, so they share one X with their number
+const SPAWN_APART = 7; // spots nearer than this on the screen would cover each other, so they share one X with their number
 
 // tarkov.dev lists every spot in an area. The area's X is on the real spot nearest its middle, which comes first here.
 function spawnAreas(list) {
@@ -73,7 +73,13 @@ function dimSpawns() {
     const here = h => (ug ? h.b?.key === ug.b.key && h.f === ug.sel : !h.b || h.f === mapView.floorSel.get(h.b.key));
     const gone = (!!ug || ONE_FLOOR_MARKERS.has(app.viewMap)) && !a.marks.some(here);
     for (const l of a.layers) { const el = l.getElement(); if (el) el.style.display = gone ? 'none' : ''; }
-    for (const h of a.marks) h.m.getElement()?.classList.toggle('off', !here(h));
+    // Side by side on one floor, its name once: on the one furthest right, where it covers none of them.
+    const x = h => mapView.map.latLngToLayerPoint(h.m.getLatLng()).x;
+    for (const h of a.marks) {
+      const off = !here(h), el = h.m.getElement();
+      el?.classList.toggle('off', off);
+      el?.classList.toggle('named', off && !a.marks.some(o => o !== h && o.b === h.b && o.f === h.f && (x(o) > x(h) || (x(o) === x(h) && a.marks.indexOf(o) < a.marks.indexOf(h)))));
+    }
   }
 }
 // Closer in, spots that shared an X come apart, and the other way round.

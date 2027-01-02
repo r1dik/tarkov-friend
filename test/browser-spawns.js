@@ -25,7 +25,7 @@ const look = (page, i, n = 0) => page.evaluate((i, n) => {
   return { spots: a.spots.length, open: !!a.marks, marks: marks.length, shown: new Set(shown).size, off: marks.filter(m => !real.some(p => Math.abs(p.x - m.getLatLng().lng) < 0.01 && Math.abs(p.z - m.getLatLng().lat) < 0.01)).length,
     lines: a.layers.filter(l => l instanceof L.Polyline && l.getElement()?.style.display !== 'none').length, hidden: marks.filter(hidden).length, title: marks[n].options.title,
     tags: marks.map(m => { const t = m.getElement().querySelector('.spawn-fl'); return t && getComputedStyle(t).display !== 'none' ? t.textContent : ''; }), nums: marks.map(m => m.getElement().querySelector('.spawn-n')?.textContent || ''),
-    at: at(marks[n]), free: marks[n].getElement().contains(document.elementFromPoint(...at(marks[n]))), popup: document.querySelector('#map .leaflet-popup-content')?.textContent || '' };
+    at: at(marks[n]), free: marks[n].getElement().contains(document.elementFromPoint(...at(marks[n]))), over: (e => `${e?.tagName} ${e?.className?.baseVal ?? e?.className} ${e?.closest('.leaflet-marker-icon')?.textContent || ''}`.slice(0, 90))(document.elementFromPoint(...at(marks[n]))), popup: document.querySelector('#map .leaflet-popup-content')?.textContent || '' };
 }, i, n);
 
 async function own(browser) {
@@ -102,11 +102,15 @@ async function live(browser) {
       return { listed: apiMapFor(app.viewMap).pmcSpawns.length, areas: mapView.spawnAreas.map(a => ({ n: a.spots.length, p: a.p, floors: new Set(a.spots.map(where)).size, near: Math.min(...a.spots.flatMap((p, i) => a.spots.slice(i + 1).map(q => Math.hypot(p.x - q.x, p.z - q.z)))), wide: Math.max(0, ...a.spots.flatMap((p, i) => a.spots.slice(i + 1).map(q => Math.hypot(p.x - q.x, p.z - q.z)))) })) };
     });
     const out = { areas: all.areas.length, spots: all.areas.reduce((s, a) => s + a.n, 0), listed: all.listed, single: all.areas.filter(a => a.n === 1).length, most: Math.max(...all.areas.map(a => a.n)), nearest: Math.min(...all.areas.map(a => a.near)), widest: Math.round(Math.max(...all.areas.map(a => a.wide))), severalFloors: all.areas.filter(a => a.floors > 1).length, shared: 0, tags: 0, wrong: [] };
+    if (process.env.PICKER_SHOTS) console.log(`NEAR ${name} ${JSON.stringify(await page.evaluate(() => {
+      const gap = (p, a) => Math.min(...a.spots.map(q => Math.hypot(p.x - q.x, p.z - q.z))), A = mapView.spawnAreas, same = A.flatMap(a => a.spots).filter((p, i, l) => l.some((q, j) => j < i && Math.hypot(p.x - q.x, p.z - q.z) < 0.1 && Math.abs(p.y - q.y) < 0.1)).length;
+      return { same, nearest: A.map(a => Math.round(Math.min(...A.filter(b => b !== a).map(b => gap(a.p, b))))).sort((x, y) => x - y), within: Object.fromEntries([75, 100, 150, 200].map(r => [r, A.map(a => A.filter(b => b !== a && gap(a.p, b) <= r).length).sort((x, y) => x - y).join(' ')])) };
+    }))}`);
     for (const [i, a] of all.areas.entries()) {
       // About the zoom he had on Reserve: some 330 metres across the map.
       await page.evaluate(p => { const { b, f } = floorAt(metaFor(app.viewMap), p); if (b && mapView.floorSel.get(b.key) !== f) setBuildingFloor(b.key, f); mapView.map.fitBounds(L.latLngBounds([[p.z - 90, p.x - 165], [p.z + 90, p.x + 165]]), { animate: false }); }, a.p);
       const was = await look(page, i);
-      if (!was.free) { out.wrong.push(`area ${i}: its X can't be clicked`); continue; }
+      if (!was.free) { out.wrong.push(`area ${i}: its X can't be clicked, under ${was.over} at ${was.at.map(Math.round)}`); continue; }
       await page.mouse.click(...was.at);
       const r = await look(page, i);
       if (a.n === 1) { if (!/One spawn spot/.test(r.popup)) out.wrong.push(`area ${i}: no popup`); await page.evaluate(() => mapView.map.closePopup()); continue; }
