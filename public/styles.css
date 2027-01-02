@@ -625,18 +625,39 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 }
 /* Gunsmith */
 #tab-gunsmith.active { display: block; overflow: auto; padding: 12px 16px; }
-#tab-gunsmith > p.muted { max-width: 1100px; margin-top: 0; }
+#gs-intro { margin: 10px 0; }
 #tab-gunsmith .needed-filters { margin: 6px 0; }
 #tab-gunsmith .field[hidden] { display: none; }
 #tab-gunsmith .field.inline select { max-width: min(460px, 100%); }
-.gs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 16px; align-items: start; max-width: 1500px; margin-top: 10px; }
+/* On top: a quest's build or any gun, which one, and what counts as his. Then the answer, then the gun and the lists beside it. */
+.gs-top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; }
+.gs-top .field { margin: 0; }
+.gs-kinds { display: flex; }
+.gs-kinds button { padding: 7px 16px; color: var(--muted); }
+.gs-kinds button:first-child { border-radius: 6px 0 0 6px; }
+.gs-kinds button:last-child { border-left: 0; border-radius: 0 6px 6px 0; }
+.gs-kinds button.on { background: var(--accent); border-color: var(--accent); color: #1a1a1a; font-weight: 600; }
+.gs-have { display: flex; flex-wrap: wrap; gap: 8px 40px; max-width: 1500px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.gs-have > div > b { font-size: 12px; color: var(--muted); }
+.gs-have .trades-traders { margin: 4px 0 0; }
+.gs-checks-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px; min-height: 36px; }
+.gs-checks-row .check { margin: 2px 0; }
+#gs-answer { max-width: 1500px; }
+.gs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); gap: 16px; align-items: start; max-width: 1500px; margin-top: 10px; }
 .gs-gun { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
 .gs-gun img { max-width: 220px; max-height: 84px; object-fit: contain; }
 .gs-gun h3 { margin: 0; }
 .gs-gun button { margin-left: auto; flex: none; }
+.gs.none { grid-template-columns: minmax(0, 460px); }
+.gs.none .gs-build { display: none; }
+.gs.busy { opacity: .35; pointer-events: none; }
+.gs-list-head { margin: 4px 0 8px; color: var(--accent); }
+.gs-list-head small { margin-left: 8px; font-weight: 400; }
 .gs-row, .gs-empties, .gs-picker { margin-left: calc(var(--d) * 22px); }
 .gs-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .gs-part, .gs-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 5px 10px; text-align: left; background: var(--panel); }
+.gs-part::after { content: '▾'; flex: none; color: var(--muted); }
+.gs-row.open .gs-part::after { content: '▴'; color: var(--accent); }
 .gs-part:hover, .gs-opt:hover:enabled, .gs-row.open .gs-part { border-color: var(--accent); }
 .gs-part img, .gs-opt img, .gs-buy img, .gs-noimg { width: 38px; height: 38px; flex: none; object-fit: contain; background: var(--panel2); border-radius: 4px; }
 .gs-name { flex: 1; min-width: 0; }
@@ -660,22 +681,49 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 .gs-opt:disabled { cursor: default; }
 .gs-opt:disabled img, .gs-opt:disabled .gs-name b { opacity: .6; }
 .gs-opt .gs-why { display: block; color: var(--bad); }
+.gs-opt .gs-also { color: var(--warn); }
 .gs-close { margin: 10px 0 0; }
-.gs-close summary { cursor: pointer; }
-.gs-name .gs-diff span { margin-right: 8px; }
+.gs-close summary, .gs-more summary { cursor: pointer; }
+.gs-close ul { margin: 2px 0 6px; padding-left: 18px; }
+.gs-off { margin: 10px 0; }
+.gs-off summary { cursor: pointer; }
+.gs-more { margin-top: 14px; }
+.gs-more .gs-stats { margin-top: 8px; }
+.gs-name .gs-diff span { display: inline-block; margin-right: 8px; }
 .gs-up { color: var(--good); }
 .gs-down { color: var(--bad); }
 .gs-side { padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .gs-side:empty { display: none; }
-.gs-side h4 { margin: 14px 0 6px; color: var(--accent); }
-.gs-verdict { padding: 8px 12px; border-left: 4px solid var(--good); border-radius: 6px; background: var(--panel2); }
+.gs-side h4 { margin: 20px 0 6px; color: var(--accent); }
+.gs-side h4:first-child { margin-top: 0; }
+.gs-verdict { margin-top: 12px; padding: 10px 14px; border-left: 4px solid var(--good); border-radius: 6px; background: var(--panel2); }
+.gs-verdict > b { font-size: 17px; }
+.gs-verdict.good > b { color: var(--good); }
+.gs-verdict.warn > b { color: var(--warn); }
+.gs-verdict.wait { border-color: var(--blue); }
 .gs-verdict p { margin: 2px 0 0; }
-.gs-verdict.warn { border-color: var(--warn); }
+.gs-verdict button { margin-top: 8px; }
+.gs-buys { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 2px 20px; }
+.gs-verdict.warn { border-color: var(--warn); color: var(--text); }
+.gs-verdict .gs-cant { color: var(--muted); }
 .gs-verdict.bad { border-color: var(--bad); }
+.gs-req { width: 100%; border-collapse: collapse; }
+.gs-req th { padding: 0 8px 4px 0; font-size: 12px; font-weight: 400; text-align: left; color: var(--muted); }
+.gs-req td, .gs-checks li { color: var(--text); }
+.gs-req td { padding: 3px 8px 3px 0; border-top: 1px solid var(--line); }
+.gs-req td:nth-child(2) { color: var(--muted); }
+.gs-req td:nth-child(3) { font-weight: 600; white-space: nowrap; color: var(--good); }
+.gs-req td:nth-child(3)::before { content: '✓ '; }
+.gs-req .no td:nth-child(3) { color: var(--bad); }
+.gs-req .no td:nth-child(3)::before { content: '✗ '; }
+.gs-must { margin: 12px 0 4px; }
+.gs-todo { margin: 0; padding-left: 18px; }
+.gs-todo li { margin: 3px 0; }
 .gs-checks { margin: 0; padding: 0; list-style: none; }
 .gs-checks li { padding: 2px 0 2px 20px; position: relative; }
 .gs-checks li::before { content: '✓'; position: absolute; left: 0; color: var(--good); }
 .gs-checks li.no::before { content: '✗'; color: var(--bad); }
+.gs-checks li.plain::before { content: '•'; color: var(--muted); }
 .gs-stats { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
 .gs-total { font-size: 20px; font-weight: 700; }
 .gs-total small { font-size: 13px; font-weight: 400; }
@@ -687,6 +735,8 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 @media (max-width: 700px) {
   .gs-row, .gs-empties, .gs-picker { margin-left: calc(var(--d) * 8px); }
   .gs-part, .gs-opt { flex-wrap: wrap; }
+  .gs-part { position: relative; padding-right: 30px; }
+  .gs-part::after { position: absolute; right: 10px; top: 10px; }
   .gs-row { flex-wrap: wrap; }
   .gs-effect { display: none; }
   .gs-from { flex-basis: 100%; text-align: left; padding-left: 48px; }

@@ -306,21 +306,26 @@
     </section>
 
     <section id="tab-gunsmith" class="tab">
-      <p class="muted">Pick a Gunsmith quest to get a build that passes for your <b id="gs-mode">PvP</b> character, or pick any gun and put it together yourself. Click a part to see what else fits there.</p>
-      <div class="needed-filters">
-        <label class="field inline">Build for <select id="gs-quest"></select></label>
+      <div class="gs-top">
+        <div class="gs-kinds" role="group" aria-label="What to build">
+          <button type="button" id="gs-kind-quest">Build for a quest</button><button type="button" id="gs-kind-gun">Build any gun</button>
+        </div>
+        <label class="field inline" id="gs-quest-row">Quest <select id="gs-quest"></select></label>
         <label class="field inline" id="gs-gun-row" hidden>Gun <select id="gs-gun"></select></label>
-        <label class="field inline">Start from <select id="gs-kit"></select></label>
+        <label class="field inline" title="Traders sell some guns in several versions, with different parts already on them.">Version to buy <select id="gs-kit"></select></label>
       </div>
-      <div class="needed-filters">
-        <label class="check"><input type="checkbox" id="gs-now" checked> Only what I can get now</label>
-        <label class="check"><input type="checkbox" id="gs-flea" checked> Use the flea market</label>
-        <label class="check"><input type="checkbox" id="gs-barter" checked> Count barters and hideout crafts</label>
-        <span id="gs-flea-note" class="muted small"></span>
+      <p id="gs-intro" class="muted"></p>
+      <div class="gs-have">
+        <div><b>Trader levels</b><div id="gs-traders" class="trades-traders"></div></div>
+        <div><b>Parts to use</b><div class="gs-checks-row">
+          <label class="check"><input type="checkbox" id="gs-now" checked> Only parts I can get now</label>
+          <label class="check"><input type="checkbox" id="gs-flea" checked> Flea market <span id="gs-flea-note" class="muted small"></span></label>
+          <label class="check"><input type="checkbox" id="gs-barter" checked> Barters and hideout crafts</label>
+        </div></div>
       </div>
-      <div id="gs-traders" class="trades-traders"></div>
+      <div id="gs-answer"></div>
       <div class="gs">
-        <div id="gs-build" class="gs-build"><p class="muted">Loading guns and attachments...</p></div>
+        <div id="gs-build" class="gs-build"><p class="muted">Loading guns and parts...</p></div>
         <div id="gs-side" class="gs-side"></div>
       </div>
     </section>
