@@ -1,0 +1,337 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+
+  floor-pickers:
+    # Every floor button on the maps the app draws whole, with an old maps list, the current one and no connection
+    # (test data, no tarkov.dev needed). A pick that doesn't change the floor stops the release.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save puppeteer-core@23
+      - run: node test/pickers-lists.js "$(which google-chrome || which chromium)"
+      # The key boxes on the Loot tab and in Settings, with real key presses.
+      - run: node test/browser-hotkeys.js "$(which google-chrome || which chromium)"
+      # Quest marks on top of everything else on the map.
+      - run: node test/browser-questtop.js "$(which google-chrome || which chromium)"
+      # The legend beside the map's boxes shows the marks as the map does.
+      - run: node test/browser-legend.js "$(which google-chrome || which chromium)"
+      # The raid's timer at the top middle of the map.
+      - run: node test/browser-timer.js "$(which google-chrome || which chromium)"
+      # The raid's information in the corner of the map.
+      - run: node test/browser-raidinfo.js "$(which google-chrome || which chromium)"
+      # A screenshot in a raid opens the map on him.
+      - run: node test/browser-shotmap.js "$(which google-chrome || which chromium)"
+
+  live-data:
+    # Checks the app's queries against the real tarkov.dev. A tarkov.dev outage shouldn't block a release.
+    # The checks run side by side, one job each, so the slowest one sets the time.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [data, markers, pickers-wide, pickers-tall, pickers-plain, map, names, tabs]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: matrix.check == 'data'
+        run: |
+          node test/live-check.js
+          node tools/trades-check.js || echo "::warning::a craft or barter differs from tarkov.dev"
+          node tools/uses-check.js || echo "::warning::Item uses misses something tarkov.dev lists"
+          node tools/probe-shapes.js || true
+          node tools/gunsmith-check.js pvp-season
+          node tools/circle-check.js
+      - name: Quest pictures, map layers and stash value in Chrome
+        if: matrix.check != 'data'
+        run: |
+          npm install --no-save puppeteer-core@23
+          export TF_DATA_DIR="$RUNNER_TEMP/tf" PORT=7399
+          node server.js --no-open &
+          sleep 5
+          chrome="$(which google-chrome || which chromium)"; url=http://localhost:7399
+          # Every floor button clicked with the mouse (Icebreaker's 13 decks in full); two window sizes and two styles here, all of them by hand in the trace workflow.
+          case "${{ matrix.check }}" in
+            markers)
+              node tools/align-shots.js $url "$chrome" || true
+              # Every loot marker against its drawn floor (counts only; pictures with the trace workflow's markers run).
+              MARKER_SHOTS=0 MARKER_GROUP_SHOTS=0 node tools/marker-check.js $url "$chrome" | grep '^MARKERS' || true ;;
+            pickers-wide) PICKER_SIZES=1600x1000 PICKER_STYLES=svg node test/browser-pickers.js $url "$chrome" ;;
+            pickers-tall) PICKER_SIZES=1080x1900 PICKER_STYLES=svg node test/browser-pickers.js $url "$chrome" ;;
+            pickers-plain) PICKER_SIZES=1600x1000,1080x1900 PICKER_STYLES=plain node test/browser-pickers.js $url "$chrome" ;;
+            map) node test/browser-map.js $url "$chrome" ;;
+            names) node test/browser-callouts.js $url "$chrome" ;;
+            tabs)
+              # Run every check even when one fails, then fail at the end.
+              bad=0
+              for t in players raidinfo newquests shotmap timer legend places gunsmith gunview questtop season2 needs tabs path extracts level ocr stash loot lootrest hideout allergies planner documents ammo trades circle chain uses; do node test/browser-$t.js $url "$chrome" || { echo "::error::browser-$t failed"; bad=1; }; done
+              exit $bad ;;
+          esac
+
+  windows:
+    needs: [test, floor-pickers]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build TarkovFriend.exe
+        run: npm run build:win
+      - name: Smoke test the exe
+        shell: pwsh
+        run: |
+          $env:TF_DATA_DIR = "$env:RUNNER_TEMP\tf"
+          $env:PORT = "7399"
+          $p = Start-Process -FilePath "dist\TarkovFriend.exe" -ArgumentList "--no-open" -PassThru
+          Start-Sleep -Seconds 6
+          $r = Invoke-WebRequest -Uri "http://localhost:7399/" -UseBasicParsing
+          if ($r.Content -notmatch "Tarkov Friend") { throw "UI not served" }
+          $t = Invoke-RestMethod -Uri "http://localhost:7399/api/tasks"
+          Write-Host "Quests loaded from tarkov.dev: $($t.tasks.Count)"
+          foreach ($f in "gunsmith-worker.js", "gunsmith-core.js", "gunsmith-prices.js", "gunpoints.js", "gunview.js", "circle.js", "uses.js", "counts.js") { if ((Invoke-WebRequest -Uri "http://localhost:7399/$f" -UseBasicParsing).StatusCode -ne 200) { throw "$f is not in the exe" } }
+          $g = Invoke-RestMethod -Uri "http://localhost:7399/api/gunsmith"
+          Write-Host "Guns and parts for the Gunsmith tab: $($g.db.items.Count), quests that want a gun: $($g.steps.Count)"
+          $c = Invoke-RestMethod -Uri "http://localhost:7399/api/circle?now=0"
+          Write-Host "Cultist circle: $($c.sets.Count) sets, $($c.recipes.Count) recipes"
+          if ($c.recipes.Count -lt 60) { throw "the cultist circle's recipes are not in the exe" }
+          $u = Invoke-RestMethod -Uri "http://localhost:7399/api/uses?q=bolts"
+          $b = Invoke-RestMethod -Uri "http://localhost:7399/api/uses?id=$($u.items[0].id)"
+          Write-Host "Item uses: $($u.items[0].name), $($b.hideout.Count) hideout levels, $($b.crafts.Count) crafts"
+          Stop-Process -Id $p.Id
+      - name: Try the screenshot button and hotkey on this Windows machine
+        id: capture
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $data = "$env:RUNNER_TEMP\tf-cap"
+          New-Item -ItemType Directory -Force "$data\temp-captures" | Out-Null
+          Set-Content "$data\temp-captures\cap-1765700000000-1.png" "left over from last time"
+          $env:TF_DATA_DIR = $data
+          $env:PORT = "7398"
+          $game = Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File test\windows\fake-game-window.ps1" -PassThru
+          $p = Start-Process -FilePath "dist\TarkovFriend.exe" -ArgumentList "--no-open" -PassThru
+          Start-Sleep -Seconds 6
+          $left = @(Get-ChildItem "$data\temp-captures" -Filter "cap-*")
+          Write-Host "Pictures left from before start: $($left.Count)"
+          if ($left.Count -ne 0) { throw "old pictures were not deleted on start" }
+
+          $shot = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/capture" -Body "{}"
+          Write-Host "Button: took $($shot.id) from the $($shot.screen) screen, $($shot.size)"
+          Invoke-WebRequest -Uri "http://localhost:7398/api/captures/file?id=$($shot.id)" -OutFile "$env:RUNNER_TEMP\button-capture.png"
+          Add-Type -AssemblyName System.Drawing
+          $img = [System.Drawing.Image]::FromFile("$env:RUNNER_TEMP\button-capture.png")
+          Write-Host "Picture size: $($img.Width)x$($img.Height)"
+          $img.Dispose()
+          if ($shot.screen -ne 'game') { Write-Host "Note: didn't find the game-titled window, used the main monitor" }
+
+          $set = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/settings" -Body '{"captureHotkey":"Ctrl+Shift+F9"}'
+          Write-Host "Hotkey: $($set.hotkey.label) is $($set.hotkey.status) $($set.hotkey.error)"
+          if ($set.hotkey.status -ne 'on') { throw "hotkey did not turn on" }
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.SendKeys]::SendWait("^+{F9}")
+          Start-Sleep -Seconds 4
+          $list = Invoke-RestMethod -Uri "http://localhost:7398/api/captures"
+          Write-Host "Pictures after pressing the hotkey: $($list.items.Count)"
+          if ($list.items.Count -lt 2) { Write-Host "::warning::The simulated hotkey press did not take a picture" }
+
+          # Loot checker: the two hotkeys, the picture around the mouse, and the price popup window.
+          $set = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/settings" -Body '{"lootCheckHotkey":"Ctrl+Shift+F10","lootScanHotkey":"Ctrl+Shift+F11","lootPopup":true}'
+          Write-Host "Loot hotkeys: check $($set.hotkeys.lootCheck.label) $($set.hotkeys.lootCheck.status), scan $($set.hotkeys.lootScan.label) $($set.hotkeys.lootScan.status), screenshot $($set.hotkeys.capture.status)"
+          if ($set.hotkeys.lootCheck.status -ne 'on' -or $set.hotkeys.lootScan.status -ne 'on' -or $set.hotkeys.capture.status -ne 'on') { throw "loot hotkeys did not all turn on" }
+          [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(400, 300)
+          [System.Windows.Forms.SendKeys]::SendWait("^+{F10}")
+          Start-Sleep -Seconds 3
+          [System.Windows.Forms.SendKeys]::SendWait("^+{F11}")
+          Start-Sleep -Seconds 3
+          $list = Invoke-RestMethod -Uri "http://localhost:7398/api/captures"
+          $check = @($list.items | Where-Object { $_.purpose -eq 'loot-check' })
+          $scan = @($list.items | Where-Object { $_.purpose -eq 'loot-scan' })
+          Write-Host "Loot pictures: $($check.Count) check, $($scan.Count) scan"
+          if ($check.Count -ge 1) {
+            Invoke-WebRequest -Uri "http://localhost:7398/api/captures/file?id=$($check[0].id)" -OutFile "$env:RUNNER_TEMP\loot-check.png"
+            $img = [System.Drawing.Image]::FromFile("$env:RUNNER_TEMP\loot-check.png")
+            Write-Host "Check picture: $($img.Width)x$($img.Height) (the monitor the mouse is on)"
+            $img.Dispose()
+          } else { Write-Host "::warning::The simulated loot check key did not take a picture" }
+          # Made ready first: on a slow machine this took longer than the popup stays up.
+          Add-Type -Namespace TF -Name Win -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);'
+          $v = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/loot/value" -Body '{"items":[{"id":"59faff1d86f7746c51718c9c","count":1}],"popupAt":{"x":400,"y":300}}'
+          Write-Host "Loot value: $($v.results[0].name) $($v.results[0].perSlot) a slot, needs $($v.results[0].needs.Count), hideout known $($v.hideoutKnown), popup $($v.popup)"
+          if ($v.popup -ne 'shown') { throw "the popup did not show" }
+          Start-Sleep -Milliseconds 400
+          $bmp = New-Object System.Drawing.Bitmap(420, 150); $gfx = [System.Drawing.Graphics]::FromImage($bmp); $gfx.CopyFromScreen(400, 300, 0, 0, $bmp.Size)
+          $ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); Write-Host "POPUP_PNG $([Convert]::ToBase64String($ms.ToArray()))"
+          Start-Sleep -Milliseconds 500
+          $byName = [TF.Win]::FindWindow($null, "TarkovFriendPopup")
+          Write-Host "Popup as the helper saw it: $($v.popupWindow | ConvertTo-Json -Compress)"
+          $h = [System.IntPtr]::new([long]$v.popupWindow.handle)
+          Write-Host "Popup window $($v.popupWindow.handle): visible $([TF.Win]::IsWindowVisible($h)); found by its title: $($byName -ne [System.IntPtr]::Zero)"
+          if ($h -eq [System.IntPtr]::Zero -or -not [TF.Win]::IsWindowVisible($h)) { throw "popup window missing" }
+          if ($v.popupWindow.rouble -ne $true) { throw "the popup's rouble sign came out garbled" }
+          Start-Sleep -Seconds 5
+          Write-Host "Popup still visible after 5 s: $([TF.Win]::IsWindowVisible($h)) (should be False)"
+
+          # Hover check: resting the mouse over the game window takes a cursor picture by itself; not at the window's centre.
+          Add-Type -Namespace TF -Name Fg -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h); [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); public struct R { public int L, T, Rt, B; } [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, out R r);'
+          $gw = [TF.Fg]::FindWindow([NullString]::Value, "EscapeFromTarkov")
+          [void][TF.Fg]::SetForegroundWindow($gw)
+          Start-Sleep -Milliseconds 300
+          Write-Host "Game window in front: $([TF.Fg]::GetForegroundWindow() -eq $gw)"
+          $hv = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/settings" -Body '{"lootHover":true,"lootHoverMs":400}'
+          Write-Host "Hover check: $($hv.hover | ConvertTo-Json -Compress)"
+          if ($hv.hover.status -ne 'on') { throw "the hover check did not turn on" }
+          $before = @((Invoke-RestMethod -Uri "http://localhost:7398/api/captures").items | Where-Object { $_.source -eq 'hover' }).Count
+          [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(300, 250)
+          Start-Sleep -Milliseconds 1500
+          $mid = @((Invoke-RestMethod -Uri "http://localhost:7398/api/captures").items | Where-Object { $_.source -eq 'hover' }).Count
+          Write-Host "Hover pictures after resting the mouse: $($mid - $before)"
+          if ($mid - $before -ne 1) { throw "resting the mouse over the game took $($mid - $before) pictures, not 1" }
+          Start-Sleep -Milliseconds 1500
+          $wr = New-Object TF.Fg+R
+          [void][TF.Fg]::GetWindowRect($gw, [ref]$wr)
+          Write-Host "Game window: $($wr.L),$($wr.T) to $($wr.Rt),$($wr.B)"
+          [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(([int][math]::Floor(($wr.L + $wr.Rt) / 2)), ([int][math]::Floor(($wr.T + $wr.B) / 2)))
+          Start-Sleep -Milliseconds 1500
+          $end = @((Invoke-RestMethod -Uri "http://localhost:7398/api/captures").items | Where-Object { $_.source -eq 'hover' }).Count
+          Write-Host "Hover pictures with the mouse at the game window's centre: $($end - $mid) (should be 0)"
+          if ($end - $mid -ne 0) { Write-Host "::warning::a rest at the game window's centre took a picture" }
+          $off = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/settings" -Body '{"lootHover":false}'
+          Write-Host "Hover check after turning it off: $($off.hover.status)"
+
+          $c = Invoke-RestMethod -Method Post -Uri "http://localhost:7398/api/captures/clear" -Body "{}"
+          $after = @(Get-ChildItem "$data\temp-captures" -Filter "cap-*")
+          Write-Host "Deleted $($c.removed); left in the temp folder: $($after.Count)"
+          if ($after.Count -ne 0) { throw "pictures were not deleted" }
+          Stop-Process -Id $p.Id
+          Stop-Process -Id $game.Id -ErrorAction SilentlyContinue
+      - name: Read the raid's extract list off the screen on this Windows machine
+        timeout-minutes: 6
+        shell: pwsh
+        run: test\windows\extract-list.ps1 -Exe (Resolve-Path dist\TarkovFriend.exe).Path
+      - name: Read the level off the end-of-raid screens on this Windows machine
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          foreach ($p in 'end-first.png', 'end-experience.png') { test\windows\raid-level.ps1 -Exe (Resolve-Path dist\TarkovFriend.exe).Path -Picture $p }
+      - name: A screenshot brings the app's window up on this Windows machine, and the game stays active
+        timeout-minutes: 6
+        shell: pwsh
+        run: test\windows\bring-up.ps1 -Exe (Resolve-Path dist\TarkovFriend.exe).Path
+      - name: Rest the mouse on items at 0.4 s, with the game's name box coming up later, on this Windows machine
+        timeout-minutes: 12
+        shell: pwsh
+        run: test\windows\loot-rest.ps1 -Exe (Resolve-Path dist\TarkovFriend.exe).Path
+      - name: The price note goes as soon as the mouse moves, on this Windows machine
+        timeout-minutes: 6
+        shell: pwsh
+        run: test\windows\popup-moves.ps1 -Exe (Resolve-Path dist\TarkovFriend.exe).Path
+      - name: Set Ctrl+1 as the loot check key and press it on this Windows machine
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          npm install --no-save puppeteer-core@23
+          test\windows\loot-key.ps1 -Exe (Resolve-Path dist\TarkovFriend.exe).Path
+      - name: Try updating itself on this Windows machine
+        id: selfupdate
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $app = "$env:RUNNER_TEMP\upd-app"
+          New-Item -ItemType Directory -Force $app | Out-Null
+          Copy-Item dist\TarkovFriend.exe "$app\TarkovFriend.exe"
+          Copy-Item dist\TarkovFriend.exe "$env:RUNNER_TEMP\served.exe"
+          $srv = Start-Process -FilePath "node" -ArgumentList "test\windows\fake-release-server.js 7397 `"$env:RUNNER_TEMP\served.exe`"" -PassThru
+          $env:TF_DATA_DIR = "$env:RUNNER_TEMP\tf-upd"
+          $env:PORT = "7396"
+          $env:TF_UPDATE_API = "http://localhost:7397/latest"
+          $p = Start-Process -FilePath "$app\TarkovFriend.exe" -ArgumentList "--no-open" -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\upd-out.txt" -RedirectStandardError "$env:RUNNER_TEMP\upd-err.txt" 
+          Start-Sleep -Seconds 6
+          $u = Invoke-RestMethod -Method Post -Uri "http://localhost:7396/api/update/check" -Body "{}"
+          Write-Host "Check: current $($u.current), latest $($u.latest), available $($u.available), can install $($u.canInstall) $($u.error)"
+          if (-not $u.available) { throw "update not found" }
+          $before = (Get-Item "$app\TarkovFriend.exe").LastWriteTime
+          Invoke-RestMethod -Method Post -Uri "http://localhost:7396/api/update/install" -Body "{}" | Out-Null
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 2
+            if (-not (Get-Process -Id $p.Id -ErrorAction SilentlyContinue)) {
+              try { $v = Invoke-RestMethod -Uri "http://localhost:7396/api/version"; $ok = $true; break } catch {}
+            }
+          }
+          if (-not $ok) {
+            Write-Host "Old app output:"; Get-Content "$env:RUNNER_TEMP\upd-out.txt", "$env:RUNNER_TEMP\upd-err.txt" -ErrorAction SilentlyContinue
+            Write-Host "Files: $((Get-ChildItem $app).Name -join ', ')"
+            Get-Process TarkovFriend -ErrorAction SilentlyContinue | Format-Table Id, Path
+            throw "the app did not come back after updating"
+          }
+          Write-Host "Old process closed, new process answers as version $($v.version)"
+          Start-Sleep -Seconds 8
+          Write-Host "Files in the app folder: $((Get-ChildItem $app).Name -join ', ')"
+          if (Test-Path "$app\TarkovFriend.old.exe") { Write-Host "::warning::the old exe was not cleaned up" }
+          $hashServed = (Get-FileHash "$env:RUNNER_TEMP\served.exe").Hash
+          $hashNow = (Get-FileHash "$app\TarkovFriend.exe").Hash
+          Write-Host "Swapped file matches the release: $($hashServed -eq $hashNow)"
+          Get-Process TarkovFriend -ErrorAction SilentlyContinue | Stop-Process
+          Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
+      - name: Close the window, start again, start twice, update and close on this Windows machine
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          # The last version that kept running after its window closed, from this repo's own releases.
+          $old = "$env:RUNNER_TEMP\v0.44.0.exe"
+          Invoke-WebRequest -Uri "https://github.com/r1dik/tarkov-friend/releases/download/v0.44.0/TarkovFriend.exe" -OutFile $old
+          test\windows\close-and-reopen.ps1 -Exe (Resolve-Path dist\TarkovFriend.exe).Path -OldExe $old
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: capture-test-picture
+          path: ${{ runner.temp }}/button-capture.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TarkovFriend-exe
+          path: dist/TarkovFriend.exe
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = (Get-Content package.json | ConvertFrom-Json).version
+          $tag = "v$ver"
+          $sha = (Get-FileHash "dist/TarkovFriend.exe" -Algorithm SHA256).Hash.ToLower()
+          Set-Content -NoNewline -Path "dist/TarkovFriend.exe.sha256" -Value "$sha  TarkovFriend.exe`n"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag "dist/TarkovFriend.exe" "dist/TarkovFriend.exe.sha256" --clobber
+          } else {
+            # Two builds can end out of turn: the app offers the latest one, so an older version never takes that place.
+            $top = gh release view --json tagName --jq .tagName
+            $newest = if ($top -and [version]$top.TrimStart('v') -gt [version]$ver) { 'false' } else { 'true' }
+            gh release create $tag --latest=$newest "dist/TarkovFriend.exe" "dist/TarkovFriend.exe.sha256" --title "Tarkov Friend $ver" --notes "Download TarkovFriend.exe and run it. It opens in its own window, and ends when you close that window."
+          }

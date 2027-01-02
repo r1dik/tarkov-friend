@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tarkov Friend</title>
+  <script src="page.js"></script>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Tarkov Friend</div>
+    <nav class="tabs" role="tablist">
+      <button data-tab="map" class="active">Map</button>
+      <button data-tab="planner">Raid planner</button>
+      <button data-tab="quests">Quests</button>
+      <button data-tab="flea">Flea market</button>
+      <button data-tab="loot">Loot</button>
+      <button data-tab="hideout">Hideout</button>
+      <button data-tab="circle">Cultist circle</button>
+      <button data-tab="needed">Needed items</button>
+      <button data-tab="uses">Item uses</button>
+      <button data-tab="documents" hidden>Documents</button>
+      <button data-tab="allergies" hidden>Allergies</button>
+      <button data-tab="gunsmith">Gunsmith</button>
+      <button data-tab="ammo">Ammo</button>
+      <button data-tab="trades">Crafts &amp; barters</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+    <div class="status">
+      <label class="mode-pick" title="Each mode is its own character, with its own quests, level and prices">
+        <span class="sr-only">Game mode</span>
+        <select id="mode-select" class="badge">
+          <option value="regular">PvP</option>
+          <option value="pvp-season">PvP season</option>
+          <option value="pve">PvE</option>
+        </select>
+      </label>
+      <span id="raid-badge" class="badge muted"></span>
+      <button type="button" id="update-badge" class="badge update" hidden></button>
+      <span id="conn-dot" class="dot" title="Connection to the local app"></span>
+    </div>
+  </header>
+
+  <div id="shot-reminder" class="shot-reminder" role="status" hidden>
+    <b>Raid started.</b> <span>Press your screenshot key in the game to mark your spawn.</span>
+    <button type="button" id="shot-reminder-sound">Turn the sound off</button>
+    <button type="button" id="shot-reminder-close" aria-label="Close">&times;</button>
+  </div>
+
+  <main>
+    <section id="tab-map" class="tab active">
+      <aside class="sidebar" id="map-sidebar">
+        <label class="field">Map
+          <select id="map-select"></select>
+        </label>
+        <!-- The user's order (Dec 28): quests, then the boxes, then everything else. -->
+        <h3>Quests on this map <span id="map-quest-count"></span></h3>
+        <div id="map-quest-list" class="map-quest-list"></div>
+        <div class="field">Show
+          <label class="check"><input type="checkbox" id="layer-quests" checked> Quest objectives</label>
+          <label class="check sub"><input type="checkbox" id="layer-available"> Also quests I could take</label>
+          <label class="check"><input type="checkbox" id="layer-pmc" checked> PMC extracts</label>
+          <label class="check"><input type="checkbox" id="layer-scav"> Scav extracts</label>
+          <label class="check"><input type="checkbox" id="layer-transits" checked> Transits</label>
+          <label class="check"><input type="checkbox" id="layer-bosses" checked> Bosses</label>
+          <label class="check"><input type="checkbox" id="layer-cultists"> Cultists (night only)</label>
+          <label class="check" id="untar-row" hidden><input type="checkbox" id="layer-untar" checked> UN soldiers</label>
+          <label class="check"><input type="checkbox" id="layer-doors"> Locked doors</label>
+          <label class="check"><input type="checkbox" id="layer-switches"> Switches and levers</label>
+          <label class="check"><input type="checkbox" id="layer-safes"> Safes</label>
+          <label class="check"><input type="checkbox" id="layer-caches"> Hidden caches</label>
+          <label class="check"><input type="checkbox" id="layer-jackets"> Jackets</label>
+          <label class="check"><input type="checkbox" id="layer-cabinets"> Filing cabinets</label>
+          <label class="check"><input type="checkbox" id="layer-valuables"> Valuable loose loot</label>
+          <label class="sub-option" id="valuables-min-row">worth over <select id="valuables-min"><option value="25000">₽25k</option><option value="50000" selected>₽50k</option><option value="100000">₽100k</option><option value="250000">₽250k</option></select></label>
+          <label class="check"><input type="checkbox" id="layer-bpdocs"> Battle pass documents</label>
+          <label class="sub-option" id="bpdocs-type-row">show <select id="bpdocs-type"><option value="all">All document types</option></select></label>
+          <p class="hint" id="bpdocs-note" hidden></p>
+          <label class="check" id="puzzles-row"><input type="checkbox" id="layer-puzzles" checked> Labyrinth puzzles</label>
+          <label class="check"><input type="checkbox" id="layer-spawns"> PMC spawns</label>
+          <label class="check" id="names-row" title="Camps, outposts and other big places. Room and shop names stay."><input type="checkbox" id="layer-names" checked> Camps and big places</label>
+          <label class="check"><input type="checkbox" id="layer-me" checked> My position</label>
+          <label class="check"><input type="checkbox" id="layer-path" checked> My path this raid</label>
+        </div>
+        <label class="field" id="style-field" hidden>Style
+          <select id="map-style"><option value="svg" selected>Drawing</option><option value="plain">tarkov.dev map</option><option value="tile">Satellite</option></select>
+        </label>
+        <label class="check"><input type="checkbox" id="follow-raid"> Switch to my raid's map</label>
+        <div id="raid-panel" class="raid-panel"></div>
+        <p class="hint" id="position-hint">Press your screenshot key in raid to put your position on the map. The first one marks your spawn, and each one after that adds to your path.</p>
+      </aside>
+      <button type="button" id="map-options" class="map-options">Map options</button>
+      <div id="map-note" class="map-note" hidden></div>
+      <div id="map" class="map"><div id="raid-timer" class="raid-timer" role="timer" hidden></div></div>
+    </section>
+
+    <section id="tab-planner" class="tab">
+      <p class="muted">Which map moves the most of your <b id="plan-mode">PvP</b> character's open quests along, best first, and what to bring for them.</p>
+      <label class="check"><input type="checkbox" id="plan-could"> Also count quests I could pick up now</label>
+      <div class="plan">
+        <div class="plan-side"><div id="plan-maps" class="plan-maps"></div><div id="plan-notes"></div></div>
+        <div id="plan-detail" class="plan-detail" hidden></div>
+      </div>
+      <div id="plan-anywhere" class="plan-anywhere"></div>
+    </section>
+
+    <section id="tab-quests" class="tab">
+      <div class="toolbar">
+        <select id="quest-view" aria-label="View"><option value="list">List</option><option value="chain">Quest chain</option></select>
+        <input id="quest-search" type="search" placeholder="Search quests or items">
+        <select id="quest-trader"><option value="">All traders</option></select>
+        <select id="quest-map"><option value="">All maps</option></select>
+        <select id="quest-status">
+          <option value="open">Active + available</option>
+          <option value="active">Active</option>
+          <option value="available">Available to take</option>
+          <option value="maybe">Maybe available (unlock not known)</option>
+          <option value="done">Done</option>
+          <option value="all">All</option>
+        </select>
+        <label class="check"><input type="checkbox" id="quest-kappa"> Kappa only</label>
+        <span id="quest-count" class="muted"></span>
+        <button type="button" id="import-toggle">Bring in quests I have</button>
+      </div>
+      <div id="import-panel" class="import-panel" hidden>
+        <div class="import-col">
+          <h3>From your game logs</h3>
+          <p class="muted">Reads every log the game has kept on this PC and marks the quests you started, finished or failed. Quests from before the current season, or before you started this character fresh, are skipped.</p>
+          <button type="button" id="import-logs" class="primary">Read my game logs</button>
+          <div id="import-logs-result" class="import-result"></div>
+        </div>
+        <div class="import-col">
+          <h3>From pictures of your quest list</h3>
+          <p class="muted">In the game, open your Tasks list and take a screenshot. Take more as you scroll if the list is long. Then pick them below, or drop or paste a picture here. The pictures are read on this PC and nothing is uploaded.</p>
+          <div id="capture-row" class="capture-row">
+            <button type="button" id="capture-now" class="primary">Take a screenshot</button>
+            <select id="capture-delay" aria-label="When to take it">
+              <option value="0">now</option>
+              <option value="3">in 3 seconds</option>
+              <option value="5">in 5 seconds</option>
+            </select>
+            <div id="capture-hint" class="muted"></div>
+            <div id="capture-list" class="shot-list captures"></div>
+          </div>
+          <p class="muted small-head">Or pick one of your game screenshots:</p>
+          <div id="shot-list" class="shot-list"></div>
+          <label id="drop-zone" class="drop-zone">Drop or paste a picture here, or choose files <input type="file" id="shot-file" accept="image/*" multiple></label>
+          <div id="ocr-status" class="muted"></div>
+          <div id="ocr-results"></div>
+        </div>
+      </div>
+      <div id="quest-list" class="quest-list"></div>
+    </section>
+
+    <section id="tab-flea" class="tab">
+      <div class="toolbar">
+        <input id="flea-search" type="search" placeholder="Search an item, e.g. LEDX, Bitcoin, M995" autocomplete="off">
+        <span id="flea-meta" class="muted"></span>
+        <button type="button" id="stash-toggle">Value my stash from a picture</button>
+      </div>
+      <div id="stash-panel" class="import-panel stash-panel" hidden>
+        <p class="muted">Open your stash in the game and take a screenshot. The picture is read here on this PC: each item is matched by its picture and the short name on it, then priced at the better of the flea (after the fee) and the best trader for the character you're on. Take a new picture for each part of the stash you scroll to, without overlap.</p>
+        <div class="capture-row">
+          <button type="button" id="stash-capture" class="primary">Take a screenshot</button>
+          <select id="stash-delay" aria-label="When to take it">
+            <option value="0">now</option>
+            <option value="3">in 3 seconds</option>
+            <option value="5" selected>in 5 seconds</option>
+          </select>
+          <div id="stash-capture-hint" class="muted"></div>
+        </div>
+        <label id="stash-drop" class="drop-zone">Drop or paste a stash picture here, or choose one <input type="file" id="stash-file" accept="image/*" multiple></label>
+        <div id="stash-status" class="muted"></div>
+        <div id="stash-summary"></div>
+        <canvas id="stash-preview" hidden></canvas>
+        <table id="stash-table" class="flea-table stash-table"></table>
+        <div class="ocr-actions"><button type="button" id="stash-clear">Clear the list and delete its screenshots</button></div>
+        <datalist id="stash-names"></datalist>
+      </div>
+      <div id="flea-banner" class="banner" hidden></div>
+      <table class="flea-table flea-cards">
+        <thead><tr>
+          <th>Item</th><th>Flea (lowest)</th><th>Flea fee</th><th>You keep</th><th>Best trader</th><th>Sell to</th><th>₽ per slot</th><th>Buy cheapest</th>
+        </tr></thead>
+        <tbody id="flea-results"><tr><td colspan="8" class="muted">Type at least 2 letters.</td></tr></tbody>
+      </table>
+    </section>
+
+    <section id="tab-loot" class="tab">
+      <div class="loot-head">
+        <p class="muted">Is it worth looting? In a raid, point at an item and press the check key, or press the scan key with a backpack, rig or container open. The app takes a picture of the screen like the Snipping Tool, reads it here, and deletes it straight away. It never touches the game. Keep this tab on your second monitor or phone.</p>
+        <div class="loot-keys">
+          <label class="field">Check the item under the mouse
+            <input type="text" class="hotkey-input" data-setting="lootCheckHotkey" placeholder="press keys, e.g. Ctrl+F1" autocomplete="off" spellcheck="false">
+            <span id="loot-check-status" class="muted small"></span>
+          </label>
+          <label class="field">Scan everything on screen
+            <input type="text" class="hotkey-input" data-setting="lootScanHotkey" placeholder="press keys, e.g. Ctrl+F2" autocomplete="off" spellcheck="false">
+            <span id="loot-scan-status" class="muted small"></span>
+          </label>
+          <div class="check hover-row"><label><input type="checkbox" data-setting="lootHover"> Check by itself when the mouse rests on an item for</label>
+            <select data-setting="lootHoverMs" aria-label="How long the mouse rests"><option value="400">0.4 s</option><option value="700">0.7 s</option><option value="1000">1 s</option><option value="1500">1.5 s</option></select>
+            <span id="loot-hover-status" class="muted small"></span>
+            <span class="muted small">Only while the game window is in front. The price comes once the game has put up the item's name, so the quickest settings can take a little longer than they say. Each check takes a quick picture of the screen, the same as the check key, and nothing is shown when no item is under the mouse.</span></div>
+          <label class="check"><input type="checkbox" data-setting="lootPopup"> Also show the price next to the mouse, in a small window of its own that goes as soon as you move the mouse (works with the game in Borderless, not Fullscreen)</label>
+          <label class="check"><input type="checkbox" id="loot-follow"> Switch to this tab when a result comes in</label>
+        </div>
+        <p class="muted small">While a hotkey is on, those keys do nothing else, in the game too, so pick keys you don't use in Tarkov. Items you haven't examined yet show a question mark in the game, and can't be priced until you do.</p>
+        <div class="capture-row">
+          <button type="button" id="loot-scan-now">Scan the screen now</button>
+          <label id="loot-drop" class="drop-zone small-drop">or drop a screenshot here <input type="file" id="loot-file" accept="image/*"></label>
+        </div>
+        <div id="loot-status" class="muted"></div>
+      </div>
+      <div class="loot-panel">
+        <h3>Last checked</h3>
+        <div id="loot-last"></div>
+      </div>
+      <div class="loot-panel">
+        <h3>On screen, best value per slot first</h3>
+        <p class="muted small">Prices are for a full, undamaged item. Worn guns and armor and part-used meds sell for less.</p>
+        <div id="loot-scan"></div>
+      </div>
+    </section>
+
+    <section id="tab-hideout" class="tab">
+      <div class="hideout-head">
+        <p class="muted">Set the level you've built for each station. The <b id="hideout-mode">PvP</b> character has its own hideout. What the next level needs shows under each station, and the loot check and flea prices mark items you still need.</p>
+        <div class="capture-row">
+          <button type="button" id="hideout-capture">Take a screenshot</button>
+          <select id="hideout-delay" aria-label="When to take it"><option value="0">now</option><option value="3">in 3 seconds</option><option value="5" selected>in 5 seconds</option></select>
+          <label class="drop-zone small-drop" id="hideout-drop">or drop a Hideout or Character screen picture here <input type="file" id="hideout-file" accept="image/*" multiple></label>
+        </div>
+        <p class="muted small">Open the Hideout in the game, with the station list showing their levels, then take the picture. A picture of the Character screen reads your PMC level. You check what it read before anything is saved, and the picture is deleted after.</p>
+        <div id="hideout-ocr-status" class="muted"></div>
+        <div id="hideout-ocr"></div>
+      </div>
+      <div id="hideout-banner" class="banner" hidden></div>
+      <div class="hideout-cols">
+        <div id="hideout-stations" class="hideout-stations"></div>
+        <div class="hideout-keep">
+          <h3>Items to keep</h3>
+          <label class="check"><input type="checkbox" id="hideout-next-only"> Only for each station's next level</label>
+          <div id="hideout-keep-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-needed" class="tab">
+      <p class="muted">Every item your open quests and the hideout levels you haven't built still want, for the <b id="needed-mode">PvP</b> character. An item drops off when its quest is done or its station level is built. Set how many you've already put aside and the count goes down. It's the same number as on the Item uses tab.</p>
+      <div class="needed-filters">
+        <input type="search" id="needed-search" placeholder="Search items or quests" autocomplete="off">
+        <label class="check"><input type="checkbox" id="needed-active"> Only quests I've started</label>
+        <label class="check"><input type="checkbox" id="needed-fir"> Only found-in-raid</label>
+        <label class="check"><input type="checkbox" id="needed-hide-done" checked> Hide items I have enough of</label>
+        <select id="needed-kind" aria-label="Wanted by"><option value="">Quests and hideout</option><option value="quest">Quests only</option><option value="hideout">Hideout only</option></select>
+      </div>
+      <div id="needed-meta" class="muted small"></div>
+      <div id="needed-list" class="needed-list"></div>
+    </section>
+
+    <section id="tab-uses" class="tab">
+      <p class="muted">Search an item to see everything it's for on your <b id="uses-mode">PvP</b> character: quests, hideout levels, crafts, barters, circle recipes, doors, extracts and guns. Ones you've done or can't do yet are in the list too, and say so. Set how many you have, and Needed items counts it too.</p>
+      <input type="search" id="uses-search" placeholder="Search an item, e.g. Salewa, bolts, Factory key" aria-label="Search an item" autocomplete="off">
+      <div class="uses">
+        <div id="uses-found" class="uses-found" hidden></div>
+        <div id="uses-item" class="uses-item"></div>
+      </div>
+    </section>
+
+    <section id="tab-documents" class="tab">
+      <p class="muted">Tap a battle pass document each time you pick one up in a raid. Ones from tasks or the Expansion Hub aren't found in raids, so leave those out.</p>
+      <div class="doc-day">
+        <div class="doc-line"><span id="doc-count" class="doc-count"></span><span id="doc-left"></span></div>
+        <div class="doc-track"><i id="doc-bar"></i></div>
+        <div class="doc-line"><span id="doc-clock" class="muted"></span><button type="button" id="doc-new-day" hidden>Start the day over</button></div>
+      </div>
+      <h3 id="doc-season"></h3>
+      <div id="doc-pass" class="doc-day" hidden>
+        <div class="doc-line"><span id="doc-total" class="doc-count"></span><span id="doc-togo"></span></div>
+        <div class="doc-track"><i id="doc-pass-bar"></i></div>
+        <p id="doc-pass-note" class="muted small"></p>
+      </div>
+      <div id="doc-types" class="doc-types"></div>
+      <div class="doc-limit"><label><span id="doc-limit-label">Daily limit</span> <input type="number" id="doc-limit" min="1" max="999"></label><p id="doc-limit-note" class="muted small"></p>
+        <p class="muted small">PvP season, PvP and PvE share this count. Players say it starts over 24 hours after the day's first document, which isn't confirmed. If the game gives you documents again sooner, press Start the day over.</p></div>
+    </section>
+
+    <section id="tab-allergies" class="tab">
+      <p class="muted">For a <b>PvP season</b> character with the Allergic trait, which makes you allergic to 4 random food or medical items. The game doesn't tell you which ones, so mark each item here once you've tried it in a raid.</p>
+      <div class="al-head"><h3 id="allergy-count"></h3><span id="allergy-meta" class="muted"></span></div>
+      <div id="allergy-slots" class="al-slots"></div>
+      <p id="allergy-note" class="al-note"></p>
+      <details class="al-how"><summary>How to tell you're allergic</summary>
+        <p>Players' guides say an allergen gives you three of these for 20 to 30 seconds: pain, shaking hands, tunnel vision, or your health, water or energy going down.</p>
+        <p>They also say nothing happens when you use one in the hideout, so an item isn't safe until you've tried it in a raid, and that a practice raid is enough to test one.</p>
+      </details>
+      <div class="needed-filters">
+        <input type="search" id="allergy-search" placeholder="Search these items" autocomplete="off">
+        <select id="allergy-show" aria-label="Show"><option value="">All items</option><option value="none">Not tried yet</option><option value="allergic">Allergic</option><option value="safe">Safe</option></select>
+      </div>
+      <div id="allergy-list"></div>
+    </section>
+
+    <section id="tab-gunsmith" class="tab">
+      <p class="muted">Pick a Gunsmith quest to get a build that passes for your <b id="gs-mode">PvP</b> character, or pick any gun and put it together yourself. Click a part to see what else fits there.</p>
+      <div class="needed-filters">
+        <label class="field inline">Build for <select id="gs-quest"></select></label>
+        <label class="field inline" id="gs-gun-row" hidden>Gun <select id="gs-gun"></select></label>
+        <label class="field inline">Start from <select id="gs-kit"></select></label>
+      </div>
+      <div class="needed-filters">
+        <label class="check"><input type="checkbox" id="gs-now" checked> Only what I can get now</label>
+        <label class="check"><input type="checkbox" id="gs-flea" checked> Use the flea market</label>
+        <label class="check"><input type="checkbox" id="gs-barter" checked> Count barters and hideout crafts</label>
+        <span id="gs-flea-note" class="muted small"></span>
+      </div>
+      <div id="gs-traders" class="trades-traders"></div>
+      <div class="gs">
+        <div id="gs-build" class="gs-build"><p class="muted">Loading guns and attachments...</p></div>
+        <div id="gs-side" class="gs-side"></div>
+      </div>
+    </section>
+
+    <section id="tab-ammo" class="tab">
+      <p class="muted">Every round of one caliber for your <b id="ammo-mode">PvP</b> character, with the cheapest place you can buy it now (trader levels are set on the Crafts &amp; barters tab; grey prices need a higher level or a quest). Click a heading to sort. The armor class boxes are a rough guide: green when penetration is at least 10 × the class, amber when it's close.</p>
+      <div class="needed-filters">
+        <label class="field inline">Caliber <select id="ammo-caliber"></select></label>
+        <label class="check"><input type="checkbox" id="ammo-buyable"> Only rounds I can buy</label>
+      </div>
+      <div id="ammo-meta" class="muted small"></div>
+      <div id="ammo-table" class="ammo-wrap"></div>
+    </section>
+
+    <section id="tab-circle" class="tab">
+      <p class="muted">The cheapest things to put in the hideout's cultist circle for your <b id="cc-mode">PvP</b> character, and every guaranteed recipe. The circle adds up what up to five things are worth by the game's own base value, not by what they cost.</p>
+      <div class="needed-filters">
+        <label class="field inline">Aim for <select id="cc-target"><option value="400">400,000: chance at quest and hideout items</option><option value="350">350,001: better loot, 14 hours</option></select></label>
+        <label class="check"><input type="checkbox" id="cc-flea"> Use the flea market</label>
+        <label class="check"><input type="checkbox" id="cc-now" checked> Only what I can get now</label>
+        <label class="check"><input type="checkbox" id="cc-barter"> Count barters</label>
+        <label class="check" title="No more of a thing than its trader sells you before the next restock"><input type="checkbox" id="cc-restock" checked> Within one restock</label>
+        <label class="check" title="A Sacred Amulet in the circle's own slot adds 15% to the value"><input type="checkbox" id="cc-amulet"> Sacred Amulet in (+15%)</label>
+        <span id="cc-flea-note" class="muted small"></span>
+      </div>
+      <div id="cc-traders" class="trades-traders"></div>
+      <div class="cc-cols">
+        <div class="cc-left">
+          <h3>Cheapest to sacrifice</h3>
+          <p id="cc-goal" class="muted small"></p>
+          <div id="cc-sets" class="trades-list"><p class="muted">Working out what's cheapest...</p></div>
+          <details class="cc-how muted small"><summary>What the marks mean, and the other timers</summary>
+            <p><b>Adds up</b>: the listed values alone get there. <b>Players did this</b>: players put exactly that in and got the timer, before update 1.4. <b>Done on 1.4</b>: the same, since that update. <b>? Likely</b>: it should get there, but nobody has shown it for that set. The circle counts a gun for more than its listed value: in players' tests its parts count two or three times over, the deeper on the gun the more. That fits every gun they've measured, but the game doesn't say so. Most tests are from before update 1.4. Since then one set has been tried, the ADAR 2-15 with a PK-06, and it came out as the count says. A set with a "?" clears the mark by at least 3% that way.</p>
+            <p>Put guns in just as the trader sells them: every part on, unloaded, not worn. Guns on the flea aren't counted, since those come with any parts. A flea price here is the day's average when that's more than the lowest offer.</p>
+            <p>Timers by worth, from players' tests: up to 10,000 2 h, 25,000 3 h, 50,000 4 h, 100,000 5 h, 200,000 8 h, 350,000 12 h. Guides differ by a tier there; they agree on 350,001 and 400,000.</p>
+          </details>
+        </div>
+        <div class="cc-right">
+          <h3>Guaranteed recipes</h3>
+          <p class="muted small">Put exactly these in, nothing else, and the result is set, whatever they're worth. A gain is what the reward sells for, less what you'd get for selling what goes in.</p>
+          <div class="needed-filters">
+            <input type="search" id="cc-search" placeholder="Search what goes in or comes out" autocomplete="off">
+            <label class="field inline">Order <select id="cc-sort"><option value="gain">Biggest gain first</option><option value="worth">Dearest reward first</option><option value="kind">By kind</option></select></label>
+            <label class="check"><input type="checkbox" id="cc-buyable"> Only ones I can buy with the boxes above</label>
+          </div>
+          <details id="cc-repeat" class="cc-fold">
+            <summary><b>Repeatable</b> <span id="cc-repeat-count" class="muted small"></span></summary>
+            <div id="cc-repeat-list" class="cc-list"></div>
+          </details>
+          <div class="cc-fold">
+            <div class="cc-once-head"><b>One time only</b> <span id="cc-once-count" class="muted small"></span> <button id="cc-once-fold" type="button" aria-controls="cc-once" aria-expanded="true">Hide list</button></div>
+            <div id="cc-once">
+              <p class="muted small">Tick one once you've done it. Ticks are kept for each character, and a new season starts without any. Guides differ on what "once" means: two say once per account, one of them until the next wipe and shared between your season and regular PvP characters; a third says once per wipe or prestige.</p>
+              <div id="cc-recipes"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="cc-tip" class="cc-tip" role="tooltip" hidden></div>
+    </section>
+    <section id="tab-trades" class="tab">
+      <p class="muted">Hideout crafts and trader barters for your <b id="trades-mode">PvP</b> character, by what they earn at today's prices. Inputs are priced where you can buy them cheapest now (one you can't buy yet shows who sells it), results where they sell best after the flea fee. Tools aren't used up, so they don't count toward the cost. Craft times are without any crafting skill. Station levels come from the Hideout tab; set your trader levels here.</p>
+      <div id="trades-traders" class="trades-traders"></div>
+      <div class="needed-filters">
+        <input type="search" id="trades-search" placeholder="Search items, stations or traders" autocomplete="off">
+        <select id="trades-kind" aria-label="Kind"><option value="">Crafts and barters</option><option value="craft">Crafts only</option><option value="barter">Barters only</option></select>
+        <select id="trades-sort" aria-label="Sort"><option value="profit">Most profit each</option><option value="hour">Most profit per hour</option><option value="saves">Barters: most saved next to buying</option></select>
+        <label class="check"><input type="checkbox" id="trades-now" checked> Only what I can do now</label>
+        <label class="check"><input type="checkbox" id="trades-solid" checked> Hide results with few flea offers</label>
+      </div>
+      <div id="trades-meta" class="muted small"></div>
+      <div id="trades-list" class="trades-list"></div>
+    </section>
+
+    <section id="tab-settings" class="tab">
+      <form id="settings-form" class="settings">
+        <fieldset>
+          <legend>Game</legend>
+          <p class="muted">Each mode is its own character: PvP, PvP season and PvE keep their own quests, level and hideout. Switch with the menu at the top right.</p>
+          <label class="check"><input type="checkbox" name="followGameMode"> Switch automatically to the mode the game reports in its log</label>
+          <p class="subhead">Your <b id="profile-mode">PvP</b> character</p>
+          <label class="field">PMC level <input type="number" data-profile="playerLevel" min="1" max="79"></label>
+          <p class="muted small" id="raid-level-note" hidden></p>
+          <label class="check"><input type="checkbox" name="raidLevel"> Read my PMC level off the game's end-of-raid screen and keep it up to date here</label>
+          <p class="muted small">From when a raid starts until 15 minutes after it, while the game is in front, the app looks for the words RAID ENDED at the top of the game's picture. When they're there, it takes a picture of the top quarter of the screen, reads your level on this PC and deletes the picture. A number that doesn't fit waits until your next raid says the same. Works with the game in English, set to Borderless. <span id="raid-level-status"></span></p>
+          <p class="muted small">Intelligence Center level: <b id="intel-from-hideout">0</b>, set on the Hideout tab.</p>
+          <label class="field">Hideout Management skill <input type="number" data-profile="hideoutManagement" min="0" max="51"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Tracking (reads files only)</legend>
+          <p class="muted">The app reads the game's log files and the names of your screenshots. It never touches the game itself.</p>
+          <label class="field">Logs folder (leave empty to find it automatically)
+            <input type="text" name="logsPath" placeholder="e.g. C:\Battlestate Games\EFT\Logs">
+          </label>
+          <div id="logs-status" class="muted"></div>
+          <div id="logs-quests" class="muted"></div>
+          <div class="capture-row"><button type="button" id="logs-report">Copy a log report</button> <span class="muted">If quests don't fill in: copy this and paste it to whoever is helping. Account numbers and names are left out.</span></div>
+          <textarea id="logs-report-text" class="log-report" readonly hidden></textarea>
+          <div class="capture-row"><button type="button" id="logs-clean">Delete old game logs...</button> <span class="muted">Shows which log folders would go first. Nothing is deleted until you confirm.</span></div>
+          <div id="logs-clean-box" class="log-clean" hidden></div>
+          <label class="field">Screenshots folder (leave empty for the default)
+            <input type="text" name="screenshotsPath" placeholder="Documents\Escape From Tarkov\Screenshots">
+          </label>
+          <div id="shots-status" class="muted"></div>
+          <label class="check"><input type="checkbox" name="deleteGameShots"> Delete the game's screenshots I take while this app is open, when I close the app. Only those: screenshots already in the folder and anything else there stay.</label>
+          <label class="check"><input type="checkbox" name="shotBringsMap"> When I take a screenshot in a raid, bring this app up with the map on me</label>
+          <p class="muted small">How close it zooms: the Screenshot zoom slider on the map, under + and −.</p>
+          <p class="muted small">The game keeps your mouse and keyboard. A window that lies over the game stays behind it, so keep the app on another monitor. <span id="bring-up-status"></span></p>
+          <label class="check"><input type="checkbox" name="shotReminder"> Remind me on this page when a raid starts, so my first screenshot marks my spawn</label>
+          <label class="check sub"><input type="checkbox" name="shotReminderSound"> With a short sound (it can play once you've clicked anywhere in the app)</label>
+        </fieldset>
+        <fieldset>
+          <legend>Your raid's extracts</legend>
+          <label class="check"><input type="checkbox" name="extractList"> Light up my raid's extracts on the map when I bring up the list in the game (O twice)</label>
+          <p class="muted">While a raid is on and the game is in front, the app looks at the top right corner of the game's picture a few times a second for the green bar over the list. When it's there, it takes a picture of the list, reads the names on this PC and deletes the picture. It doesn't read your keys and never touches the game. Works with the game in English, set to Borderless.</p>
+          <div id="extracts-status" class="muted"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Screenshots for reading your quest list</legend>
+          <p class="muted">The app takes a picture of the whole monitor, the same way the Snipping Tool does. It never touches the game. The picture stays in the app's own temp folder until you save or clear the quest list, then it's deleted.</p>
+          <label class="field">Hotkey (press the keys here; leave empty for off)
+            <input type="text" name="captureHotkey" id="capture-hotkey" placeholder="e.g. Ctrl+Shift+F9" autocomplete="off" spellcheck="false">
+          </label>
+          <div id="hotkey-status" class="muted"></div>
+          <label class="field">Which monitor
+            <select name="captureScreen">
+              <option value="game">The one the game is on</option>
+              <option value="primary">My main monitor</option>
+              <option value="1">Monitor 1</option>
+              <option value="2">Monitor 2</option>
+              <option value="3">Monitor 3</option>
+            </select>
+          </label>
+          <p class="muted">While the hotkey is on, that key does nothing else, in the game too. If the game is set to Fullscreen, the picture may come out black; Borderless works.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Updates</legend>
+          <p id="update-status" class="muted"></p>
+          <label class="check"><input type="checkbox" name="autoUpdate"> Install updates by themselves (never during a raid; the app restarts)</label>
+          <button type="button" id="update-check">Check for updates</button>
+          <button type="button" id="update-install" class="primary" hidden>Update now</button>
+        </fieldset>
+        <fieldset>
+          <legend>App</legend>
+          <label class="check"><input type="checkbox" name="lanAccess"> Let my phone open this app on my home network (restart the app after changing)</label>
+          <button type="button" id="refresh-data">Refresh data from tarkov.dev</button>
+        </fieldset>
+        <fieldset>
+          <legend>Start a character fresh</legend>
+          <p class="muted">For a new season, or after you reset your account in the game. Clears the selected character's quests, hideout levels, trader levels, set-aside items and PMC level, and skips its game logs from before now. Your other characters stay as they are.</p>
+          <button type="button" id="reset-progress" class="danger">Start my character fresh</button>
+        </fieldset>
+        <button type="submit" class="primary">Save settings</button>
+        <span id="settings-saved" class="muted"></span>
+      </form>
+      <p class="credits muted">Data and maps: <a href="https://tarkov.dev" target="_blank" rel="noopener">tarkov.dev</a> (community, open source). Map drawings by their listed authors.</p>
+    </section>
+  </main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="vendor/tesseract/tesseract.min.js"></script>
+  <script src="traced-floors.js"></script>
+  <script src="drawn-maps.js"></script>
+  <script src="marker-floors.js"></script>
+  <script src="season2.js"></script>
+  <script src="marks.js"></script>
+  <script src="extractneeds.js"></script>
+  <script src="raidplayers.js"></script>
+  <script src="raidinfo.js"></script>
+  <script src="callouts.js"></script>
+  <script src="places.js"></script>
+  <script src="legend.js"></script>
+  <script src="shotzoom.js"></script>
+  <script src="textfind.js"></script>
+  <script src="app.js"></script>
+  <script src="raidpath.js"></script>
+  <script src="extractlist.js"></script>
+  <script src="raidlevel.js"></script>
+  <script src="planner.js"></script>
+  <script src="gunsmith-core.js"></script>
+  <script src="gunsmith-prices.js"></script>
+  <script src="gunpoints.js"></script>
+  <script src="gunview-core.js"></script>
+  <script src="gunsmith.js"></script>
+  <script src="gunview.js"></script>
+  <script src="questchain.js"></script>
+  <script src="import.js"></script>
+  <script src="stash.js"></script>
+  <script src="loot.js"></script>
+  <script src="digits.js"></script>
+  <script src="hideout.js"></script>
+  <script src="counts.js"></script>
+  <script src="needed.js"></script>
+  <script src="documents.js"></script>
+  <script src="allergies.js"></script>
+  <script src="ammo.js"></script>
+  <script src="trades.js"></script>
+  <script src="circle.js"></script>
+  <script src="uses.js"></script>
+</body>
+</html>

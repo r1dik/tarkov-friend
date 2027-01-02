@@ -1,0 +1,94 @@
+'use strict';
+// The Documents tab in Chrome with tarkov.dev's real items: tapping, a second window, limits per mode, starting over.
+// Usage: node test/browser-documents.js http://localhost:7399 /path/to/chrome
+const puppeteer = require('puppeteer-core');
+const [,, base, chrome] = process.argv;
+const bad = [];
+const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) bad.push(what); };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  const browser = await puppeteer.launch({ executablePath: chrome, args: ['--no-sandbox'], defaultViewport: { width: 1600, height: 1000 } });
+  const shot = async (page, name) => { if (process.env.PICKER_SHOTS) console.log(`${name}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 75 })); };
+  const open = async () => {
+    const page = await browser.newPage();
+    page.on('pageerror', e => bad.push(`page error: ${e.message}`));
+    page.on('dialog', d => d.accept());
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof app !== 'undefined' && app.tasks.length, { timeout: 90000 });
+    await page.click('.tabs button[data-tab="documents"]');
+    await page.waitForSelector('.doc-type', { timeout: 60000 });
+    return page;
+  };
+  const look = page => page.evaluate(() => ({ count: $('#doc-count').textContent, left: $('#doc-left').textContent, clock: $('#doc-clock').textContent, season: $('#doc-season').textContent, note: $('#doc-limit-note').textContent, total: $('#doc-total').textContent, togo: $('#doc-togo').textContent,
+    types: Object.fromEntries([...document.querySelectorAll('.doc-type')].map(d => [d.querySelector('.doc-name').textContent, `${d.querySelector('.doc-n').textContent} ${d.querySelector('.doc-foot span').textContent}`])), pics: [...document.querySelectorAll('.doc-type img')].filter(i => i.complete && i.naturalWidth).length }));
+  const tap = (page, name, step = 1) => page.evaluate((name, step) => [...document.querySelectorAll('.doc-type')].find(d => d.querySelector('.doc-name').textContent === name).querySelector(`[data-step="${step}"]`).click(), name, step);
+  await fetch(`${base}/api/mode`, { method: 'POST', body: JSON.stringify({ mode: 'pvp-season' }) });
+  await fetch(`${base}/api/documents`, { method: 'POST', body: JSON.stringify({ newDay: true }) });
+  const page = await open();
+  await wait(1500);
+  let s = await look(page);
+  console.log('DOCS', JSON.stringify(s));
+  check(Object.keys(s.types).length === 8 && s.pics === 8 && s.season === 'Season 2', "season 2's eight types, each with its picture");
+  check(s.count === '0 of about 25 today' && /first tap/.test(s.clock) && /not confirmed/.test(s.note), 'starts at 0 of about 25, and says the number is not confirmed');
+  const had = Number(/^\d+/.exec(s.togo)[0]);
+  check(s.total === '499 documents for the whole battle pass' && s.togo === `${had} found so far, ${499 - had} to go`, `the season's total: ${s.total}, ${s.togo}`);
+  for (const n of ['Financial documents', 'Financial documents', 'User documentation', 'Financial documents', 'Medical documents', 'Project documentation', 'User documentation']) await tap(page, n);
+  s = await look(page);
+  check(s.count === '7 of about 25 today' && s.types['Financial documents'].startsWith('3') && s.left === '18 left on PvP season', `quick taps count at once: ${s.count}, ${s.left}`);
+  await tap(page, 'Medical documents', -1);
+  await wait(1200);
+  s = await look(page);
+  check(s.count === '6 of about 25 today' && s.types['Medical documents'].startsWith('0') && /24 h 0|23 h 59/.test(s.clock), `the app's own count agrees: ${s.count}, ${s.clock}`);
+  check(s.togo === `${had + 6} found so far, ${493 - had} to go`, `taps come off the season's total: ${s.togo}`);
+  await shot(page, 'DOC_DESK');
+  const second = await open();
+  check((await look(second)).count === '6 of about 25 today', 'a second window shows the same');
+  await second.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await wait(500);
+  await tap(second, 'Blueprints and technical documentation');
+  await wait(900);
+  await shot(second, 'DOC_PHONE');
+  await page.bringToFront();
+  await wait(900);
+  check((await look(page)).count === '7 of about 25 today', 'a tap on the phone shows on the other screen');
+  // Documents stays on every character, Allergies is the season character's own.
+  const tabs = p => p.evaluate(() => ({ open: document.querySelector('.tab.active').id, button: document.querySelector('.tabs button.active')?.dataset.tab, shown: [...document.querySelectorAll('.tabs button')].filter(b => b.offsetWidth).map(b => b.dataset.tab) }));
+  await page.evaluate(() => switchMode('pve'));
+  await page.waitForFunction(() => /PvE/.test($('#doc-left').textContent), { timeout: 20000 });
+  let t = await tabs(page);
+  s = await look(page);
+  check(t.open === 'tab-documents' && !t.shown.includes('allergies') && s.count === '7 of about 10 today' && s.left === '3 left on PvE', `PvE keeps Documents open, with the same count under its own limit: ${s.count}`);
+  await shot(page, 'TABS_PVE');
+  await page.evaluate(() => switchMode('pvp-season'));
+  await page.click('.tabs button[data-tab="allergies"]');
+  await page.evaluate(() => switchMode('regular'));
+  await wait(600);
+  t = await tabs(page);
+  check(t.open === 'tab-map' && t.button === 'map' && t.shown.includes('documents') && !t.shown.includes('allergies'), `PvP with Allergies open lands on the map: ${JSON.stringify(t)}`);
+  // The season ending, as the app's server would say it.
+  await page.click('.tabs button[data-tab="documents"]');
+  await page.evaluate(() => { app.state.seasonOver = true; renderHeader(); });
+  t = await tabs(page);
+  check(t.open === 'tab-map' && !t.shown.includes('documents'), 'when the season ends the tab goes and the map comes up');
+  await page.evaluate(() => { app.state.seasonOver = false; renderHeader(); });
+  const boot = await (await fetch(`${base}/api/bootstrap`)).json();
+  check(boot.state.seasonOver === false, `the season is on now, by the app's own check (${JSON.stringify(boot.state.season)})`);
+  await page.evaluate(() => switchMode('pvp-season'));
+  await wait(600);
+  const all = await page.$$eval('.tabs button', b => b.length);
+  check((await tabs(page)).shown.length === all, `the season character has every tab (${all})`);
+  await page.click('.tabs button[data-tab="documents"]');
+  await page.waitForFunction(() => /^7 of/.test($('#doc-count').textContent) && /PvP season/.test($('#doc-left').textContent), { timeout: 10000 }).then(() => check(true, 'the counts are still there'), () => check(false, 'the counts are still there'));
+  await page.evaluate(() => { $('#doc-limit').value = 7; $('#doc-limit').dispatchEvent(new Event('change')); });
+  await wait(900);
+  s = await look(page);
+  check(s.count === '7 of 7 today' && /day's limit on PvP season/.test(s.left) && /Set by you/.test(s.note), `a limit set by hand: ${s.count}`);
+  await page.click('#doc-new-day');
+  await wait(900);
+  s = await look(page);
+  check(s.count === '0 of 7 today' && s.types['Financial documents'] === '0 3 in all', 'starting the day over keeps the total');
+  await fetch(`${base}/api/documents`, { method: 'POST', body: JSON.stringify({ limit: null, mode: 'pvp-season' }) });
+  await browser.close();
+  if (bad.length) { console.log(`FAILED ${bad.join('; ')}`); process.exit(1); }
+  console.log('DOCUMENTS OK');
+})().catch(e => { console.log('FAILED', e.stack); process.exit(1); });

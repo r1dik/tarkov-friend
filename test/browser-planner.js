@@ -1,0 +1,75 @@
+'use strict';
+// The raid planner in Chrome with tarkov.dev's real quests: ranking, what to bring, opening the map, following
+// quests as they're finished, and the page at desktop and phone width.
+// Usage: node test/browser-planner.js http://localhost:7399 /path/to/chrome
+const puppeteer = require('puppeteer-core');
+const [,, base, chrome] = process.argv;
+const bad = [];
+const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) bad.push(what); };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const MINE = ['Shaking Up the Teller', 'Golden Swag', 'Chumming', 'Farming', 'Is This a Reference?', 'Revision - Reserve', 'Spa Tour - Part 2', 'Airmail', 'Dandies', 'Health Care Privacy - Part 5', 'Grenadier', 'The Survivalist Path - Thrifty', 'Saving the Mole', 'Following the Bread Crumbs'];
+(async () => {
+  const browser = await puppeteer.launch({ executablePath: chrome, args: ['--no-sandbox'], defaultViewport: { width: 1600, height: 1000 } });
+  const page = await browser.newPage();
+  page.on('pageerror', e => bad.push(`page error: ${e.message}`));
+  const shot = async name => { if (process.env.PICKER_SHOTS) console.log(`${name}_JPG ` + await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 75 })); };
+  const post = (p, b) => fetch(base + p, { method: 'POST', body: JSON.stringify(b) }).then(r => r.json());
+  await post('/api/mode', { mode: 'pvp-season' });
+  await post('/api/progress/reset', { confirm: true, mode: 'pvp-season' });
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof app !== 'undefined' && app.tasks.length && app.maps.length, { timeout: 90000 });
+  await page.click('.tabs button[data-tab="planner"]');
+  check(/No open quests yet/.test(await page.$eval('#plan-maps', e => e.innerText)), 'says so when there are no open quests');
+  const { tasks } = await (await fetch(`${base}/api/tasks?mode=pvp-season`)).json();
+  const mine = MINE.map(n => tasks.find(t => t.name === n)).filter(Boolean);
+  console.log(`Quests used: ${mine.length} of ${MINE.length}`);
+  await post('/api/progress/bulk', { mode: 'pvp-season', changes: mine.map(t => ({ taskId: t.id, status: 'active' })) });
+  await page.waitForSelector('.plan-map', { timeout: 10000 });
+  await wait(1500);
+  const look = () => page.evaluate(() => ({ maps: planUi.plan.maps.map(m => `${m.name} ${m.quests.length}`), rows: document.querySelectorAll('.plan-map').length, detail: $('#plan-detail').innerText, notes: $('#plan-notes').innerText, any: $('#plan-anywhere').innerText,
+    broken: [...document.querySelectorAll('#tab-planner img')].filter(i => i.complete && !i.naturalWidth).map(i => i.src) }));
+  let s = await look();
+  console.log('PLAN', JSON.stringify(s));
+  const n = s.maps.map(m => Number(m.split(' ').pop()));
+  check(s.rows >= 6 && n.every((x, i) => !i || x <= n[i - 1]), `ranked by quests: ${s.maps.join(', ')}`);
+  check(!s.maps.some(m => /Night Factory|21\+|Tutorial|Dark/.test(m)), 'one line for each map that is really played');
+  check(!s.broken.length, `every item has its picture ${s.broken.join(' ')}`);
+  check(!/undefined|NaN|\[object|[0-9a-f]{24}/.test(s.detail + s.any + s.notes), 'no raw data in the text');
+  check(/Grenadier/.test(s.any), 'a kill quest with no map is listed under any map');
+  check(!tasks.some(t => t.byHand) || /Season 2's new quests count once you mark them Active/.test(s.notes), "says season 2's new quests have to be marked by hand until tarkov.dev has them");
+  const open = name => page.evaluate(name => { [...document.querySelectorAll('.plan-map')].find(b => b.querySelector('b').textContent === name).click(); return $('#plan-detail').innerText; }, name);
+  const customs = await open('Customs');
+  console.log('CUSTOMS', customs.replace(/\s+/g, ' '));
+  check(/Dorm room 203 key/.test(customs) && /Dorm room 214 key/.test(customs) && /3 × Golden neck chain/.test(customs) && /WI-FI Camera/.test(customs), 'Customs lists its keys, chains and cameras');
+  check(/4 × MS2000 Marker/.test(await open('Reserve')) && /RB-ST key/.test(await open('Reserve')), 'Reserve lists four markers and the key');
+  check(/access keycard/i.test(await open('The Lab')), 'The Lab asks for its access keycard');
+  check(/flare/i.test(await open('Woods')), 'Woods lists the flare');
+  await open('Customs');
+  await wait(800);
+  await shot('PLAN_CUSTOMS');
+  const before = s.maps.find(m => m.startsWith('Customs'));
+  await post('/api/progress', { mode: 'pvp-season', taskId: mine.find(t => t.name === 'Chumming').id, status: 'done' });
+  await wait(800);
+  s = await look();
+  check(Number(s.maps.find(m => m.startsWith('Customs')).split(' ').pop()) === Number(before.split(' ').pop()) - 1, 'a finished quest drops off by itself');
+  await page.evaluate(() => $('#plan-could').click());
+  await wait(500);
+  const more = await look();
+  check(more.maps.reduce((a, m) => a + Number(m.split(' ').pop()), 0) > s.maps.reduce((a, m) => a + Number(m.split(' ').pop()), 0), `with quests to pick up: ${more.maps.join(', ')}`);
+  await page.evaluate(() => $('#plan-could').click());
+  await open('Customs');
+  await page.click('[data-show-map]');
+  check(await page.evaluate(() => $('#tab-map').classList.contains('active') && app.viewMap === 'customs'), 'the button opens that map');
+  await page.setViewport({ width: 390, height: 844 });
+  await page.click('.tabs button[data-tab="planner"]');
+  await wait(800);
+  await shot('PLAN_PHONE');
+  await open('Reserve');
+  await wait(1200);
+  check(await page.evaluate(() => { const r = $('#plan-detail').getBoundingClientRect(); return r.top < innerHeight / 2 && r.left < 30 && r.right <= innerWidth; }), 'on a phone, tapping a map scrolls to what it needs');
+  await shot('PLAN_PHONE_MAP');
+  await post('/api/progress/reset', { confirm: true, mode: 'pvp-season' });
+  await browser.close();
+  if (bad.length) { console.log(`FAILED ${bad.join('; ')}`); process.exit(1); }
+  console.log('PLANNER OK');
+})().catch(e => { console.log('FAILED', e.stack); process.exit(1); });
