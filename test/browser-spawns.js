@@ -1,0 +1,148 @@
+'use strict';
+// A click on a PMC spawn's X shows every spot it stands for, another click folds them back (the user, Jan 1).
+//   node test/browser-spawns.js CHROME       its own app with test data, no connection needed
+//   node test/browser-spawns.js URL CHROME   a running app with live data: every X on every map, clicked with the mouse
+// PICKER_SHOTS=1 prints pictures too.
+const puppeteer = require('puppeteer-core');
+const args = process.argv.slice(2).filter(Boolean), chrome = args[args.length - 1], url = args.length > 1 ? args[0] : null;
+const bad = [], wait = ms => new Promise(r => setTimeout(r, ms));
+const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) bad.push(what); };
+const shot = async (page, name) => { if (process.env.PICKER_SHOTS) { const r = await page.$eval('#map', e => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }); console.log(`SPAWNSHOT ${name} ${await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: r })}`); } };
+async function open(browser, base, width = 1600, height = 1000) {
+  const page = await browser.newPage();
+  page.on('pageerror', e => bad.push(`page error: ${e.message}`));
+  await page.setViewport({ width, height });
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof app !== 'undefined' && app.maps.length && app.tasks.length && mapView.map, { timeout: 90000 });
+  return page;
+}
+// One area as it stands on the map: the real spots it shows, its marks, and where to click the n-th of them.
+const look = (page, i, n = 0) => page.evaluate((i, n) => {
+  const a = mapView.spawnAreas[i], marks = a.marks ? a.marks.map(h => h.m) : a.layers, real = apiMapFor(app.viewMap).pmcSpawns.map(s => s.position);
+  const at = m => { const r = m.getElement().querySelector('.spawn').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+  const hidden = m => getComputedStyle(m.getElement()).display === 'none';
+  const shown = a.marks ? a.marks.flatMap(h => h.spots) : [];
+  return { spots: a.spots.length, open: !!a.marks, marks: marks.length, shown: new Set(shown).size, off: marks.filter(m => !real.some(p => Math.abs(p.x - m.getLatLng().lng) < 0.01 && Math.abs(p.z - m.getLatLng().lat) < 0.01)).length,
+    lines: a.layers.filter(l => l instanceof L.Polyline && l.getElement()?.style.display !== 'none').length, hidden: marks.filter(hidden).length, title: marks[n].options.title,
+    tags: marks.map(m => { const t = m.getElement().querySelector('.spawn-fl'); return t && getComputedStyle(t).display !== 'none' ? t.textContent : ''; }), nums: marks.map(m => m.getElement().querySelector('.spawn-n')?.textContent || ''),
+    at: at(marks[n]), free: marks[n].getElement().contains(document.elementFromPoint(...at(marks[n]))), popup: document.querySelector('#map .leaflet-popup-content')?.textContent || '' };
+}, i, n);
+
+async function own(browser) {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { createApp } = require('../server');
+  const { Settings } = require('../lib/settings');
+  const { Progress } = require('../lib/progress');
+  const { TarkovDev } = require('../lib/tarkovdev');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-spawns-')), quiet = { warn() {} };
+  const td = new TarkovDev({ cacheDir: path.join(dir, 'cache'), fetchImpl: require('./fixtures/graphql').makeFetch(), log: quiet });
+  const server = createApp({ settings: new Settings(dir), progress: new Progress(dir), td, log: quiet });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const page = await open(browser, `http://127.0.0.1:${server.address().port}`);
+  await page.select('#map-select', 'customs');
+  await wait(900);
+  // Five spots outside, two of them half a metre apart; a room's two floors in the dorms; one spot by itself.
+  await page.evaluate(() => {
+    const m = apiMapFor('customs'), s = (zone, x, y, z) => ({ zone, position: { x, y, z } });
+    m.pmcSpawns = [s('Field', 300, 1, -150), s('Field', 306, 1, -150), s('Field', 294, 1, -148), s('Field', 300, 1, -142), s('Field', 300.5, 1, -142), s('Dorms', 182.1, 1, 153.7), s('Dorms', 186, 3.9, 153.7), s('Alone', -100, 1, -100)];
+    m.extracts = []; m.transits = []; m.loot = []; m.locks = []; m.switches = []; m.bosses = [];
+    for (const el of document.querySelectorAll('[id^="layer-"]')) if (el.type === 'checkbox') { el.checked = el.id === 'layer-spawns'; el.dispatchEvent(new Event('change', { bubbles: true })); }
+    mapView.map.setView([-148, 300], 4, { animate: false });
+  });
+  await wait(300);
+  const click = async (i, n = 0, opts) => { const r = await look(page, i, n); await page.mouse.click(...r.at, opts); await wait(150); return look(page, i); };
+  const count = () => page.$$eval('#map .spawn', e => e.length);
+  let r = await look(page, 0);
+  check(await count() === 3 && !r.open && /5 spots/.test(r.title), `three areas, one X each (${r.title})`);
+  r = await click(0);
+  check(r.open && r.shown === 5 && !r.off && !r.popup && r.lines === r.marks - 1, `a click shows all five, each on its real spot (${JSON.stringify(r)})`);
+  check(r.nums.filter(Boolean).join() === '2' && r.marks === 4, 'two spots half a metre apart share an X with a 2');
+  check(await count() === 6, 'the other areas stay folded');
+  await shot(page, 'own-open');
+  await page.evaluate(() => mapView.map.setView([-142, 300], 7, { animate: false })); await wait(300);
+  r = await look(page, 0);
+  check(r.marks === 5 && !r.nums.some(Boolean), `closer in they come apart (${r.marks} marks)`);
+  await page.evaluate(() => mapView.map.setView([-148, 300], 4, { animate: false })); await wait(300);
+  await page.evaluate(() => drawOverlays());
+  check((await look(page, 0)).shown === 5, 'still open after the map is drawn again');
+  r = await click(0, 2);
+  check(!r.open && r.marks === 1 && !r.lines && await count() === 3, 'a click on any of them folds them back into one X');
+  r = await click(0, 0, { count: 2, clickCount: 2 });
+  check(r.open, "a double click opens them and doesn't fold them again");
+  await page.evaluate(() => mapView.map.setView([-148, 300], 4, { animate: false })); await wait(300);
+  await click(0);
+  // Two floors of one building: the other floor's spot can still be read and says where it is.
+  await page.evaluate(() => mapView.map.setView([153.7, 184], 4, { animate: false })); await wait(300);
+  const floors = await page.evaluate(() => mapView.spawnAreas[1].spots.map(p => { const { b, f } = floorAt(metaFor('customs'), p); return [b?.key, f]; }));
+  r = await click(1);
+  check(floors[0][0] && floors[0][1] !== floors[1][1] && r.shown === 2 && r.tags.filter(Boolean).length === 1, `one of two floors is named (${JSON.stringify(floors)} ${r.tags})`);
+  const was = r.tags.filter(Boolean)[0];
+  await page.evaluate(k => { const s = mapView.spawnAreas[1].marks.map(h => h.f), cur = mapView.floorSel.get(k); setBuildingFloor(k, s.find(f => f !== cur)); }, floors[0][0]);
+  await shot(page, 'own-floors');
+  const after = await page.evaluate(k => { const a = mapView.spawnAreas[1]; return a.marks.every(h => h.m.getElement().classList.contains('off') === (h.f !== mapView.floorSel.get(k))); }, floors[0][0]);
+  check(after, `the floor buttons change which one is named (first ${was})`);
+  await page.evaluate(() => mapView.map.setView([-100, -100], 4, { animate: false })); await wait(300);
+  r = await click(2);
+  check(!r.open && /One spawn spot/.test(r.popup), `an X with one spot says so (${r.popup})`);
+  await page.close();
+  await new Promise(r => { server.close(r); server.closeAllConnections?.(); });
+}
+
+// Every X on every map: a real click opens exactly the real spots, another folds them.
+async function live(browser) {
+  const page = await open(browser, url, 1900, 1080);
+  const maps = await page.evaluate(() => [...document.querySelector('#map-select').options].map(o => o.value).filter(v => apiMapFor(v)?.pmcSpawns?.length));
+  for (const name of maps) {
+    await page.select('#map-select', name);
+    await page.waitForFunction(() => mapView.svgEls || mapView.drawnOnly || !metaFor(app.viewMap).svgPath, { timeout: 20000 }).catch(() => {});
+    await wait(400);
+    const all = await page.evaluate(() => {
+      for (const el of document.querySelectorAll('[id^="layer-"]')) if (el.type === 'checkbox' && el.checked !== (el.id === 'layer-spawns')) { el.checked = !el.checked; el.dispatchEvent(new Event('change', { bubbles: true })); }
+      const meta = metaFor(app.viewMap), where = p => { const { b, f } = floorAt(meta, p); return b ? `${b.key}/${f}` : ''; };
+      return { listed: apiMapFor(app.viewMap).pmcSpawns.length, areas: mapView.spawnAreas.map(a => ({ n: a.spots.length, p: a.p, floors: new Set(a.spots.map(where)).size, near: Math.min(...a.spots.flatMap((p, i) => a.spots.slice(i + 1).map(q => Math.hypot(p.x - q.x, p.z - q.z)))), wide: Math.max(0, ...a.spots.flatMap((p, i) => a.spots.slice(i + 1).map(q => Math.hypot(p.x - q.x, p.z - q.z)))) })) };
+    });
+    const out = { areas: all.areas.length, spots: all.areas.reduce((s, a) => s + a.n, 0), listed: all.listed, single: all.areas.filter(a => a.n === 1).length, most: Math.max(...all.areas.map(a => a.n)), nearest: Math.min(...all.areas.map(a => a.near)), widest: Math.round(Math.max(...all.areas.map(a => a.wide))), severalFloors: all.areas.filter(a => a.floors > 1).length, shared: 0, tags: 0, wrong: [] };
+    for (const [i, a] of all.areas.entries()) {
+      // About the zoom he had on Reserve: some 330 metres across the map.
+      await page.evaluate(p => { const { b, f } = floorAt(metaFor(app.viewMap), p); if (b && mapView.floorSel.get(b.key) !== f) setBuildingFloor(b.key, f); mapView.map.fitBounds(L.latLngBounds([[p.z - 90, p.x - 165], [p.z + 90, p.x + 165]]), { animate: false }); }, a.p);
+      const was = await look(page, i);
+      if (!was.free) { out.wrong.push(`area ${i}: its X can't be clicked`); continue; }
+      await page.mouse.click(...was.at);
+      const r = await look(page, i);
+      if (a.n === 1) { if (!/One spawn spot/.test(r.popup)) out.wrong.push(`area ${i}: no popup`); await page.evaluate(() => mapView.map.closePopup()); continue; }
+      if (!r.open || r.shown !== a.n || r.off || r.hidden || r.lines !== r.marks - 1) out.wrong.push(`area ${i}: ${JSON.stringify(r)}`);
+      out.shared += r.nums.filter(Boolean).length; out.tags += r.tags.filter(Boolean).length;
+    }
+    // All open at once: every spot tarkov.dev lists is on the map, once.
+    const total = await page.evaluate(() => mapView.spawnAreas.reduce((s, a) => s + (a.marks ? a.marks.reduce((t, h) => t + h.spots.length, 0) : 1), 0));
+    if (total !== all.listed) out.wrong.push(`${total} spots for ${all.listed} listed`);
+    await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds), { animate: false }));
+    await wait(200);
+    if (name === 'reserve') await shot(page, 'reserve-all-open');
+    await page.evaluate(() => { openSpawns.clear(); drawOverlays(); });
+    check(!out.wrong.length, `${name}: ${JSON.stringify(out)}`);
+  }
+  if (!process.env.PICKER_SHOTS) return;
+  // Reserve as in his picture, with the boxes as they start: the four X in view folded, then open.
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (/^tf-layer-/.test(k)) localStorage.removeItem(k); localStorage.setItem('tf-layer-spawns', '1'); });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof app !== 'undefined' && app.maps.length && app.tasks.length && mapView.map, { timeout: 90000 });
+  await page.evaluate(() => { const e = $('#layer-spawns'); if (!e.checked) { e.checked = true; e.dispatchEvent(new Event('change', { bubbles: true })); } });
+  await page.select('#map-select', 'reserve');
+  await page.waitForFunction(() => mapView.svgEls, { timeout: 20000 }).catch(() => {});
+  const mid = await page.evaluate(() => { const b = mapView.buildings.find(x => /white knight/i.test(x.name || '')), at = b ? { x: (b.box.x0 + b.box.x1) / 2, z: (b.box.z0 + b.box.z1) / 2 } : mapView.spawnAreas[0].p; mapView.map.fitBounds(L.latLngBounds([[at.z - 90, at.x - 165], [at.z + 90, at.x + 165]]), { animate: false }); return [b?.name, at]; });
+  console.log(`Reserve picture around ${JSON.stringify(mid)}`);
+  await wait(1500); await shot(page, 'reserve-folded');
+  await page.evaluate(() => { for (const a of mapView.spawnAreas) if (a.spots.length > 1) openSpawns.add(a.key); drawOverlays(); });
+  await wait(800); await shot(page, 'reserve-open');
+  await page.close();
+}
+
+(async () => {
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] });
+  await (url ? live : own)(browser);
+  await browser.close();
+  if (bad.length) { console.error(`${bad.length} wrong:\n${bad.join('\n')}`); process.exit(1); }
+  console.log('spawn spots: all fine');
+  process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });

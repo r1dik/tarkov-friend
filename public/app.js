@@ -1381,6 +1381,7 @@ function sizeMyArrow() {
 }
 function applyFloorDim() {
   dimMarks();
+  dimSpawns();
   sizeMyArrow();
   queueExtractNames();
 }
@@ -1533,7 +1534,7 @@ async function showMap(normalizedName, force = false) {
   map.setMaxBounds(L.latLngBounds([c.lat + (sw.lat - c.lat) * 1.5, c.lng + (sw.lng - c.lng) * 1.5], [c.lat + (ne.lat - c.lat) * 1.5, c.lng + (ne.lng - c.lng) * 1.5]));
   mapView.callouts = []; mapView.names = null;
   watchExtractNames(map); // before the other names, which move out of the extract names' way
-  map.on('zoomend viewreset', () => { sizeMyArrow(); clipFloorTiles(); placeFloorPickers(); sizeRoomLabels(); queuePlaceNames(); requestAnimationFrame(declutterKeyLabels); });
+  map.on('zoomend viewreset', () => { zoomSpawns(); sizeMyArrow(); clipFloorTiles(); placeFloorPickers(); sizeRoomLabels(); queuePlaceNames(); requestAnimationFrame(declutterKeyLabels); });
   map.on('moveend', () => { queuePlaceNames(); requestAnimationFrame(declutterKeyLabels); });
 
   renderMapNote();
@@ -1914,17 +1915,7 @@ function drawMapExtras(map, apiMap, tasks) {
     }
     g.addTo(map); mapView.layers[layer] = g;
   }
-  if ($('#layer-spawns').checked && apiMap.pmcSpawns?.length) {
-    const g = L.layerGroup();
-    // tarkov.dev lists every spot in a spawn area: one X per area is enough, on the real
-    // spot nearest the area's middle. Its popup says how many spots the area has.
-    for (const a of areasOf(apiMap.pmcSpawns.map(sp => ({ p: sp.position, zone: sp.zone })), 40, 25)) {
-      const n = a.items.length, far = i => Math.hypot(i.p.x - a.p.x, i.p.z - a.p.z);
-      const p = a.items.reduce((b, i) => (far(i) < far(b) ? i : b)).p;
-      place(g, p, L.divIcon({ className: '', html: MARK.spawn(), iconSize: [0, 0] }), `<h4>PMC spawn</h4><p class="muted">${n > 1 ? `${n} spawn spots around here.` : 'One spawn spot.'}</p>`, { title: n > 1 ? `PMC spawn area, ${n} spots` : 'PMC spawn', zIndexOffset: -50 });
-    }
-    g.addTo(map); mapView.layers.spawns = g;
-  }
+  if ($('#layer-spawns').checked && apiMap.pmcSpawns?.length) drawSpawns(map, apiMap.pmcSpawns);
   if ($('#layer-valuables').checked) drawValuables(map);
   if ($('#layer-bpdocs').checked) drawBpDocs(map);
   $('#puzzles-row').hidden = app.viewMap !== 'the-labyrinth';

@@ -20,8 +20,9 @@ const MARK = {
   valuable: tier => `<div class="val ${tier}">₽</div>`,
   doc: (label, cls = '') => `<div class="bpdoc${cls}">${esc(label)}</div>`,
   puzzle: (kind, chamber, upstairs) => `<div class="puz puz-${kind}${upstairs ? ' up' : ''}" style="--c:${CHAMBER_COLOR[chamber] || '#ddd'}">${(PUZZLE_SIGN[kind] || (() => '?'))(chamber)}</div>`,
-  // A red X (the user, Dec 27).
-  spawn: () => '<svg class="spawn" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3 13 13M13 3 3 13"/><path d="M3 3 13 13M13 3 3 13"/></svg>',
+  // A red X (the user, Dec 27). one: a single spot of an area he opened (spawns.js), with how many lie on top of each
+  // other there and the floor, which shows while that floor doesn't.
+  spawn: ({ one = false, n = 1, floor = '' } = {}) => `<svg class="spawn${one ? ' one' : ''}" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3 13 13M13 3 3 13"/><path d="M3 3 13 13M13 3 3 13"/></svg>${n > 1 ? `<span class="spawn-n">${n}</span>` : ''}${floor ? `<span class="spawn-fl">${floor}</span>` : ''}`,
   place: (name, main) => `<span class="big-place${main ? ' main' : ''}" data-place>${esc(name)}</span>`,
   me: deg => `<svg width="28" height="28" viewBox="0 0 28 28" style="transform:rotate(${deg}deg)"><path d="M14 2 L24 24 L14 18 L4 24 Z" fill="#5be36b" stroke="#0b0c0d" stroke-width="2"/></svg>`,
   stop: first => `<div class="path-stop${first != null ? ' first' : ''}"><i></i>${first ? `<span>${esc(first)}</span>` : ''}<b></b></div>`,

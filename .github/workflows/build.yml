@@ -42,6 +42,8 @@ jobs:
       - run: node test/browser-raidinfo.js "$(which google-chrome || which chromium)"
       # A screenshot in a raid opens the map on him.
       - run: node test/browser-shotmap.js "$(which google-chrome || which chromium)"
+      # A click on a spawn X shows every spot it stands for.
+      - run: node test/browser-spawns.js "$(which google-chrome || which chromium)"
 
   live-data:
     # Checks the app's queries against the real tarkov.dev. A tarkov.dev outage shouldn't block a release.
@@ -87,7 +89,7 @@ jobs:
             tabs)
               # Run every check even when one fails, then fail at the end.
               bad=0
-              for t in players raidinfo newquests shotmap timer legend places gunsmith gunview questtop season2 needs tabs path extracts level ocr stash loot lootrest hideout allergies planner documents ammo trades circle chain uses; do node test/browser-$t.js $url "$chrome" || { echo "::error::browser-$t failed"; bad=1; }; done
+              for t in spawns players raidinfo newquests shotmap timer legend places gunsmith gunview questtop season2 needs tabs path extracts level ocr stash loot lootrest hideout allergies planner documents ammo trades circle chain uses; do node test/browser-$t.js $url "$chrome" || { echo "::error::browser-$t failed"; bad=1; }; done
               exit $bad ;;
           esac
 
