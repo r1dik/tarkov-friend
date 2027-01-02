@@ -113,7 +113,7 @@ function gsControls() {
   $('#gs-gun-row').hidden = forQuest; $('#gs-quest-row').hidden = !forQuest;
   for (const [id, on] of [['quest', forQuest], ['gun', !forQuest]]) { $(`#gs-kind-${id}`).classList.toggle('on', on); $(`#gs-kind-${id}`).setAttribute('aria-pressed', on); }
   $('#gs-kind-quest').disabled = !d.steps.length;
-  $('#gs-intro').innerHTML = `${forQuest ? 'The cheapest build that passes the quest' : 'Put together any gun'} for your <b>${esc(MODE_LABEL[d.mode] || d.mode)}</b> character. Click a part to swap it.`;
+  $('#gs-intro').innerHTML = `${forQuest ? 'The cheapest build that passes the quest' : 'Put together any gun'} for your <b>${esc(MODE_LABEL[d.mode] || d.mode)}</b> character.${forQuest ? '' : ' Click a part to swap it.'}`;
   if (gsUi.choice.gun) $('#gs-gun').value = gsUi.choice.gun;
   $('#gs-traders').innerHTML = d.traders.filter(t => t.max > 1).map(t => {
     const lv = d.traderLevels[t.id] || 1;

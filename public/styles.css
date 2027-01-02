@@ -735,6 +735,8 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 @media (max-width: 700px) {
   .gs-row, .gs-empties, .gs-picker { margin-left: calc(var(--d) * 8px); }
   .gs-part, .gs-opt { flex-wrap: wrap; }
+  .gs-part { position: relative; padding-right: 30px; }
+  .gs-part::after { position: absolute; right: 10px; top: 10px; }
   .gs-row { flex-wrap: wrap; }
   .gs-effect { display: none; }
   .gs-from { flex-basis: 100%; text-align: left; padding-left: 48px; }
