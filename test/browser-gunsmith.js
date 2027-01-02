@@ -26,7 +26,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await page.click('.tabs button[data-tab="gunsmith"]');
   const settled = () => page.waitForFunction(() => gsUi.db && !gsUi.busy && (gsUi.build || document.querySelector('.gs-verdict')), { timeout: 60000 });
   await settled();
-  const look = () => page.evaluate(() => ({ quest: $('#gs-quest').selectedOptions[0].textContent, verdict: $('.gs-verdict')?.innerText || '', side: $('#gs-side').innerText, rows: document.querySelectorAll('.gs-part').length, build: $('#gs-build').innerText,
+  const look = () => page.evaluate(() => ({ quest: $('#gs-quest').selectedOptions[0].textContent, verdict: $('.gs-verdict')?.innerText || '', total: $('.gs-total')?.innerText || '', answerFirst: $('#gs-answer').getBoundingClientRect().bottom <= $('.gs').getBoundingClientRect().top + 1,
+    cost: gsUi.build && (() => { const b = Gunsmith.bill(gsUi.build, gsPricedKit(), gsPrice); return [...b.buy.map(gsPrice), gsPricedKit()?.cost ?? 0].filter(v => v < GunPrices.MISSING).reduce((x, y) => x + y, 0); })(), side: $('#gs-side').innerText, rows: document.querySelectorAll('.gs-part').length, build: $('#gs-build').innerText,
     ok: gsUi.build && Gunsmith.check(gsUi.db, gsUi.build, gsReq()).ok }));
   const raw = s => /undefined|NaN|\[object|Infinity|[0-9a-f]{24}|null/.exec(s)?.[0];
   let s = await look();
@@ -36,17 +37,19 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await shot('GS_QUEST');
   // Every quest there is.
   const ids = await page.$$eval('#gs-quest option', o => o.map(x => x.value).filter(Boolean));
-  let pass = 0, now = 0; const text = [];
+  let pass = 0, now = 0; const text = [], money = v => `₽${Math.round(v).toLocaleString('en-US')}`;
   for (const id of ids) {
     await page.select('#gs-quest', id); await settled();
     const x = await look();
     if (x.ok) pass++; else text.push(`${x.quest}: ${x.verdict}`);
-    if (/This build passes/.test(x.verdict)) now++;
-    const r = raw(x.side + x.build + x.quest); if (r) text.push(`${x.quest} shows ${r}`);
+    if (/You can build this now/.test(x.verdict)) now++; else if (!/can't (build this|get every part of this build) yet/.test(x.verdict)) text.push(`${x.quest} says ${x.verdict}`);
+    if (!x.total.startsWith(`${money(x.cost)} `)) text.push(`${x.quest} adds up to ${money(x.cost)}, not ${x.total}`);
+    if (!x.answerFirst) text.push(`${x.quest}: the answer isn't on top`);
+    const r = raw(x.side + x.build + x.quest + x.verdict); if (r) text.push(`${x.quest} shows ${r}`);
   }
   check(pass === ids.length && !text.length, `${pass} of ${ids.length} quests show a passing build, ${now} from what level 3 traders sell${text.length ? `: ${text.slice(0, 5).join('; ')}` : ''}`);
   // Other parts for a slot.
-  const pick = async name => { const id = await page.evaluate(n => gsUi.data.steps.find(s => s.name === n).id, name); await page.select('#gs-quest', id); await settled(); };
+  const pick = async name => { await page.click('#gs-kind-quest'); const id = await page.evaluate(n => gsUi.data.steps.find(s => s.name === n).id, name); await page.select('#gs-quest', id); await settled(); };
   await pick('Gunsmith - MP-133');
   const others = async sel => { await page.click(sel); await page.waitForFunction(() => gsUi.othersDone, { timeout: 60000 }); await wait(200);
     return page.evaluate(() => ({ swap: [...gsUi.others].filter(([, r]) => r.how === 'swap').length, rebuild: [...gsUi.others].filter(([, r]) => r.how === 'rebuild').length, no: [...gsUi.others].filter(([, r]) => r.how === 'no').length,
@@ -72,7 +75,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await page.evaluate(() => loadGunsmith()); await wait(1500); await settled();
   check(await page.evaluate(n => Gunsmith.walk(gsUi.build).some(p => p.n === n), took), 'his pick is still on after the prices are looked up again');
   await page.click('#gs-reset'); await settled();
-  check(!(await page.$('.gs-unpin')), 'and goes with "Undo my picks"');
+  check(!(await page.$('.gs-unpin')), 'and goes with "Undo my swaps"');
   // The switches.
   const total = () => page.evaluate(() => Gunsmith.bill(gsUi.build, gsPricedKit(), gsPrice));
   await pick('Gunsmith Master - Part 1');
@@ -87,7 +90,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   s = await look();
   const his = await page.evaluate(() => ({ names: Gunsmith.walk(gsUi.build).map(p => gsItem(p.n).name), missing: Gunsmith.bill(gsUi.build, gsPricedKit(), gsPrice).missing }));
   check(s.ok && his.missing <= 1 && his.names.some(n => /stock/i.test(n)) && !his.names.some(n => /foregrip/i.test(n)), `AKS-74U at low trader levels: ${his.missing} out of reach; ${his.names.slice(1).join(', ')}`);
-  check(/with the stock folded/.test(s.side) && /Fold the stock/.test(s.side), 'and it says to fold the stock');
+  check(/3 cells folded/.test(s.side) && /Fold the stock/.test(s.side), 'and it says to fold the stock');
   await page.evaluate(() => { const d = $('.gs-close'); if (d) d.open = true; });
   console.log('HIS', JSON.stringify(s.side.slice(0, 1400)), '| CLOSE', JSON.stringify(await page.evaluate(() => $('.gs-close')?.innerText)));
   const slotPath = re => page.evaluate(src => [...document.querySelectorAll('.gs-part, .gs-empty')].find(b => new RegExp(src, 'i').test(b.innerText.split('\n')[0]))?.dataset.path, re);
@@ -98,12 +101,16 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await page.click('#gs-close');
   o = await others(`[data-path="${await slotPath('magazine')}"]`);
   const no = await page.evaluate(() => { const d = $('.gs-no'); if (d) d.open = true; return [...document.querySelectorAll('.gs-no .gs-opt')].map(x => ({ off: x.disabled, why: x.querySelector('.gs-why')?.innerText || '' })); });
-  check(no.length && no.every(x => x.off && /needs at least 60 rounds|the quest wants|doesn't go|no build|no magazine|To pass/.test(x.why)) && !raw(no.map(x => x.why).join()), `${no.length} magazines he can buy say why they fail: ${no[0]?.why}`);
+  check(no.length && no.every(x => x.off && /needs 60 rounds or more|The quest needs|Doesn't fit|couldn't find|no magazine|would need/.test(x.why)) && !raw(no.map(x => x.why).join()), `${no.length} magazines he can buy say why they fail: ${no[0]?.why}`);
   await shot('GS_HIS_MAG');
   await page.click('#gs-close');
   await levels({ rest: 3 }); await wait(1500); await settled();
   // Any gun by hand.
-  await page.select('#gs-quest', ''); await settled();
+  await page.click('#gs-kind-gun'); await settled();
+  check(await page.evaluate(() => $('#gs-quest-row').hidden && !$('#gs-gun-row').hidden && $('#gs-kind-gun').classList.contains('on') && !!gsUi.choice.gun), 'Build any gun shows the guns in place of the quests');
+  await page.click('#gs-kind-quest'); await settled();
+  check(await page.evaluate(() => !$('#gs-quest-row').hidden && $('#gs-gun-row').hidden && gsStep()?.name === 'Gunsmith - AKS-74U'), 'and back to the quest he had open');
+  await page.click('#gs-kind-gun'); await settled();
   await page.evaluate(() => { gsUi.saved.view = 'list'; gsSave(); gsRender(); }); // as a list here; the picture has a check of its own (browser-gunview.js)
   await page.evaluate(() => { const i = gsUi.db.items.find(x => x.gun && x.short === 'M4A1'); $('#gs-gun').value = i.id; $('#gs-gun').dispatchEvent(new Event('change')); });
   await settled();
@@ -116,7 +123,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   check(after.recoil !== before.recoil, `a new stock changes the numbers: recoil ${before.recoil} to ${after.recoil}`);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof gsUi !== 'undefined' && gsUi.db, { timeout: 60000 });
-  await page.evaluate(() => { $('#gs-quest').value = ''; $('#gs-quest').dispatchEvent(new Event('change')); const i = gsUi.db.items.find(x => x.gun && x.short === 'M4A1'); $('#gs-gun').value = i.id; $('#gs-gun').dispatchEvent(new Event('change')); });
+  await page.evaluate(() => { $('#gs-kind-gun').click(); const i = gsUi.db.items.find(x => x.gun && x.short === 'M4A1'); $('#gs-gun').value = i.id; $('#gs-gun').dispatchEvent(new Event('change')); });
   check(await page.evaluate(() => Gunsmith.stats(gsUi.db, gsUi.build).recoil) === after.recoil, 'the gun is as he left it after the page is loaded again');
   // Every gun starts as something whole.
   const guns = await page.evaluate(() => gsUi.db.items.filter(i => i.gun).map(i => { const n = gsUi.db.items.indexOf(i), k = GunPrices.kits(gsUi.db, gsUi.data.offers, gsSwitches(), n)[0]; const f = Gunsmith.fromParts(gsUi.db, n, k?.parts || []); return { n: i.short, gaps: Gunsmith.gaps(gsUi.db, f.build).length, left: f.left.length, clash: Gunsmith.clashes(gsUi.db, f.build).length }; }));

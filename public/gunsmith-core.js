@@ -68,7 +68,7 @@ const Gunsmith = (() => {
 
   // How a quest's numbers read against a build: [{ key, label, want, have, ok }].
   const RULES = [
-    ['ergo', 'ergonomics', 'Ergonomics', ''], ['recoil', 'recoil', 'Recoil (vertical + horizontal)', ''], ['weight', 'weight', 'Weight', ' kg'],
+    ['ergo', 'ergonomics', 'Ergonomics', ''], ['recoil', 'recoil', 'Total recoil', ''], ['weight', 'weight', 'Weight', ' kg'],
     ['cap', 'magazineCapacity', 'Magazine', ' rounds'], ['range', 'effectiveDistance', 'Sighting range', ' m'], ['w', 'width', 'Width', ' cells'], ['h', 'height', 'Height', ' cells'],
   ];
   // A quest step as rules the solver reads. "At least 0" is tarkov.dev's way of saying it doesn't matter.

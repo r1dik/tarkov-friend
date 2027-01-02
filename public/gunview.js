@@ -23,9 +23,9 @@ const gvIcon = t => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${GV_I
 const gvKitName = k => k.name.replace(gsItem(k.gun).name, '').trim() || 'Default';
 const gvList = (ns, most = 5) => { const all = ns.map(n => gsItem(n).short); return esc(all.length > most ? `${all.slice(0, most).join(', ')} and ${all.length - most} more` : all.join(', ')); };
 function gvNote(pic) {
-  if (!pic) return "tarkov.dev has no picture of this gun.";
+  if (!pic) return 'There is no picture of this gun yet.';
   if (!pic.missing.length && !pic.extra.length) return '';
-  return `There's no picture of a gun put together by hand, so this is the closest one the game comes with: <b>${esc(gvKitName(pic.kit))}</b>.${pic.missing.length ? ` Not in the picture: ${gvList(pic.missing)}.` : ''}${pic.extra.length ? ` In the picture, not on your gun: ${gvList(pic.extra)}.` : ''}`;
+  return `The picture shows the closest ready-made build, <b>${esc(gvKitName(pic.kit))}</b>, not your exact gun.${pic.missing.length ? ` On your gun but not shown: ${gvList(pic.missing)}.` : ''}${pic.extra.length ? ` Shown but not on your gun: ${gvList(pic.extra)}.` : ''}`;
 }
 
 // Where each part comes from, in the order the slots are listed: what's on the gun he starts from is used up first.
@@ -34,9 +34,9 @@ function gvFrom(list) {
   return list.map(s => {
     if (s.n === null) return null;
     const i = have.indexOf(s.n), offer = GunPrices.pick(gsUi.data.offers[gsItem(s.n).id], gsSwitches());
-    if (i >= 0) { have.splice(i, 1); return { mark: '✓', cls: 'have', text: 'comes on the gun' }; }
+    if (i >= 0) { have.splice(i, 1); return { mark: '✓', cls: 'have', text: 'Comes with the gun' }; }
     if (offer) return { mark: gvShort(offer.cost), cls: '', text: `${rub(offer.cost)} ${gsOffer(offer)}` };
-    return { mark: '!', cls: 'cant', text: `can't get it now: ${gsLater(gsItem(s.n).id)}` };
+    return { mark: '!', cls: 'cant', text: `You can't get it yet.<br>${gsLater(gsItem(s.n).id)}` };
   });
 }
 const gvShort = v => (v >= 1e6 ? `${gsNum(v / 1e6)}M` : v >= 1000 ? `${gsNum(v / 1000, v >= 1e4 ? 0 : 1)}k` : String(Math.round(v)));
@@ -78,7 +78,7 @@ function gvDraw(box, W, room, kinds) {
   const tile = (s, i) => {
     const t = L.tiles[i], it = s.n === null ? null : gsItem(s.n), name = gsSlotName(s.slot);
     return `<button type="button" class="gv-tile k-${s.kind}${it ? '' : ' none'}${s.req && !it ? ' need' : ''}" data-path="${id(s)}" style="left:${Math.round(t.x)}px;top:${Math.round(t.y)}px;width:${T}px;height:${T}px" aria-label="${esc(name)}: ${it ? esc(it.name) : 'empty'}">
-      <span class="gv-slot">${gvIcon(s.type)}<span>${esc(GV_SHORT[name] || name)}</span></span>${it ? `<span class="gv-short">${esc(it.short)}</span>${it.icon ? `<img src="${esc(GunView.mid(it.icon) || it.icon)}" data-small="${esc(it.icon)}" alt="" draggable="false">` : ''}<i class="gv-kind">${gvIcon(s.type)}</i><em class="${s.from.cls}">${s.from.mark}</em>` : `<span class="gv-short">${s.req ? 'Needed' : 'None'}</span>`}</button>`;
+      <span class="gv-slot">${gvIcon(s.type)}<span>${esc(GV_SHORT[name] || name)}</span></span>${it ? `<span class="gv-short">${esc(it.short)}</span>${it.icon ? `<img src="${esc(GunView.mid(it.icon) || it.icon)}" data-small="${esc(it.icon)}" alt="" draggable="false">` : ''}<i class="gv-kind">${gvIcon(s.type)}</i><em class="${s.from.cls}">${s.from.mark}</em>` : `<span class="gv-short">${s.req ? 'Required' : 'Empty'}</span>`}</button>`;
   };
   // The picture has a margin around the gun; the gun itself fills the frame.
   const img = pic && (() => { const f = pts?.box || [0, 0, 1, 1], w = g.w / (f[2] - f[0]), h = g.h / (f[3] - f[1]); return `<img class="gv-gun" src="${esc(GunView.big(pic.kit.icon))}" data-small="${esc(pic.kit.icon)}" alt="${esc(gun.name)}, ${esc(gvKitName(pic.kit))}" draggable="false" style="left:${(g.x - f[0] * w).toFixed(1)}px;top:${(g.y - f[1] * h).toFixed(1)}px;width:${w.toFixed(1)}px;height:${h.toFixed(1)}px">`; })();
@@ -86,12 +86,12 @@ function gvDraw(box, W, room, kinds) {
   box.innerHTML = `<div class="gv" style="height:${Math.ceil(L.H)}px">
     <div class="gv-head"><h3>Weapon modding</h3><div>${esc(gun.name)}${gun.caliber ? ` <span class="muted">${esc(gun.caliber)}</span>` : ''}</div>
       <div class="gv-kinds">${GV_KINDS.map(([k, n]) => `<label class="check"><input type="checkbox" data-kind="${k}"${kinds[k] ? ' checked' : ''}> ${n}</label>`).join('')}</div></div>
-    <button type="button" id="gv-info" class="gv-info" title="The gun's numbers and what to get" aria-expanded="${gvInfo()}"><span>Info</span></button>
-    <div class="gv-tools"><button type="button" id="gs-reset">Back to how it comes</button><button type="button" id="gv-list">Show as a list</button></div>
+    <button type="button" id="gv-info" class="gv-info" title="Show or hide the stats and shopping list" aria-expanded="${gvInfo()}"><span>Info</span></button>
+    <div class="gv-tools"><button type="button" id="gs-reset">Reset gun</button><button type="button" id="gv-list">List view</button></div>
     ${img || ''}<svg class="gv-lines" width="${W}" height="${Math.ceil(L.H)}">${svg}</svg>
     ${words.map((w, i) => (w ? `<span class="gv-word" style="left:${Math.round(w.x)}px;top:${Math.round(w.y)}px;width:${w.w}px">${esc(gsSlotName(list[i].slot))}</span>` : '')).join('')}
     ${list.map(tile).join('')}
-    <p class="gv-note">${gvNote(pic)}${pic && !pts ? " I don't know this gun's shape yet, so its parts have no lines." : ''}${hiddenNow ? ` ${hiddenNow} ${hiddenNow === 1 ? 'slot is' : 'slots are'} hidden by the boxes at the top.` : ''}</p>
+    <p class="gv-note">${gvNote(pic)}${pic && !pts ? " This gun's parts can't be pointed out on the picture yet." : ''}${hiddenNow ? ` ${hiddenNow} ${hiddenNow === 1 ? 'slot is' : 'slots are'} hidden. Tick the boxes at the top to show ${hiddenNow === 1 ? 'it' : 'them'}.` : ''}</p>
     <div class="gv-tip" hidden></div></div>`;
   for (const i of box.querySelectorAll('img[data-small]')) i.onerror = () => { i.onerror = () => { i.style.visibility = 'hidden'; }; i.src = i.dataset.small; };
   Object.assign(gvUi, { W, H: L.H, T, tiles: list.map((s, i) => ({ id: id(s), s, ...L.tiles[i] })), kit: pic?.kit.id || null });
@@ -120,7 +120,7 @@ function gvTip(path) {
   if (!tip) return;
   if (!t || gsUi.open !== null) { tip.hidden = true; return; }
   const s = t.s, it = s.n === null ? null : gsItem(s.n), on = s.up ? ` on the ${esc(gsItem(s.up.n).short)}` : '';
-  tip.innerHTML = it ? `<small>${esc(gsSlotName(s.slot))}${on}</small><b>${esc(it.name)}</b>${gsEffect(it) ? `<span>${gsEffect(it)}</span>` : ''}<span class="${s.from.cls === 'cant' ? 'gs-cant' : 'muted'}">${s.from.text}</span>${s.unseen ? '<span class="muted">Not in the picture</span>' : ''}` : `<small>${esc(gsSlotName(s.slot))}${on}</small><b>${s.req ? 'Empty, and the gun needs one' : 'Empty'}</b><span class="muted">Click to see what fits</span>`;
+  tip.innerHTML = it ? `<small>${esc(gsSlotName(s.slot))}${on}</small><b>${esc(it.name)}</b>${gsEffect(it) ? `<span>${gsEffect(it)}</span>` : ''}<span class="${s.from.cls === 'cant' ? 'gs-cant' : 'muted'}">${s.from.text}</span>${s.unseen ? '<span class="muted">Not shown in the picture</span>' : ''}` : `<small>${esc(gsSlotName(s.slot))}${on}</small><b>${s.req ? 'Empty, but the gun needs one' : 'Empty'}</b><span class="muted">Click to see what fits</span>`;
   tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;
   tip.style.left = `${Math.min(Math.max(8, t.x + gvUi.T / 2 - w / 2), gvUi.W - w - 8)}px`;

@@ -24,7 +24,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await page.waitForFunction(() => gsUi.db && !gsUi.busy && gsUi.build, { timeout: 60000 });
   check(!(await page.$('.gv')) && !!(await page.$('.gs-part')), 'a quest build is still a list');
   const gun = (short, kit = '') => page.evaluate((short, kit) => {
-    if (gsUi.choice.quest) { $('#gs-quest').value = ''; $('#gs-quest').dispatchEvent(new Event('change')); }
+    if (gsUi.choice.quest) $('#gs-kind-gun').click();
     const i = gsUi.db.items.find(x => x.gun && x.short === short), k = kit && gsUi.db.kits.find(k => gsItem(k.gun) === i && k.name.endsWith(kit));
     $('#gs-gun').value = i.id; $('#gs-gun').dispatchEvent(new Event('change'));
     gsKitControl();
@@ -58,7 +58,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const was = await page.evaluate(() => ({ n: gvUi.tiles.find(t => t.id === gsUi.open).s.n, recoil: Gunsmith.stats(gsUi.db, gsUi.build).recoil }));
   await page.evaluate(() => [...document.querySelectorAll('.gs-opt')].find(o => /recoil/.test(o.innerText) && o.dataset.n !== '').click());
   const now = await page.evaluate(id => ({ n: gvUi.tiles.find(t => t.id === id).s.n, recoil: Gunsmith.stats(gsUi.db, gsUi.build).recoil, open: !!$('#gs-picker'), side: $('#gs-side').innerText }), id);
-  check(now.n !== was.n && now.recoil !== was.recoil && !now.open && /What to get/i.test(now.side), `another stock goes on: recoil ${was.recoil} to ${now.recoil}`);
+  check(now.n !== was.n && now.recoil !== was.recoil && !now.open && /Shopping list/i.test(now.side), `another stock goes on: recoil ${was.recoil} to ${now.recoil}`);
   v = await look();
   check(/closest/.test(v.note) && fine(v), `the note says which build is in the picture: ${v.note}`);
   id = await tile('Magazine');
@@ -74,12 +74,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const kinds = await page.evaluate(() => { const n = document.querySelectorAll('.gv-tile').length, v = document.querySelectorAll('.gv-tile.k-v').length; $('[data-kind="v"]').click(); const left = document.querySelectorAll('.gv-tile').length; $('[data-kind="v"]').click(); return { n, v, left, back: document.querySelectorAll('.gv-tile').length }; });
   check(kinds.v > 1 && kinds.left === kinds.n - kinds.v && kinds.back === kinds.n, `the vital parts box hides ${kinds.v} of ${kinds.n} and brings them back`);
   await page.click('#gv-list');
-  check(!(await page.$('.gv')) && !!(await page.$('.gs-part')), 'Show as a list gives the list');
+  check(!(await page.$('.gv')) && !!(await page.$('.gs-part')), 'List view gives the list');
   await page.click('#gv-picture');
   const info = await page.evaluate(() => { const w = () => $('.gv').clientWidth, a = w(); $('#gv-info').click(); const b = w(), side = $('#gs-side').offsetWidth; $('#gv-info').click(); return [a, b, side, w()]; });
   check(info[0] !== info[1] && info[3] === info[0], `Info opens and closes the numbers: ${info}`);
   await page.click('#gs-reset');
-  check(await page.evaluate(n => gvUi.tiles.some(t => t.s.n === n), was.n), 'Back to how it comes puts the old stock back on');
+  check(await page.evaluate(n => gvUi.tiles.some(t => t.s.n === n), was.n), 'Reset gun puts the old stock back on');
   // Guns with many slots, a pistol, a build of his own.
   for (const [g, k, name] of [['M4A1', 'Carbine', 'GV_M4'], ['M4A1', 'SOPMOD II', 'GV_SOPMOD'], ['Glock 17', 'Default', 'GV_PISTOL'], ['AK-74N', 'Default', 'GV_AK'], ['P90', 'Default', 'GV_P90'], ['MP-133', 'Default', 'GV_MP133'], ['Mosin Infantry', 'Default', 'GV_MOSIN']]) {
     await gun(g, k); await loaded(); v = await look();
