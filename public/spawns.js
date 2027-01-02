@@ -6,7 +6,10 @@ const SPAWN_APART = 7; // spots nearer than this on the screen would cover each 
 
 // tarkov.dev lists every spot in an area. The area's X is on the real spot nearest its middle, which comes first here.
 function spawnAreas(list) {
-  return areasOf(list.map(sp => ({ p: sp.position, zone: sp.zone })), 40, 25).map(a => {
+  // A few are listed twice, on the very same place.
+  const same = (a, b) => ['x', 'y', 'z'].every(k => Math.abs((a[k] || 0) - (b[k] || 0)) < 0.1);
+  const once = list.filter((sp, i) => list.findIndex(o => same(o.position, sp.position)) === i);
+  return areasOf(once.map(sp => ({ p: sp.position, zone: sp.zone })), 40, 25).map(a => {
     const far = i => Math.hypot(i.p.x - a.p.x, i.p.z - a.p.z);
     const main = a.items.reduce((b, i) => (far(i) < far(b) ? i : b));
     return { key: `${app.viewMap}:${main.p.x},${main.p.z}`, p: main.p, spots: [main, ...a.items.filter(i => i !== main)].map(i => i.p), layers: [] };
@@ -78,6 +81,7 @@ function dimSpawns() {
     for (const h of a.marks) {
       const off = !here(h), el = h.m.getElement();
       el?.classList.toggle('off', off);
+      h.m.setZIndexOffset(off ? -100 : 350); // never over another area's X on the floor that's shown
       el?.classList.toggle('named', off && !a.marks.some(o => o !== h && o.b === h.b && o.f === h.f && (x(o) > x(h) || (x(o) === x(h) && a.marks.indexOf(o) < a.marks.indexOf(h)))));
     }
   }

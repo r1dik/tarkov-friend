@@ -99,27 +99,31 @@ async function live(browser) {
     const all = await page.evaluate(() => {
       for (const el of document.querySelectorAll('[id^="layer-"]')) if (el.type === 'checkbox' && el.checked !== (el.id === 'layer-spawns')) { el.checked = !el.checked; el.dispatchEvent(new Event('change', { bubbles: true })); }
       const meta = metaFor(app.viewMap), where = p => { const { b, f } = floorAt(meta, p); return b ? `${b.key}/${f}` : ''; };
-      return { listed: apiMapFor(app.viewMap).pmcSpawns.length, areas: mapView.spawnAreas.map(a => ({ n: a.spots.length, p: a.p, floors: new Set(a.spots.map(where)).size, near: Math.min(...a.spots.flatMap((p, i) => a.spots.slice(i + 1).map(q => Math.hypot(p.x - q.x, p.z - q.z)))), wide: Math.max(0, ...a.spots.flatMap((p, i) => a.spots.slice(i + 1).map(q => Math.hypot(p.x - q.x, p.z - q.z)))) })) };
+      const at = p => [p.x, p.y, p.z].map(v => Math.round(v * 10)).join();
+      return { listed: new Set(apiMapFor(app.viewMap).pmcSpawns.map(s => at(s.position))).size, areas: mapView.spawnAreas.map(a => ({ n: a.spots.length, p: a.p, floors: new Set(a.spots.map(where)).size, near: Math.min(...a.spots.flatMap((p, i) => a.spots.slice(i + 1).map(q => Math.hypot(p.x - q.x, p.z - q.z)))), wide: Math.max(0, ...a.spots.flatMap((p, i) => a.spots.slice(i + 1).map(q => Math.hypot(p.x - q.x, p.z - q.z)))) })) };
     });
     const out = { areas: all.areas.length, spots: all.areas.reduce((s, a) => s + a.n, 0), listed: all.listed, single: all.areas.filter(a => a.n === 1).length, most: Math.max(...all.areas.map(a => a.n)), nearest: Math.min(...all.areas.map(a => a.near)), widest: Math.round(Math.max(...all.areas.map(a => a.wide))), severalFloors: all.areas.filter(a => a.floors > 1).length, shared: 0, tags: 0, wrong: [] };
     if (process.env.PICKER_SHOTS) console.log(`NEAR ${name} ${JSON.stringify(await page.evaluate(() => {
       const gap = (p, a) => Math.min(...a.spots.map(q => Math.hypot(p.x - q.x, p.z - q.z))), A = mapView.spawnAreas, same = A.flatMap(a => a.spots).filter((p, i, l) => l.some((q, j) => j < i && Math.hypot(p.x - q.x, p.z - q.z) < 0.1 && Math.abs(p.y - q.y) < 0.1)).length;
       return { same, nearest: A.map(a => Math.round(Math.min(...A.filter(b => b !== a).map(b => gap(a.p, b))))).sort((x, y) => x - y), within: Object.fromEntries([75, 100, 150, 200].map(r => [r, A.map(a => A.filter(b => b !== a && gap(a.p, b) <= r).length).sort((x, y) => x - y).join(' ')])) };
     }))}`);
+    let found = 0; // every spot tarkov.dev lists is behind one X, once
     for (const [i, a] of all.areas.entries()) {
       // About the zoom he had on Reserve: some 330 metres across the map.
-      await page.evaluate(p => { const { b, f } = floorAt(metaFor(app.viewMap), p); if (b && mapView.floorSel.get(b.key) !== f) setBuildingFloor(b.key, f); mapView.map.fitBounds(L.latLngBounds([[p.z - 90, p.x - 165], [p.z + 90, p.x + 165]]), { animate: false }); }, a.p);
+      await page.evaluate(p => { const { b, f } = floorAt(metaFor(app.viewMap), p); for (const w of mapView.buildings) if (w.whole && w !== b) setBuildingFloor(w.key, -1); if (b && mapView.floorSel.get(b.key) !== f) setBuildingFloor(b.key, f); mapView.map.fitBounds(L.latLngBounds([[p.z - 90, p.x - 165], [p.z + 90, p.x + 165]]), { animate: false }); }, a.p);
       const was = await look(page, i);
       if (!was.free) { out.wrong.push(`area ${i}: its X can't be clicked, under ${was.over} at ${was.at.map(Math.round)}`); continue; }
       await page.mouse.click(...was.at);
       const r = await look(page, i);
-      if (a.n === 1) { if (!/One spawn spot/.test(r.popup)) out.wrong.push(`area ${i}: no popup`); await page.evaluate(() => mapView.map.closePopup()); continue; }
+      if (a.n === 1) { found++; if (!/One spawn spot/.test(r.popup)) out.wrong.push(`area ${i}: no popup`); await page.evaluate(() => mapView.map.closePopup()); continue; }
       if (!r.open || r.shown !== a.n || r.off || r.hidden || r.lines !== r.marks - 1) out.wrong.push(`area ${i}: ${JSON.stringify(r)}`);
+      found += r.shown;
+      const last = await look(page, i, r.marks - 1);
+      if (last.free) { await page.mouse.click(...last.at); const back = await look(page, i); if (back.open || back.marks !== 1) out.wrong.push(`area ${i}: a click on its last spot doesn't fold it`); } else { out.covered = (out.covered || 0) + 1; await page.evaluate(i => { openSpawns.delete(mapView.spawnAreas[i].key); drawOverlays(); }, i); }
       out.shared += r.nums.filter(Boolean).length; out.tags += r.tags.filter(Boolean).length;
     }
-    // All open at once: every spot tarkov.dev lists is on the map, once.
-    const total = await page.evaluate(() => mapView.spawnAreas.reduce((s, a) => s + (a.marks ? a.marks.reduce((t, h) => t + h.spots.length, 0) : 1), 0));
-    if (total !== all.listed) out.wrong.push(`${total} spots for ${all.listed} listed`);
+    if (found !== all.listed) out.wrong.push(`${found} spots for ${all.listed} listed`);
+    await page.evaluate(() => { for (const a of mapView.spawnAreas) openSpawns.add(a.key); drawOverlays(); });
     await page.evaluate(() => mapView.map.fitBounds(toBounds(metaFor(app.viewMap).bounds), { animate: false }));
     await wait(200);
     if (name === 'reserve') await shot(page, 'reserve-all-open');
