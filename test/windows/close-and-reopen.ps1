@@ -1,5 +1,6 @@
 # Closing the app's window ends the app, and starting it again always works. With the real exe and Edge.
-# Usage: pwsh close-and-reopen.ps1 <TarkovFriend.exe> <an exe of the last version without this, v0.44.0>
+# Usage: pwsh close-and-reopen.ps1 <TarkovFriend.exe> [an older version's exe]
+# Without an older exe, parts 6 and 7 (an older version hands over to this one) are left out.
 # -Part close or console runs half of it.
 param([string]$Exe, [string]$OldExe, [string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
@@ -116,23 +117,26 @@ Write-Host "   window open on the next port after $(Open) s, the other program i
 CloseWindow (Windows)[0]; $null = Ended
 Stop-Process $other; $base = 'http://localhost:7395'
 
-Write-Host '6. v0.44.0: its window closed, then this version started'
+if ($OldExe) {
+Write-Host '6. An older version: its window closed, then this version started'
 Copy-Item $OldExe "$root\app\TarkovFriend.exe"
 $old = Run "$root\app\TarkovFriend.exe"
 if ($null -eq (Until 60 { (Windows).Count -eq 1 -and (Invoke-RestMethod "$base/api/version").version })) { Fail 'the old version did not open' }
 Start-Sleep -Seconds 3
 CloseWindow (Windows)[0]
 Start-Sleep -Seconds 15
-Write-Host "   the old version keeps running (the bug): $(-not $old.HasExited)"
+Write-Host "   the old version keeps running (up to v0.44 it did): $(-not $old.HasExited)"
 $p = Run $Exe
 Write-Host "   this version's window open after $(Open) s, the old one is gone: $($old.HasExited)"
 if (-not $old.HasExited) { Fail 'the old version is still there' }
 CloseWindow (Windows)[0]
 Write-Host "   closed: gone after $(Ended) s"
+} else { Write-Host '6 and 7 left out: no older version given' }
 
-Write-Host '7. v0.44.0 updates itself to this version, then the window is closed'
 $srv = Start-Process node -ArgumentList "test\windows\fake-release-server.js 7394 `"$Exe`"" -PassThru
 $env:TF_UPDATE_API = 'http://localhost:7394/latest'
+if ($OldExe) {
+Write-Host '7. The older version updates itself to this version, then the window is closed'
 $old = Run "$root\app\TarkovFriend.exe"
 if ($null -eq (Until 60 { (Windows).Count -eq 1 -and (Invoke-RestMethod "$base/api/version").version })) { Fail 'the old version did not open' }
 Start-Sleep -Seconds 5
@@ -145,6 +149,7 @@ Start-Sleep -Seconds 70
 if ((Apps).Count -ne 1 -or (Windows).Count -ne 1) { Fail 'did not stay open after the update' }
 CloseWindow (Windows)[0]
 Write-Host "   closed: gone after $(Ended) s"
+} else { Copy-Item $Exe "$root\app\TarkovFriend.exe" }
 $p = Run "$root\app\TarkovFriend.exe"
 Write-Host "   opened again after $(Open) s"
 Write-Host '8. This version updates itself, then the window is closed'
@@ -198,12 +203,12 @@ Write-Host "   black windows: $none before, $most at most while it started and t
 if ($most -gt $none) { Fail 'a black window showed' }
 Write-Host "   app.log has $(@(Get-Content "$root\data2\app.log").Count) lines"
 CloseWindow (Windows)[0]; $null = Ended
-$old = Start-Process $OldExe -PassThru; $null = $old.Handle
+# The check itself has to see a black window when there is one.
+$black = Start-Process cmd.exe -ArgumentList '/k' -PassThru; $null = $black.Handle
 $s = Until 30 { [TF.W]::Consoles() -gt $none }
-Write-Host "   the same check on v0.44.0 finds one: $($null -ne $s)"
-if ($null -eq $s) { Write-Host '::warning::the check for black windows could not see the old version''s' }
-$null = Until 60 { (Windows).Count -eq 1 }
-Stop-Process $old -Force; Get-Process msedge | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2
+Write-Host "   the same check finds a real one: $($null -ne $s)"
+if ($null -eq $s) { Write-Host '::warning::the check for black windows could not see a real one' }
+Stop-Process $black -Force; $null = Until 15 { [TF.W]::Consoles() -le $none }
 
 Write-Host '11. start.bat'
 $none = [TF.W]::Consoles()

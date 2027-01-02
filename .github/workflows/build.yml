@@ -301,9 +301,10 @@ jobs:
         timeout-minutes: 15
         shell: pwsh
         run: |
-          # The last version that kept running after its window closed, from this repo's own releases.
-          $old = "$env:RUNNER_TEMP\v0.44.0.exe"
-          Invoke-WebRequest -Uri "https://github.com/r1dik/tarkov-friend/releases/download/v0.44.0/TarkovFriend.exe" -OutFile $old
+          # The newest version out, from this repo's own releases, to update from. Before the first release there is none.
+          $old = "$env:RUNNER_TEMP\released.exe"
+          try { Invoke-WebRequest -Uri "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/TarkovFriend.exe" -OutFile $old }
+          catch { if ($_.Exception.Response.StatusCode.value__ -ne 404) { throw }; $old = ''; Write-Host '::notice::No release yet, so updating from an older version was not tried.' }
           test\windows\close-and-reopen.ps1 -Exe (Resolve-Path dist\TarkovFriend.exe).Path -OldExe $old
       - uses: actions/upload-artifact@v4
         if: always()
