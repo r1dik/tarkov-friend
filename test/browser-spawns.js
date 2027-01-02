@@ -8,10 +8,12 @@ const args = process.argv.slice(2).filter(Boolean), chrome = args[args.length - 
 const bad = [], wait = ms => new Promise(r => setTimeout(r, ms));
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) bad.push(what); };
 const shot = async (page, name) => { if (process.env.PICKER_SHOTS) { const r = await page.$eval('#map', e => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }); console.log(`SPAWNSHOT ${name} ${await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: r })}`); } };
-async function open(browser, base, width = 1600, height = 1000) {
+async function open(browser, base, { width = 1600, height = 1000, quiet = false } = {}) {
   const page = await browser.newPage();
   page.on('pageerror', e => bad.push(`page error: ${e.message}`));
   await page.setViewport({ width, height });
+  // No news from the app: it would put the real (empty) raid back.
+  if (quiet) await page.evaluateOnNewDocument(() => { window.EventSource = function () { return { addEventListener() {}, close() {} }; }; });
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof app !== 'undefined' && app.maps.length && app.tasks.length && mapView.map, { timeout: 90000 });
   return page;
@@ -130,11 +132,11 @@ async function own(browser) {
 const areasOk = r => !r.ownLit && (r.areas < 2 || !r.none);
 // Every X on every map: a real click opens exactly the real spots, another folds them.
 async function live(browser) {
-  const page = await open(browser, url, 1900, 1080);
+  const page = await open(browser, url, { width: 1900, height: 1080, quiet: true });
   const maps = await page.evaluate(() => [...document.querySelector('#map-select').options].map(o => o.value).filter(v => apiMapFor(v)?.pmcSpawns?.length));
   for (const name of maps) {
     await page.select('#map-select', name);
-    await page.waitForFunction(() => mapView.svgEls || mapView.drawnOnly || !metaFor(app.viewMap).svgPath, { timeout: 20000 }).catch(() => {});
+    await page.waitForFunction(() => mapView.svgEls || mapView.drawnOnly || !metaFor(app.viewMap).svgPath, { timeout: 8000 }).catch(() => {});
     await wait(400);
     const all = await page.evaluate(() => {
       for (const el of document.querySelectorAll('[id^="layer-"]')) if (el.type === 'checkbox' && el.checked !== /layer-(spawns|near)$/.test(el.id)) { el.checked = !el.checked; el.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -183,15 +185,16 @@ async function live(browser) {
   }
   if (!process.env.PICKER_SHOTS) return;
   for (const [name, i] of [['reserve', 1], ['woods', 4], ['customs', 6], ['factory', 2], ['lighthouse', 3]]) {
-    await page.evaluate(async (name, i) => {
-      await showMap(name);
-      const p = spawnAreas(apiMapFor(name).pmcSpawns)[i].p;
-      app.state.trail = { map: name, startMs: Date.now() - 3e4, liveAt: Date.now() - 5e3, closed: false, scav: false, points: [{ ...p, yaw: 0, at: Date.now() }] };
-      app.state.position = { ...p, yaw: 0, map: name, at: new Date().toISOString() };
-      for (const el of document.querySelectorAll('[id^="layer-"]')) if (el.type === 'checkbox' && el.checked !== /layer-(near|me|path|names|pmc)$/.test(el.id)) { el.checked = !el.checked; el.dispatchEvent(new Event('change', { bubbles: true })); }
-    }, name, i);
-    await page.waitForFunction(() => mapView.svgEls || !metaFor(app.viewMap).svgPath, { timeout: 20000 }).catch(() => {});
-    await page.evaluate(() => showMeOnMap({ ...app.state.position, zoom: 8 }));
+    await page.select('#map-select', name);
+    await page.waitForFunction(() => mapView.svgEls || !metaFor(app.viewMap).svgPath, { timeout: 8000 }).catch(() => {});
+    await page.evaluate(i => {
+      for (const el of document.querySelectorAll('[id^="layer-"]')) if (el.type === 'checkbox') el.checked = /layer-(near|me|path|names|pmc)$/.test(el.id);
+      const p = spawnAreas(apiMapFor(app.viewMap).pmcSpawns)[i].p;
+      app.state.trail = { map: app.viewMap, startMs: Date.now() - 3e4, liveAt: Date.now() - 5e3, closed: false, scav: false, points: [{ ...p, yaw: 0, at: Date.now() }] };
+      app.state.position = { ...p, yaw: 0, map: app.viewMap, at: new Date().toISOString() };
+      mapView.followPending = app.state.position; followMyFloor();
+      drawOverlays(); showMeOnMap({ ...app.state.position, zoom: 8 });
+    }, i);
     await wait(1200); await shot(page, `near-${name}`);
   }
   await page.evaluate(() => { app.state.trail = null; app.state.position = null; });
