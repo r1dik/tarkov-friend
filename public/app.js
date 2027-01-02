@@ -169,7 +169,7 @@ try { if (!localStorage.getItem('tf-map-style-drawing-default')) { if (localStor
 $('#map-style').value = 'svg';
 try { const st = localStorage.getItem('tf-map-style'); if (st && [...$('#map-style').options].some(o => o.value === st)) $('#map-style').value = st; } catch {}
 $('#map-style').addEventListener('change', e => { try { localStorage.setItem('tf-map-style', e.target.value); } catch {} showMap(app.viewMap, true); });
-const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'untar', 'doors', 'switches', 'safes', 'caches', 'jackets', 'cabinets', 'valuables', 'bpdocs', 'puzzles', 'spawns', 'me', 'path', 'names'];
+const LAYER_KEYS = ['quests', 'available', 'pmc', 'scav', 'transits', 'bosses', 'cultists', 'untar', 'doors', 'switches', 'safes', 'caches', 'jackets', 'cabinets', 'valuables', 'bpdocs', 'puzzles', 'spawns', 'near', 'me', 'path', 'names'];
 $('#follow-raid').addEventListener('change', e => saveSetting({ followRaidMap: e.target.checked }));
 LAYER_KEYS.forEach(k => $(`#layer-${k}`).addEventListener('change', () => { localStorage.setItem(`tf-layer-${k}`, $(`#layer-${k}`).checked); drawOverlays(); }));
 // v0.26.1: "quests I could take" starts off again once, since it listed quests the user didn't have (Dec 18).
@@ -1393,7 +1393,7 @@ function dimMarks() {
   for (const { m, p } of mapView.placed) {
     const off = offFloor(meta, p);
     // An extract on this raid's list shows on every floor. So does every way out of End of the Line, with its floor named.
-    if (m.options.mine || m.options.everyFloor) { m.setOpacity(off ? 0.75 : 1); m.setZIndexOffset(m.options.baseZ || 0); continue; }
+    if (m.options.mine || m.options.everyFloor || m.options.lit) { m.setOpacity(off ? 0.75 : 1); m.setZIndexOffset(m.options.baseZ || 0); continue; }
     // In the Underground view, markers above ground are hidden, not just faded.
     // On a map with one floor picker for everything (Labs), markers on other floors are hidden too, so the
     // floor shown reads on its own (the user, Dec 15); a quest's click still switches to its floor.
@@ -1915,7 +1915,8 @@ function drawMapExtras(map, apiMap, tasks) {
     }
     g.addTo(map); mapView.layers[layer] = g;
   }
-  if ($('#layer-spawns').checked && apiMap.pmcSpawns?.length) drawSpawns(map, apiMap.pmcSpawns);
+  mapView.nearShown = false;
+  if (apiMap.pmcSpawns?.length) drawSpawns(map, apiMap.pmcSpawns);
   if ($('#layer-valuables').checked) drawValuables(map);
   if ($('#layer-bpdocs').checked) drawBpDocs(map);
   $('#puzzles-row').hidden = app.viewMap !== 'the-labyrinth';

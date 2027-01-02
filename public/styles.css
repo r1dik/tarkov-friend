@@ -188,6 +188,11 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .spawn-fl { top: 1px; color: #fff; display: none; }
 .spawn-open.named .spawn-fl { display: block; }
 .spawn-open.off .spawn { opacity: .6; }
+/* Lit up at the raid's start: a yellow ring, and how far it is. */
+.spawn.near { width: 20px; height: 20px; padding: 4px; box-sizing: content-box; border-radius: 50%; border: 3px solid #ffd84d; background: rgba(18, 3, 4, .55); box-shadow: 0 0 0 2px rgba(0, 0, 0, .7), 0 0 14px 4px rgba(255, 216, 77, .65); }
+.spawn-m { position: absolute; top: 18px; left: 0; transform: translateX(-50%); padding: 0 4px; border-radius: 3px; background: rgba(0, 0, 0, .8); color: #ffd84d; font: 700 11px/14px system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
+.spawn-lit .spawn-fl { left: 18px; top: -6px; }
+.spawn-lit.named .spawn-fl { display: block; }
 /* The legend beside the map's boxes: the map's own marks, drawn round a point in the middle of a fixed slot. */
 .mk-slot { flex: none; }
 .mk { position: relative; display: inline-block; flex: none; width: 24px; height: 18px; vertical-align: middle; }

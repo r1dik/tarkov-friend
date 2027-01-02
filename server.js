@@ -251,12 +251,13 @@ function createApp({ settings, progress, td, log = console, startWatchers = true
           state.mapNameId = ev.mapNameId;
           state.currentMap = map ? map.normalizedName : null;
           state.raid = { raidId: ev.raidId, startedAt: ev.at, live: false, ended: false, online: ev.online, minutes: map?.raidDuration ?? null };
+          const scav = ev.profileId && pmcProfile ? ev.profileId !== pmcProfile : null;
           // Back in the same raid (a crash, a lost connection, or this app was restarted): the path carries on.
-          const back = trail.start({ raidId: ev.raidId, startedAt: ev.at, startMs: logTimeMs(ev.at) ?? Date.now(), mapNameId: ev.mapNameId, map: state.currentMap, minutes: map?.raidDuration });
+          const back = trail.start({ raidId: ev.raidId, startedAt: ev.at, startMs: logTimeMs(ev.at) ?? Date.now(), mapNameId: ev.mapNameId, map: state.currentMap, minutes: map?.raidDuration, scav });
           state.position = back ? trail.position() : null;
           raidExtracts.raidStarts(back);
           if (!ev.replay) bringUp.warm();
-          raidLevel.raidStarts({ key: ev.raidId || ev.at, mode: logMode(), scav: ev.profileId && pmcProfile ? ev.profileId !== pmcProfile : null });
+          raidLevel.raidStarts({ key: ev.raidId || ev.at, mode: logMode(), scav });
           if (!ev.replay) note(`${back ? 'Going back into' : 'Loading into'} ${map ? map.name : ev.mapNameId}`);
           break;
         }
