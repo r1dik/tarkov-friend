@@ -625,7 +625,7 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 }
 /* Gunsmith */
 #tab-gunsmith.active { display: block; overflow: auto; padding: 12px 16px; }
-#tab-gunsmith > p.muted { max-width: 1100px; margin-top: 0; }
+#gs-intro { margin: 10px 0; }
 #tab-gunsmith .needed-filters { margin: 6px 0; }
 #tab-gunsmith .field[hidden] { display: none; }
 #tab-gunsmith .field.inline select { max-width: min(460px, 100%); }
@@ -648,6 +648,8 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 .gs-gun img { max-width: 220px; max-height: 84px; object-fit: contain; }
 .gs-gun h3 { margin: 0; }
 .gs-gun button { margin-left: auto; flex: none; }
+.gs.none { grid-template-columns: minmax(0, 460px); }
+.gs.none .gs-build { display: none; }
 .gs.busy { opacity: .35; pointer-events: none; }
 .gs-list-head { margin: 4px 0 8px; color: var(--accent); }
 .gs-list-head small { margin-left: 8px; font-weight: 400; }
@@ -683,9 +685,11 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 .gs-close { margin: 10px 0 0; }
 .gs-close summary, .gs-more summary { cursor: pointer; }
 .gs-close ul { margin: 2px 0 6px; padding-left: 18px; }
+.gs-off { margin: 10px 0; }
+.gs-off summary { cursor: pointer; }
 .gs-more { margin-top: 14px; }
 .gs-more .gs-stats { margin-top: 8px; }
-.gs-name .gs-diff span { margin-right: 8px; }
+.gs-name .gs-diff span { display: inline-block; margin-right: 8px; }
 .gs-up { color: var(--good); }
 .gs-down { color: var(--bad); }
 .gs-side { padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
@@ -699,11 +703,13 @@ table.ammo th.sorted { color: var(--accent, #d4b26a); }
 .gs-verdict.wait { border-color: var(--blue); }
 .gs-verdict p { margin: 2px 0 0; }
 .gs-verdict button { margin-top: 8px; }
-.gs-buys { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 2px 20px; }
-.gs-verdict.warn { border-color: var(--warn); }
+.gs-buys { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 2px 20px; }
+.gs-verdict.warn { border-color: var(--warn); color: var(--text); }
+.gs-verdict .gs-cant { color: var(--muted); }
 .gs-verdict.bad { border-color: var(--bad); }
 .gs-req { width: 100%; border-collapse: collapse; }
 .gs-req th { padding: 0 8px 4px 0; font-size: 12px; font-weight: 400; text-align: left; color: var(--muted); }
+.gs-req td, .gs-checks li { color: var(--text); }
 .gs-req td { padding: 3px 8px 3px 0; border-top: 1px solid var(--line); }
 .gs-req td:nth-child(2) { color: var(--muted); }
 .gs-req td:nth-child(3) { font-weight: 600; white-space: nowrap; color: var(--good); }

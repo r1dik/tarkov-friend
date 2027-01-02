@@ -100,7 +100,6 @@ function gsPickFirst() {
 
 function gsControls() {
   const d = gsUi.data, items = gsUi.db.items;
-  $('#gs-mode').textContent = MODE_LABEL[d.mode] || d.mode;
   const twice = new Set(d.steps.map(s => s.name).filter((n, i, all) => all.indexOf(n) !== i));
   const short = new Map(items.filter(i => i.gun).map(i => [i.id, i.short]));
   const opt = s => `<option value="${esc(s.id)}">${esc(s.name)}${s.oldPart ? ` (formerly Part ${s.oldPart})` : ''}${twice.has(s.name) || !s.name.includes(short.get(s.gun)) ? `: ${esc(short.get(s.gun) || 'no data yet for this gun')}` : ''}${s.status === 'active' ? ' · active' : s.status === 'done' ? ' · done' : ''}</option>`;
@@ -114,7 +113,7 @@ function gsControls() {
   $('#gs-gun-row').hidden = forQuest; $('#gs-quest-row').hidden = !forQuest;
   for (const [id, on] of [['quest', forQuest], ['gun', !forQuest]]) { $(`#gs-kind-${id}`).classList.toggle('on', on); $(`#gs-kind-${id}`).setAttribute('aria-pressed', on); }
   $('#gs-kind-quest').disabled = !d.steps.length;
-  $('#gs-intro').textContent = forQuest ? 'Pick a quest to get the cheapest build that passes it.' : 'Pick a gun, then click any part to swap it.';
+  $('#gs-intro').innerHTML = `${forQuest ? 'The cheapest build that passes the quest' : 'Put together any gun'} for your <b>${esc(MODE_LABEL[d.mode] || d.mode)}</b> character. Click a part to swap it.`;
   if (gsUi.choice.gun) $('#gs-gun').value = gsUi.choice.gun;
   $('#gs-traders').innerHTML = d.traders.filter(t => t.max > 1).map(t => {
     const lv = d.traderLevels[t.id] || 1;
@@ -169,7 +168,7 @@ const gsA = name => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 // Where an offer is and what it takes: "Skier LL2", "Flea market", "Mechanic LL1 barter: 1× HDD", "Lavatory level 2 craft: 1× HDD".
 const gsWants = (o, full = false) => o.wants.map(w => `${w.count}× ${full && o.wants.length < 3 ? w.name : w.short}`).join(', ');
 const gsSwap = o => o.kind === 'barter' || o.kind === 'craft';
-const gsWhere = o => (o.kind === 'flea' ? 'Flea market' : o.kind === 'craft' ? `${o.where} level ${o.level} craft` : `${o.where} LL${o.level}${o.kind === 'barter' ? ' barter' : ''}`);
+const gsWhere = o => (o.kind === 'flea' ? 'Flea market' : o.kind === 'craft' ? `${o.where} level ${o.level} craft` : `${o.where}\u00a0LL${o.level}${o.kind === 'barter' ? ' barter' : ''}`);
 const gsOffer = o => `${esc(gsWhere(o))}${gsSwap(o) ? `: <span title="${esc(o.wants.map(w => `${w.count}× ${w.name}`).join(', '))}">${esc(gsWants(o))}</span>` : ''}`;
 // What would get him something he can't get yet: the two ways he's nearest to, a line each.
 function gsWays(id) {
@@ -178,7 +177,7 @@ function gsWays(id) {
     const quest = o.quest ? ` ${o.kind === 'craft' ? 'once you have' : 'after'} the quest ${d.quests[o.quest] ? esc(d.quests[o.quest]) : 'that unlocks it'}` : '';
     if (o.kind === 'trader') ways.push(`${esc(gsWhere(o))}${quest}: ${rub(o.price)}`);
     else if (o.kind === 'flea') ways.push(`Flea market${o.playerLevel ? ` from level ${o.playerLevel}` : ''}: ${rub(o.price)}${sw.flea ? '' : off}`);
-    else ways.push(`${esc(gsWhere(o))}${quest}: ${esc(gsWants(o, true))}${!sw.barter ? off : o.ok ? " (you'd have to find these yourself)" : ''}`);
+    else ways.push(`${esc(gsWhere(o))}${quest}: ${esc(gsWants(o, true))}${!sw.barter ? off : o.ok ? ", which you'd have to find yourself" : ''}`);
   }
   if (ways.length) return ways.slice(0, 2);
   const n = gsUi.db.items.findIndex(i => i.id === id);
@@ -193,6 +192,7 @@ const gsIcon = it => (it.icon ? `<img src="${esc(it.icon)}" alt="" loading="lazy
 
 function gsRender() {
   $('.gs').classList.remove('busy');
+  $('.gs').classList.toggle('none', !gsUi.build);
   gsKitControl(); gsRenderAnswer(); gsRenderBuild(); gsRenderSide();
 }
 
@@ -320,11 +320,11 @@ function gsRenderPicker() {
     for (const x of w.rows) {
       if (x.key === 'cap' && !x.have) continue; // said as "no magazine"
       const stock = x.key === 'w' && n !== null && s.slot.key === 'mod_stock' && !gsItem(n).folds;
-      if (x.key) fails.push(`${gsFail(x)}${stock ? ", unless this stock folds, which the app can't tell" : ''}`);
+      if (x.key) fails.push(`${x.label} is ${gsVal(x.key, x.have)}, but the quest needs ${gsNeed(x)}.${stock ? " It may still pass if this stock folds. The app can't tell." : ''}`);
       else if (x.mag) out.push('The gun would have no magazine.');
       else out.push(x.cat ? `The quest needs ${esc(gsA(x.label.replace(/^Any /, '')))} on the gun.` : `The quest needs the ${esc(x.label)} on the gun.`);
     }
-    if (fails.length) out.unshift(`Fails on ${gsAnd(fails)}.`);
+    out.unshift(...fails);
     if (w.clashes.length) out.push(gsDot(`Doesn't fit together with the ${esc(gsAnd(w.clashes.map(x => gsItem(x).short), 'or'))}`));
     if (w.gaps.length) out.push(`The gun would still need ${esc(gsAnd(w.gaps.map(g => gsA(g.toLowerCase()))))}.`);
     if (w.more) out.push(`${out.length ? 'To pass, the' : 'The'} build would need ${w.more} more ${w.more === 1 ? 'part' : 'parts'} you can't get yet.`);
@@ -343,7 +343,7 @@ function gsRenderPicker() {
   const at = box.querySelector('.gs-list')?.scrollTop || 0, typing = document.activeElement?.id === 'gs-find';
   const swap = how('swap'), re = how('rebuild'), no = how('no');
   const body = quest
-    ? `${part('Passes the quest', swap)}${part('Passes, but changes other parts too', re)}${left > 0 ? `<p class="muted small">Checking ${left} more ${left === 1 ? 'part' : 'parts'}...</p>` : !swap.length && !re.length ? '<p class="muted">No other part in this slot passes the quest.</p>' : ''}${part("Doesn't pass the quest", no, !!keepOpen).replace('<details', '<details class="gs-no"')}`
+    ? `${part('Passes the quest', swap)}${part('Passes, but changes other parts too', re)}${left > 0 ? `<p class="muted small">Checking ${left} more ${left === 1 ? 'part' : 'parts'}...</p>` : !swap.length && !re.length ? `<p class="muted">${hidden && gsSwitches().now ? 'No other part you can get for this slot passes the quest.' : 'No other part in this slot passes the quest.'}</p>` : ''}${part("Doesn't pass the quest", no, !!keepOpen).replace('<details', '<details class="gs-no"')}`
     : swap.map(row).join('') || `<p class="muted">${q ? 'No part here matches your search.' : 'No other part to show for this slot.'}</p>`;
   box.innerHTML = `<div class="gs-pick-head"><b>${esc(gsSlotName(s.slot))}</b> <span class="muted">${s.now ? `On the gun now: ${esc(gsItem(s.now.n).name)}` : 'Empty now'}</span><input type="search" id="gs-find" placeholder="Search parts" value="${esc(gsUi.filter)}" autocomplete="off"><button type="button" id="gs-close">Close</button></div>
     <div class="gs-list">${body}</div>${hidden && gsSwitches().now ? `<p class="muted small">${hidden} more ${hidden === 1 ? 'part fits' : 'parts fit'} here, but you can't get ${hidden === 1 ? 'it' : 'them'} yet. Untick "Only parts I can get now" to see ${hidden === 1 ? 'it' : 'them'}.</p>` : ''}`;
@@ -371,8 +371,6 @@ function gsTake(n) {
 // ---- the answer on top, then what to buy, what the quest asks for and the gun's stats
 const gsVal = (key, v) => ({ ergo: gsNum(v), recoil: gsNum(v), weight: `${gsNum(v, 2)} kg`, cap: `${v} rounds`, range: `${v} m`, w: `${v} ${v === 1 ? 'cell' : 'cells'}`, h: `${v} ${v === 1 ? 'cell' : 'cells'}` }[key]);
 const gsNeed = x => `${gsVal(x.key, x.want)} or ${x.op === '<=' ? 'less' : 'more'}`;
-// "ergonomics 49 (needs 56 or more)"
-const gsFail = x => `${x.label.toLowerCase()} ${gsVal(x.key, x.have)} (needs ${gsNeed(x)})`;
 const gsBuyLine = (icon, name, how) => `<div class="gs-buy">${icon ? `<img src="${esc(icon)}" alt="" loading="lazy">` : '<span class="gs-noimg"></span>'}<span>${esc(name)}<small>${how}</small></span></div>`;
 const gsCash = o => `${rub(o.cost)} <span class="muted">${gsOffer(o)}</span>`;
 const gsPartLine = n => { const it = gsItem(n), o = GunPrices.pick(gsUi.data.offers[it.id], gsSwitches()); return gsBuyLine(it.icon, it.name, o ? gsCash(o) : `<span class="gs-cant">${gsLater(it.id)}</span>`); };
@@ -409,10 +407,10 @@ function gsRenderAnswer() {
     return;
   }
   if (!c.ok) { say('bad', "This build doesn't pass the quest"); return; } // can't happen from the search; said plainly if it ever does
-  const bill = gsBill(), lack = bill.lack, from = ['your traders', ...(sw.barter ? ['your hideout'] : []), ...(sw.flea && !d.fleaShut && d.playerLevel >= d.fleaLevel ? ['the flea market'] : [])];
+  const bill = gsBill(), lack = bill.lack;
   if (lack.length) {
     const sure = r?.proven && !mine;
-    say('warn', sure ? "You can't build this yet" : "You can't get every part of this build yet", `<p>This build passes the quest, but you can't get ${lack.length === 1 ? 'this yet' : `these ${lack.length} things yet`}:</p>
+    say('warn', sure ? "You can't build this yet" : "You can't get every part of this build yet", `<p>This build passes the quest, but you can't get ${lack.length > 1 ? `these ${lack.length} things` : bill.kitNo ? 'this gun' : 'this part'} yet:</p>
       <div class="gs-buys">${lack.map(x => gsBuyLine(x.icon, x.name, `<span class="gs-cant">${gsLater(x.id)}</span>`)).join('')}</div>
       ${sure && lack.length > 1 && r.fewest ? `<p class="muted">Every build that passes needs at least ${lack.length} things you can't get yet.</p>` : !sure && !mine ? '<p class="muted">There may be a build you can make now, but I couldn\'t find one.</p>' : ''}${gsCloseBox(mine ? null : r?.close)}`);
     return;
@@ -420,7 +418,7 @@ function gsRenderAnswer() {
   // With everyone's offers counted, how much of it he can't get yet.
   const mineNow = { ...sw, now: true }, cant = id => !GunPrices.pick(d.offers[id], mineNow);
   const locked = sw.now ? 0 : bill.buy.filter(n => cant(gsItem(n).id)).length + (bill.kit && !bill.kit.gift && cant(bill.kit.id) ? 1 : 0);
-  const cost = bill.have ? `for ${rub(bill.have)}` : 'for free', what = mine ? 'It passes the quest with your swaps.' : `It passes the quest, and it's the cheapest build I found from ${sw.now ? gsAnd(from) : 'everyone who sells parts'}.`;
+  const cost = bill.have ? `for ${rub(bill.have)}` : 'for free', what = mine ? 'It passes the quest with your swaps.' : `It passes the quest, and it's the cheapest build I found with what you can get now.`;
   say('good', locked ? `This build passes and costs ${rub(bill.have)}` : `You can build this now ${cost}`, `<p>${locked ? `${mine ? '' : "It's the cheapest build I found. "}You can't get ${locked === 1 ? '1 of its parts' : `${locked} of its parts`} yet. To leave those out, tick "Only parts I can get now".` : what}</p>`);
 }
 
@@ -441,10 +439,11 @@ function gsRenderSide() {
   const numbers = `<div class="gs-stats">${[['Ergonomics', gsNum(t.ergo)], ['Vertical recoil', gsNum(t.rv, 0)], ['Horizontal recoil', gsNum(t.rh, 0)], ['Weight', `${gsNum(t.weight, 2)} kg`], ['Magazine', t.cap ? `${t.cap} rounds` : 'None'], ['Sighting range', `${t.range} m`], ['Size', `${t.w}×${t.h} cells`]].map(([k, v]) => `<span class="muted">${k}</span><b>${v}</b>`).join('')}</div>`;
   const can = bill.buy.filter(n => gsPrice(n) < GunPrices.MISSING).sort((a, b) => gsPrice(b) - gsPrice(a)), lack = bill.lack;
   const swaps = [...bill.buy.map(n => GunPrices.pick(gsUi.data.offers[gsItem(n).id], sw)), bill.kit?.offer].some(o => o?.wants);
+  const off = bill.left.map(n => gsItem(n).name); // came with the gun, not on this build
   const list = `<h4>Shopping list</h4><div class="gs-total">${rub(bill.have)} <small class="muted">${lack.length ? 'for what you can get now' : 'total'}</small></div>
     ${bill.kitNo ? '' : gsKitLine(bill.kit, gsItem(gsUi.build.n))}${can.map(gsPartLine).join('')}
-    ${!lack.length ? '' : step ? `<p class="gs-cant small">Still missing: ${esc(gsAnd(lack.map(x => x.name)))}.</p>` : `<p class="gs-must">You can't get ${lack.length === 1 ? 'this' : 'these'} yet:</p>${lack.map(x => gsBuyLine(x.icon, x.name, `<span class="gs-cant">${gsLater(x.id)}</span>`)).join('')}`}
-    ${bill.left.length ? `<p class="small">Take these off the gun you start with: ${esc(gsAnd(bill.left.map(n => gsItem(n).short)))}</p>` : ''}
+    ${!lack.length ? '' : step ? `<p class="gs-cant">Plus the ${lack.length === 1 ? 'one thing' : `${lack.length} things`} at the top that you can't get yet.</p>` : `<p class="gs-must">You can't get ${lack.length === 1 ? 'this' : 'these'} yet:</p>${lack.map(x => gsBuyLine(x.icon, x.name, `<span class="gs-cant">${gsLater(x.id)}</span>`)).join('')}`}
+    ${off.length > 3 ? `<details class="gs-off"><summary>Take ${off.length} parts off the gun</summary><ul class="gs-todo">${off.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : off.length ? `<p>Take off the gun: ${esc(gsAnd(off))}</p>` : ''}
     ${swaps ? '<p class="muted small">Prices for barters and crafts are what the items cost to buy.</p>' : ''}${gsUi.data.error ? `<p class="muted small">This data may be out of date: ${esc(gsUi.data.error)}</p>` : ''}`;
   side.innerHTML = step ? `${list}${wants(c)}<h4>Before you hand it in</h4><ul class="gs-todo">${before.map(x => `<li>${x}</li>`).join('')}</ul><details class="gs-more"><summary>All gun stats</summary>${numbers}</details>`
     : `<h4>Gun stats</h4>${numbers}${list}`;

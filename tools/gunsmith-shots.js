@@ -29,7 +29,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const open = async re => {
     await page.evaluate(src => { const r = new RegExp(src, 'i'); [...document.querySelectorAll('.gs-part, .gs-empty, .gv-tile')].find(b => r.test(b.dataset.slot || b.querySelector('small, .gv-slot')?.textContent || b.textContent)).click(); }, re);
     await page.waitForFunction(() => gsUi.othersDone, { timeout: 60000 }); await wait(200);
-    await page.evaluate(() => { for (const d of document.querySelectorAll('#gs-picker details')) d.open = true; });
+    await page.evaluate(() => { for (const d of document.querySelectorAll('#gs-picker details')) d.open = true; if (!document.querySelector('.gv')) $('#gs-picker').scrollIntoView({ block: 'center' }); });
   };
   const close = () => page.evaluate(() => $('#gs-close')?.click());
   await levels({ Peacekeeper: 2, Jaeger: 2 });
@@ -40,6 +40,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await shot('LOW'); // the active quest, one part out of reach
   await open('foregrip'); await shot('LOW_GRIP'); await close();
   await open('magazine'); await shot('LOW_MAG', '#gs-picker'); await close();
+  await page.evaluate(() => { const d = $('.gs-close'); if (d) d.open = true; }); await shot('LOW_CLOSE');
   await quest('Gunsmith Master - Part 1'); await shot('LOW_MASTER');
   await levels({ rest: 3 }); await wait(1500); await settled();
   await quest('Gunsmith - MP-133'); await shot('PASS');

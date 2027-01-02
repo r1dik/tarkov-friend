@@ -56,7 +56,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   check(p.opts > 1 && p.inside, `a click on the stock lists ${p.opts} others beside it`);
   await shot('GV_PICK');
   const was = await page.evaluate(() => ({ n: gvUi.tiles.find(t => t.id === gsUi.open).s.n, recoil: Gunsmith.stats(gsUi.db, gsUi.build).recoil }));
-  await page.evaluate(() => [...document.querySelectorAll('.gs-opt')].find(o => /recoil/.test(o.innerText) && o.dataset.n !== '').click());
+  await page.evaluate(() => [...document.querySelectorAll('.gs-opt')].find(o => /Recoil/.test(o.innerText) && o.dataset.n !== '').click());
   const now = await page.evaluate(id => ({ n: gvUi.tiles.find(t => t.id === id).s.n, recoil: Gunsmith.stats(gsUi.db, gsUi.build).recoil, open: !!$('#gs-picker'), side: $('#gs-side').innerText }), id);
   check(now.n !== was.n && now.recoil !== was.recoil && !now.open && /Shopping list/i.test(now.side), `another stock goes on: recoil ${was.recoil} to ${now.recoil}`);
   v = await look();
