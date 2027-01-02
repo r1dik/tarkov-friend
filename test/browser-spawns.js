@@ -8,14 +8,18 @@ const args = process.argv.slice(2).filter(Boolean), chrome = args[args.length - 
 const bad = [], wait = ms => new Promise(r => setTimeout(r, ms));
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) bad.push(what); };
 const shot = async (page, name) => { if (process.env.PICKER_SHOTS) { const r = await page.$eval('#map', e => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }); console.log(`SPAWNSHOT ${name} ${await page.screenshot({ encoding: 'base64', type: 'jpeg', quality: 70, clip: r })}`); } };
-async function open(browser, base, width = 1600, height = 1000) {
+async function open(browser, base, { width = 1600, height = 1000, quiet = false } = {}) {
   const page = await browser.newPage();
   page.on('pageerror', e => bad.push(`page error: ${e.message}`));
   await page.setViewport({ width, height });
+  // No news from the app: it would put the real (empty) raid back.
+  if (quiet) await page.evaluateOnNewDocument(() => { window.EventSource = function () { return { addEventListener() {}, close() {} }; }; });
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof app !== 'undefined' && app.maps.length && app.tasks.length && mapView.map, { timeout: 90000 });
   return page;
 }
+// Lit up at the raid's start: the areas with their metres, as they stand on the map.
+const lit = page => page.evaluate(() => { const on = e => e && getComputedStyle(e).display !== 'none' && Number(getComputedStyle(e).opacity) > 0.5; return { box: $('#layer-spawns').checked, marks: [...document.querySelectorAll('#map .spawn')].length, near: [...document.querySelectorAll('#map .spawn.near')].map(e => e.closest('.leaflet-marker-icon')).filter(on).map(e => `${e.querySelector('.spawn-m')?.textContent}${e.classList.contains('named') ? ` ${e.querySelector('.spawn-fl')?.textContent}` : ''}`) }; });
 // One area as it stands on the map: the real spots it shows, its marks, and where to click the n-th of them.
 const look = (page, i, n = 0) => page.evaluate((i, n) => {
   const a = mapView.spawnAreas[i], marks = a.marks ? a.marks.map(h => h.m) : a.layers, real = apiMapFor(app.viewMap).pmcSpawns.map(s => s.position);
@@ -36,7 +40,10 @@ async function own(browser) {
   const { TarkovDev } = require('../lib/tarkovdev');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-spawns-')), quiet = { warn() {} };
   const td = new TarkovDev({ cacheDir: path.join(dir, 'cache'), fetchImpl: require('./fixtures/graphql').makeFetch(), log: quiet });
-  const server = createApp({ settings: new Settings(dir), progress: new Progress(dir), td, log: quiet });
+  const { FakeGame } = require('./helpers/raid');
+  const settings = new Settings(path.join(dir, 'data')), game = new FakeGame(dir);
+  settings.update({ logsPath: game.logs, screenshotsPath: game.shots });
+  const server = createApp({ settings, progress: new Progress(path.join(dir, 'data')), td, log: quiet });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const page = await open(browser, `http://127.0.0.1:${server.address().port}`);
   await page.select('#map-select', 'customs');
@@ -46,7 +53,7 @@ async function own(browser) {
     const m = apiMapFor('customs'), s = (zone, x, y, z) => ({ zone, position: { x, y, z } });
     m.pmcSpawns = [s('Field', 300, 1, -150), s('Field', 306, 1, -150), s('Field', 294, 1, -148), s('Field', 300, 1, -142), s('Field', 300.5, 1, -142), s('Dorms', 182.1, 1, 153.7), s('Dorms', 186, 3.9, 153.7), s('Alone', -100, 1, -100)];
     m.extracts = []; m.transits = []; m.loot = []; m.locks = []; m.switches = []; m.bosses = [];
-    for (const el of document.querySelectorAll('[id^="layer-"]')) if (el.type === 'checkbox') { el.checked = el.id === 'layer-spawns'; el.dispatchEvent(new Event('change', { bubbles: true })); }
+    for (const el of document.querySelectorAll('[id^="layer-"]')) if (el.type === 'checkbox') { el.checked = /layer-(spawns|near)$/.test(el.id); el.dispatchEvent(new Event('change', { bubbles: true })); }
     mapView.map.setView([-148, 300], 4, { animate: false });
   });
   await wait(300);
@@ -84,20 +91,55 @@ async function own(browser) {
   await page.evaluate(() => mapView.map.setView([-100, -100], 4, { animate: false })); await wait(300);
   r = await click(2);
   check(!r.open && /One spawn spot/.test(r.popup), `an X with one spot says so (${r.popup})`);
+
+  // The raid's first screenshot lights up the areas close to him, his own start left out (the user, Jan 1).
+  const field = async () => { // a start, one 95 m off, one 120 m off, one far away
+    await page.evaluate(() => { const m = apiMapFor('customs'), s = (zone, x, z) => ({ zone, position: { x, y: 1, z } }); m.pmcSpawns = [s('Own', 300, -150), s('Own', 308, -150), s('Close', 395, -150), s('Close', 400, -150), s('Other', 300, -30), s('Far', 560, -150)]; });
+  };
+  const box = on => page.evaluate(on => { const e = $('#layer-spawns'); if (e.checked !== on) e.click(); }, on);
+  const near = async (fn, ms = 6000) => { const end = Date.now() + ms; let r; do { r = await lit(page); if (fn(r)) return r; await wait(120); } while (Date.now() < end); return r; };
+  await field(); await box(false);
+  game.launch(Date.now()).menu(Date.now()); await wait(1200);
+  game.loading(Date.now(), 'bigmap', 'NEAR01').started(Date.now()); await wait(900);
+  check(!(await lit(page)).marks, 'nothing is lit before the first screenshot');
+  game.shot(Date.now(), [301, 1, -149], 90);
+  r = await near(x => x.near.length);
+  check(r.near.sort().join() === '120 m,95 m' && r.marks === 2, `the first screenshot lights up the two close ones, with the spawn box off (${JSON.stringify(r)})`);
+  await wait(900); await shot(page, 'own-near');
+  await box(true); r = await lit(page);
+  check(r.near.length === 2 && r.marks === 4, `with the box on the others stand there as ever (${JSON.stringify(r)})`);
+  const at = await page.evaluate(() => mapView.spawnAreas.findIndex(a => a.near === 95));
+  r = await click(at);
+  check(r.open && r.shown === 2 && (await lit(page)).near.length === 2, 'a lit one opens with a click too, and stays lit');
+  await box(false);
+  await page.evaluate(() => $('#layer-near').click());
+  check(!(await lit(page)).marks, 'its own box turns them off');
+  await page.evaluate(() => $('#layer-near').click());
+  check((await lit(page)).near.length === 2, 'and on again');
+  await page.evaluate(() => { app.state.trail.liveAt -= 179e3; });
+  r = await near(x => !x.marks, 4000);
+  check(!r.marks, 'three minutes into the raid they go away by themselves');
+  game.menu(Date.now()); await wait(700);
+  game.loading(Date.now(), 'bigmap', 'NEAR02', { profile: 'scav9' }).started(Date.now()); await wait(900);
+  game.shot(Date.now(), [302, 1, -149], 90);
+  await page.waitForFunction(() => app.state.trail?.points.length === 1 && app.state.trail.scav === true, { timeout: 8000 }).catch(() => bad.push("the Scav raid wasn't told apart"));
+  check(!(await lit(page)).marks, 'a Scav raid lights up none');
   await page.close();
+  server.stopAll?.();
   await new Promise(r => { server.close(r); server.closeAllConnections?.(); });
 }
 
+const areasOk = r => !r.ownLit && (r.areas < 2 || !r.none);
 // Every X on every map: a real click opens exactly the real spots, another folds them.
 async function live(browser) {
-  const page = await open(browser, url, 1900, 1080);
+  const page = await open(browser, url, { width: 1900, height: 1080, quiet: true });
   const maps = await page.evaluate(() => [...document.querySelector('#map-select').options].map(o => o.value).filter(v => apiMapFor(v)?.pmcSpawns?.length));
   for (const name of maps) {
     await page.select('#map-select', name);
-    await page.waitForFunction(() => mapView.svgEls || mapView.drawnOnly || !metaFor(app.viewMap).svgPath, { timeout: 20000 }).catch(() => {});
+    await page.waitForFunction(() => mapView.svgEls || mapView.drawnOnly || !metaFor(app.viewMap).svgPath, { timeout: 8000 }).catch(() => {});
     await wait(400);
     const all = await page.evaluate(() => {
-      for (const el of document.querySelectorAll('[id^="layer-"]')) if (el.type === 'checkbox' && el.checked !== (el.id === 'layer-spawns')) { el.checked = !el.checked; el.dispatchEvent(new Event('change', { bubbles: true })); }
+      for (const el of document.querySelectorAll('[id^="layer-"]')) if (el.type === 'checkbox' && el.checked !== /layer-(spawns|near)$/.test(el.id)) { el.checked = !el.checked; el.dispatchEvent(new Event('change', { bubbles: true })); }
       const meta = metaFor(app.viewMap), where = p => { const { b, f } = floorAt(meta, p); return b ? `${b.key}/${f}` : ''; };
       const at = p => [p.x, p.y, p.z].map(v => Math.round(v * 10)).join();
       return { listed: new Set(apiMapFor(app.viewMap).pmcSpawns.map(s => at(s.position))).size, areas: mapView.spawnAreas.map(a => ({ n: a.spots.length, p: a.p, floors: new Set(a.spots.map(where)).size, near: Math.min(...a.spots.flatMap((p, i) => a.spots.slice(i + 1).map(q => Math.hypot(p.x - q.x, p.z - q.z)))), wide: Math.max(0, ...a.spots.flatMap((p, i) => a.spots.slice(i + 1).map(q => Math.hypot(p.x - q.x, p.z - q.z)))) })) };
@@ -130,7 +172,32 @@ async function live(browser) {
     await page.evaluate(() => { openSpawns.clear(); drawOverlays(); });
     check(!out.wrong.length, `${name}: ${JSON.stringify(out)}`);
   }
+  // A start at every area of every map: his own isn't lit, something else is, and how many.
+  for (const name of maps) {
+    await page.select('#map-select', name); await wait(300);
+    const r = await page.evaluate(() => {
+      const areas = spawnAreas(apiMapFor(app.viewMap).pmcSpawns), b = toBounds(metaFor(app.viewMap).bounds), within = nearWithin(Math.min(b.getNorth() - b.getSouth(), b.getEast() - b.getWest()));
+      const got = areas.flatMap(a => a.spots.map(p => ({ a, n: nearAreas(areas, p, within) })));
+      const num = l => l.sort((x, y) => x - y);
+      return { within: Math.round(within), areas: areas.length, lit: [0, 0.5, 1].map(q => num(got.map(g => g.n.size))[Math.floor(q * (got.length - 1))]), metres: num(got.flatMap(g => [...g.n.values()])).filter((x, i, l) => !i || i === l.length - 1), ownLit: got.filter(g => g.a.spots.length <= 5 && g.n.has(g.a)).length, none: got.filter(g => !g.n.size).length };
+    });
+    check(areasOk(r), `${name}, close at the start: ${JSON.stringify(r)}`);
+  }
   if (!process.env.PICKER_SHOTS) return;
+  for (const [name, i] of [['reserve', 1], ['woods', 4], ['customs', 6], ['factory', 2], ['lighthouse', 3]]) {
+    await page.select('#map-select', name);
+    await page.waitForFunction(() => mapView.svgEls || !metaFor(app.viewMap).svgPath, { timeout: 8000 }).catch(() => {});
+    await page.evaluate(i => {
+      for (const el of document.querySelectorAll('[id^="layer-"]')) if (el.type === 'checkbox') el.checked = /layer-(near|me|path|names|pmc)$/.test(el.id);
+      const p = spawnAreas(apiMapFor(app.viewMap).pmcSpawns)[i].p;
+      app.state.trail = { map: app.viewMap, startMs: Date.now() - 3e4, liveAt: Date.now() - 5e3, closed: false, scav: false, points: [{ ...p, yaw: 0, at: Date.now() }] };
+      app.state.position = { ...p, yaw: 0, map: app.viewMap, at: new Date().toISOString() };
+      mapView.followPending = app.state.position; followMyFloor();
+      drawOverlays(); showMeOnMap({ ...app.state.position, zoom: 8 });
+    }, i);
+    await wait(1200); await shot(page, `near-${name}`);
+  }
+  await page.evaluate(() => { app.state.trail = null; app.state.position = null; });
   // Reserve as in his picture, with the boxes as they start: the four X in view folded, then open.
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (/^tf-layer-/.test(k)) localStorage.removeItem(k); localStorage.setItem('tf-layer-spawns', '1'); });
   await page.reload({ waitUntil: 'domcontentloaded' });

@@ -32,6 +32,7 @@ const LEGEND = {
   bpdocs: () => [legendMark(MARK.doc('T')), "Battle pass documents can lie here. The letter is the document type's first letter."],
   puzzles: () => [legendMark(MARK.puzzle('key', 1)), 'Keys, doors, switches and tools for the trap chambers. Each chamber has its own color.'],
   spawns: () => [legendMark(MARK.spawn()), 'PMCs can spawn around here. Click an X on the map to see each spot it stands for, and again to fold them back.'],
+  near: () => [legendMark(MARK.spawn({ near: 0 }), { size: 0.8 }), 'Your first screenshot of a raid, in its first minute, lights up the PMC spawns close to you: within 150 m, less on a small map, or else the nearest one. Another player can have started there. It goes away 3 minutes into the raid. None in Scav raids or PvE. The distance is the app\'s own pick: the game doesn\'t say how far apart players start.'],
   names: () => [legendMark(MARK.place('Aa', true)), 'White names of camps, outposts and other big places. Room and shop names stay.'],
   me: () => [legendMark(MARK.me(0), { size: 0.66, half: 14, cls: 'me' }), 'You, where you took your last screenshot. It points the way you were looking.'],
   path: () => [legendMark(`<svg class="mk-path" width="34" height="10" viewBox="-17 -5 34 10">${PATH_LINES.map(l => `<path class="${l.className}" d="M-11 0H11.5" fill="none" stroke="${l.color}" stroke-width="${l.weight}" stroke-dasharray="${l.dashArray}"/>`).join('')}</svg>`, { size: 0.8 }), 'The way you went, from one screenshot to the next.'],
